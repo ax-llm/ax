@@ -13,6 +13,8 @@ import (
 // in Go the split keeps the hot pure path free of error plumbing.
 var coreIntrinsicGoRaising = map[CoreIntrinsic]bool{
 	IntrinsicToolInvoke:              true,
+	IntrinsicAgentCallableInvoke:     true,
+	IntrinsicEnvironmentDiagnostic:   true,
 	IntrinsicAICompleteOnce:          true,
 	IntrinsicObjectCallMethod:        true,
 	IntrinsicJSONParse:               true,

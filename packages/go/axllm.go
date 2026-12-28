@@ -511,8 +511,50 @@ func SetUsageObserver(observer AxUsageObserver) {
 	usageObserverState.Unlock()
 }
 
+var environmentDiagnosticID atomic.Uint64
+var environmentDiagnostics = struct {
+	sync.Mutex
+	runs map[string]Value
+}{runs: map[string]Value{}}
+
+// StartEnvironmentDiagnostics allocates an attempt meter for train.Environment.
+// The returned function detaches the meter and returns its final counters.
+func StartEnvironmentDiagnostics() (string, func([]Value) (Value, error)) {
+	runID := fmt.Sprintf("ax-env-%d-%d", time.Now().UnixNano(), environmentDiagnosticID.Add(1))
+	started := time.Now()
+	environmentDiagnostics.Lock()
+	environmentDiagnostics.runs[runID] = mustCore(_environment_diagnostics_new())
+	environmentDiagnostics.Unlock()
+	return runID, func(turns []Value) (Value, error) {
+		elapsed := float64(time.Since(started).Round(time.Millisecond).Milliseconds())
+		environmentDiagnostics.Lock()
+		meter := environmentDiagnostics.runs[runID]
+		delete(environmentDiagnostics.runs, runID)
+		environmentDiagnostics.Unlock()
+		if meter == nil {
+			return nil, nil
+		}
+		return _environment_diagnostics_finish(meter, elapsed, turns)
+	}
+}
+
+func _core_environment_diagnostic(options, metric, usage Value) (Value, error) {
+	context := coreGet(options, "usageContext", coreGet(options, "usage_context", nil))
+	id, _ := coreGet(context, "runId", coreGet(context, "run_id", nil)).(string)
+	if id == "" {
+		return nil, nil
+	}
+	environmentDiagnostics.Lock()
+	defer environmentDiagnostics.Unlock()
+	if meter := environmentDiagnostics.runs[id]; meter != nil {
+		return _environment_diagnostics_record(meter, metric, usage)
+	}
+	return nil, nil
+}
+
 func emitUsageEvent(operation string, response Value, options map[string]Value, streaming bool) {
 	event, err := build_usage_event(operation, response, options, streaming)
+	_, _ = _core_environment_diagnostic(options, "modelCalls", event)
 	if err != nil || event == nil {
 		return
 	}
@@ -18973,6 +19015,32 @@ func google_decisions_validate_request(args ...Value) (Value, error) {
 	return nil, nil
 }
 
+func _environment_append_model(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_append_model")
+	var v_models Value
+	var v_model Value
+	var v_seen Value
+	var v_valid Value
+	if len(args) > 0 { v_models = args[0] }
+	_ = v_models
+	if len(args) > 1 { v_model = args[1] }
+	_ = v_model
+	_ = v_seen
+	_ = v_valid
+	v_valid = coreTypeIs(v_model, "string")
+	if coreTruthy(v_valid) {
+		v_seen = _core_contains(v_models, v_model)
+		if coreTruthy(v_seen) {
+		// empty
+		} else {
+			v_models = coreAppend(v_models, v_model)
+		}
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
 func _openai_is_gpt56_family_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_openai_is_gpt56_family_impl")
 	var v_model Value
@@ -18982,6 +19050,26 @@ func _openai_is_gpt56_family_impl(args ...Value) (Value, error) {
 	_ = v_is_gpt56
 	v_is_gpt56 = coreRegexMatch("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-5\\.6($|-)", v_model)
 	return v_is_gpt56, nil
+}
+
+func _environment_diagnostics_new(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_diagnostics_new")
+	var v_meter Value
+	var v_models Value
+	_ = v_meter
+	_ = v_models
+	v_meter = Object()
+	v_models = MutableArray()
+	if err := coreSet(v_meter, "models", v_models); err != nil { return nil, err }
+	if err := coreSet(v_meter, "modelCalls", 0); err != nil { return nil, err }
+	if err := coreSet(v_meter, "tokens", 0); err != nil { return nil, err }
+	if err := coreSet(v_meter, "missingTokens", false); err != nil { return nil, err }
+	if err := coreSet(v_meter, "httpRetries", 0); err != nil { return nil, err }
+	if err := coreSet(v_meter, "toolCalls", 0); err != nil { return nil, err }
+	if err := coreSet(v_meter, "toolFailures", 0); err != nil { return nil, err }
+	if err := coreSet(v_meter, "toolRejections", 0); err != nil { return nil, err }
+	if err := coreSet(v_meter, "toolCompletions", 0); err != nil { return nil, err }
+	return v_meter, nil
 }
 
 func typesafe_validate_request(args ...Value) (Value, error) {
@@ -19215,6 +19303,78 @@ func _openai_is_gpt6_family_impl(args ...Value) (Value, error) {
 	return v_is_gpt6, nil
 }
 
+func _environment_diagnostics_record(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_diagnostics_record")
+	var v_meter Value
+	var v_metric Value
+	var v_usage Value
+	var v_count Value
+	var v_current Value
+	var v_finite Value
+	var v_model Value
+	var v_models Value
+	var v_next Value
+	var v_nonnegative Value
+	var v_numeric Value
+	var v_previous Value
+	var v_snake Value
+	var v_tokens Value
+	var v_total Value
+	var v_usage_event Value
+	var v_valid Value
+	if len(args) > 0 { v_meter = args[0] }
+	_ = v_meter
+	if len(args) > 1 { v_metric = args[1] }
+	_ = v_metric
+	if len(args) > 2 { v_usage = args[2] }
+	_ = v_usage
+	_ = v_count
+	_ = v_current
+	_ = v_finite
+	_ = v_model
+	_ = v_models
+	_ = v_next
+	_ = v_nonnegative
+	_ = v_numeric
+	_ = v_previous
+	_ = v_snake
+	_ = v_tokens
+	_ = v_total
+	_ = v_usage_event
+	_ = v_valid
+	v_previous = coreGet(v_meter, v_metric, 0)
+	v_next = _core_add(v_previous, 1)
+	if err := coreSet(v_meter, v_metric, v_next); err != nil { return nil, err }
+	v_usage_event = _core_eq(v_metric, "modelCalls")
+	if coreTruthy(v_usage_event) {
+		v_models = coreGet(v_meter, "models", nil)
+		v_model = coreGet(v_usage, "model", nil)
+		if _, err := _environment_append_model(v_models, v_model); err != nil { return nil, err }
+		v_tokens = coreGet(v_usage, "tokens", nil)
+		v_snake = coreGet(v_tokens, "total_tokens", nil)
+		v_count = coreGet(v_tokens, "totalTokens", v_snake)
+		v_numeric = coreTypeIs(v_count, "number")
+		v_valid = false
+		if coreTruthy(v_numeric) {
+			v_finite = _core_math_is_finite(v_count)
+			v_nonnegative = _core_gte(v_count, 0)
+			v_valid = _core_and(v_finite, v_nonnegative)
+		} else {
+		// empty
+		}
+		if coreTruthy(v_valid) {
+			v_current = coreGet(v_meter, "tokens", nil)
+			v_total = _core_add(v_current, v_count)
+			if err := coreSet(v_meter, "tokens", v_total); err != nil { return nil, err }
+		} else {
+			if err := coreSet(v_meter, "missingTokens", true); err != nil { return nil, err }
+		}
+	} else {
+	// empty
+	}
+	return v_meter, nil
+}
+
 func _openai_is_gpt6_astra_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_openai_is_gpt6_astra_impl")
 	var v_model Value
@@ -19297,6 +19457,126 @@ func _openai_is_bedrock_model_impl(args ...Value) (Value, error) {
 	_ = v_is_bedrock
 	v_is_bedrock = coreRegexMatch("^(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.", v_model)
 	return v_is_bedrock, nil
+}
+
+func _environment_diagnostics_finish(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_diagnostics_finish")
+	var v_meter Value
+	var v_elapsed Value
+	var v_turns Value
+	var v_calls Value
+	var v_completed Value
+	var v_corrected Value
+	var v_correction Value
+	var v_corrections Value
+	var v_delta Value
+	var v_dispatched Value
+	var v_execution Value
+	var v_execution_errors Value
+	var v_failed Value
+	var v_has_calls Value
+	var v_incomplete Value
+	var v_interrupted Value
+	var v_is_error Value
+	var v_key Value
+	var v_keys Value
+	var v_models Value
+	var v_none Value
+	var v_out Value
+	var v_settled Value
+	var v_snake Value
+	var v_tokens Value
+	var v_turn Value
+	var v_value Value
+	if len(args) > 0 { v_meter = args[0] }
+	_ = v_meter
+	if len(args) > 1 { v_elapsed = args[1] }
+	_ = v_elapsed
+	if len(args) > 2 { v_turns = args[2] }
+	_ = v_turns
+	_ = v_calls
+	_ = v_completed
+	_ = v_corrected
+	_ = v_correction
+	_ = v_corrections
+	_ = v_delta
+	_ = v_dispatched
+	_ = v_execution
+	_ = v_execution_errors
+	_ = v_failed
+	_ = v_has_calls
+	_ = v_incomplete
+	_ = v_interrupted
+	_ = v_is_error
+	_ = v_key
+	_ = v_keys
+	_ = v_models
+	_ = v_none
+	_ = v_out
+	_ = v_settled
+	_ = v_snake
+	_ = v_tokens
+	_ = v_turn
+	_ = v_value
+	v_out = Object()
+	v_models = coreGet(v_meter, "models", nil)
+	v_calls = coreGet(v_meter, "modelCalls", nil)
+	v_has_calls = _core_gt(v_calls, 0)
+	v_incomplete = coreGet(v_meter, "missingTokens", nil)
+	if err := coreSet(v_out, "models", v_models); err != nil { return nil, err }
+	v_none = _core_none()
+	if err := coreSet(v_out, "modelCalls", v_none); err != nil { return nil, err }
+	if err := coreSet(v_out, "tokens", v_none); err != nil { return nil, err }
+	if coreTruthy(v_has_calls) {
+		if err := coreSet(v_out, "modelCalls", v_calls); err != nil { return nil, err }
+		if coreTruthy(v_incomplete) {
+		// empty
+		} else {
+			v_tokens = coreGet(v_meter, "tokens", nil)
+			if err := coreSet(v_out, "tokens", v_tokens); err != nil { return nil, err }
+		}
+	} else {
+	// empty
+	}
+	v_keys = MutableArray()
+	v_keys = coreAppend(v_keys, "httpRetries")
+	v_keys = coreAppend(v_keys, "toolCalls")
+	v_keys = coreAppend(v_keys, "toolFailures")
+	v_keys = coreAppend(v_keys, "toolRejections")
+	for _, v_key = range coreIter(v_keys) {
+		v_value = coreGet(v_meter, v_key, nil)
+		if err := coreSet(v_out, v_key, v_value); err != nil { return nil, err }
+	}
+	v_dispatched = coreGet(v_meter, "toolCalls", nil)
+	v_failed = coreGet(v_meter, "toolFailures", nil)
+	v_completed = coreGet(v_meter, "toolCompletions", nil)
+	v_settled = _core_add(v_failed, v_completed)
+	v_delta = _core_mul(v_settled, -1)
+	v_interrupted = _core_add(v_dispatched, v_delta)
+	if err := coreSet(v_out, "toolInterrupted", v_interrupted); err != nil { return nil, err }
+	if err := coreSet(v_out, "durationMs", v_elapsed); err != nil { return nil, err }
+	v_corrections = 0
+	v_execution_errors = 0
+	for _, v_turn = range coreIter(v_turns) {
+		v_correction = coreGet(v_turn, "correction", nil)
+		v_corrected = _core_is_not_none(v_correction)
+		if coreTruthy(v_corrected) {
+			v_corrections = _core_add(v_corrections, 1)
+		} else {
+		// empty
+		}
+		v_execution = coreGet(v_turn, "execution", nil)
+		v_snake = coreGet(v_execution, "is_error", false)
+		v_is_error = coreGet(v_execution, "isError", v_snake)
+		if coreTruthy(v_is_error) {
+			v_execution_errors = _core_add(v_execution_errors, 1)
+		} else {
+		// empty
+		}
+	}
+	if err := coreSet(v_out, "corrections", v_corrections); err != nil { return nil, err }
+	if err := coreSet(v_out, "executionErrors", v_execution_errors); err != nil { return nil, err }
+	return v_out, nil
 }
 
 func _openai_supports_breakpoint_caching_impl(args ...Value) (Value, error) {
@@ -56721,6 +57001,7 @@ func _execute_tool_call(args ...Value) (Value, error) {
 				if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
 				if __err != nil {
 					v_parse_error = errorValue(__err)
+					if _, err := _core_environment_diagnostic(v_options, "toolRejections", nil); err != nil { return nil, err }
 					v_invalid = _core_validation_error("arguments: Expected valid JSON")
 					return nil, asError(v_invalid)
 				}
@@ -56742,6 +57023,7 @@ func _execute_tool_call(args ...Value) (Value, error) {
 			{ v, err := chat_session_tool_argument_error(v_fn_name, v_schema, v_params); if err != nil { return nil, err }; v_feedback = v }
 			v_invalid_call = _core_is_not_none(v_feedback)
 			if coreTruthy(v_invalid_call) {
+				if _, err := _core_environment_diagnostic(v_options, "toolRejections", nil); err != nil { return nil, err }
 				v_text = _core_string_str(v_feedback)
 				v_invalid = _core_validation_error(v_text)
 				return nil, asError(v_invalid)
@@ -56749,12 +57031,25 @@ func _execute_tool_call(args ...Value) (Value, error) {
 			// empty
 			}
 			{ v, err := tool_call_extras(v_options, v_name); if err != nil { return nil, err }; v_extras = v }
-			{ v, err := _core_tool_invoke(v_fn, v_params, v_extras); if err != nil { return nil, err }; v_result = v }
-			return v_result, nil
+			if _, err := _core_environment_diagnostic(v_options, "toolCalls", nil); err != nil { return nil, err }
+			{
+				__flow, __err := func() (coreFlow, error) {
+					{ v, err := _core_tool_invoke(v_fn, v_params, v_extras); if err != nil { return coreFlow{}, err }; v_result = v }
+					if _, err := _core_environment_diagnostic(v_options, "toolCompletions", nil); err != nil { return coreFlow{}, err }
+					return coreFlow{kind: coreFlowReturn, value: v_result}, nil
+				}()
+				if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+				if __err != nil {
+					v_error = errorValue(__err)
+					if _, err := _environment_tool_error(v_options, v_error); err != nil { return nil, err }
+					return nil, asError(v_error)
+				}
+			}
 		} else {
 		// empty
 		}
 	}
+	if _, err := _core_environment_diagnostic(v_options, "toolRejections", nil); err != nil { return nil, err }
 	{ v, err := _unknown_tool_call_message_impl(v_functions, v_call); if err != nil { return nil, err }; v_message = v }
 	v_message_text = _core_string_str(v_message)
 	v_error = _core_validation_error(v_message_text)
@@ -57420,6 +57715,17 @@ func eval_novel_f1(args ...Value) (Value, error) {
 	return v_score, nil
 }
 
+func _serialize_optimized_artifact(args ...Value) (Value, error) {
+	axirCoverageMark("_serialize_optimized_artifact")
+	var v_artifact Value
+	var v_text Value
+	if len(args) > 0 { v_artifact = args[0] }
+	_ = v_artifact
+	_ = v_text
+	v_text = _core_json_stringify(v_artifact)
+	return v_text, nil
+}
+
 func _unknown_tool_call_message_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_unknown_tool_call_message_impl")
 	var v_functions Value
@@ -57469,17 +57775,6 @@ func _unknown_tool_call_message_impl(args ...Value) (Value, error) {
 	v_available = _core_string_default_if_empty(v_available_joined, "(none)")
 	v_message = _core_string_format("Function not found: {}. Available functions: {}. Call one of these exact function names.", v_name, v_available)
 	return v_message, nil
-}
-
-func _serialize_optimized_artifact(args ...Value) (Value, error) {
-	axirCoverageMark("_serialize_optimized_artifact")
-	var v_artifact Value
-	var v_text Value
-	if len(args) > 0 { v_artifact = args[0] }
-	_ = v_artifact
-	_ = v_text
-	v_text = _core_json_stringify(v_artifact)
-	return v_text, nil
 }
 
 func _stream_is_space_impl(args ...Value) (Value, error) {
@@ -57954,79 +58249,6 @@ func _date_parse_datetime_impl(args ...Value) (Value, error) {
 	return v_named, nil
 }
 
-func tool_call_extras(args ...Value) (Value, error) {
-	axirCoverageMark("tool_call_extras")
-	var v_options Value
-	var v_name Value
-	var v_attributed Value
-	var v_control Value
-	var v_controlled Value
-	var v_event_context Value
-	var v_event_snake Value
-	var v_extras Value
-	var v_has_event_context Value
-	var v_has_session Value
-	var v_options_map Value
-	var v_path Value
-	var v_path_snake Value
-	var v_session Value
-	var v_session_snake Value
-	var v_tool_path Value
-	if len(args) > 0 { v_options = args[0] }
-	_ = v_options
-	if len(args) > 1 { v_name = args[1] }
-	_ = v_name
-	_ = v_attributed
-	_ = v_control
-	_ = v_controlled
-	_ = v_event_context
-	_ = v_event_snake
-	_ = v_extras
-	_ = v_has_event_context
-	_ = v_has_session
-	_ = v_options_map
-	_ = v_path
-	_ = v_path_snake
-	_ = v_session
-	_ = v_session_snake
-	_ = v_tool_path
-	v_extras = Object()
-	v_options_map = coreTypeIs(v_options, "object")
-	if coreTruthy(v_options_map) {
-	// empty
-	} else {
-		return v_extras, nil
-	}
-	v_session_snake = coreGet(v_options, "session_id", nil)
-	v_session = coreGet(v_options, "sessionId", v_session_snake)
-	v_has_session = _core_is_not_none(v_session)
-	if coreTruthy(v_has_session) {
-		if err := coreSet(v_extras, "sessionId", v_session); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	v_control = coreGet(v_options, "control", nil)
-	v_controlled = _core_is_not_none(v_control)
-	if coreTruthy(v_controlled) {
-		v_path_snake = coreGet(v_options, "execution_path", "root")
-		v_path = coreGet(v_options, "executionPath", v_path_snake)
-		v_tool_path = _core_string_format("{}/{}", v_path, v_name)
-		if err := coreSet(v_extras, "executionPath", v_tool_path); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	v_event_snake = coreGet(v_options, "event_context", nil)
-	v_event_context = coreGet(v_options, "eventContext", v_event_snake)
-	v_has_event_context = _core_is_not_none(v_event_context)
-	if coreTruthy(v_has_event_context) {
-		if err := coreSet(v_extras, "eventContext", v_event_context); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	{ v, err := inherit_usage_context(v_options, v_extras); if err != nil { return nil, err }; v_attributed = v }
-	return v_attributed, nil
-}
-
 func _stream_field_labels_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_stream_field_labels_impl")
 	var v_field Value
@@ -58111,6 +58333,79 @@ func _optimization_changed_components(args ...Value) (Value, error) {
 		}
 	}
 	return v_changes, nil
+}
+
+func tool_call_extras(args ...Value) (Value, error) {
+	axirCoverageMark("tool_call_extras")
+	var v_options Value
+	var v_name Value
+	var v_attributed Value
+	var v_control Value
+	var v_controlled Value
+	var v_event_context Value
+	var v_event_snake Value
+	var v_extras Value
+	var v_has_event_context Value
+	var v_has_session Value
+	var v_options_map Value
+	var v_path Value
+	var v_path_snake Value
+	var v_session Value
+	var v_session_snake Value
+	var v_tool_path Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	if len(args) > 1 { v_name = args[1] }
+	_ = v_name
+	_ = v_attributed
+	_ = v_control
+	_ = v_controlled
+	_ = v_event_context
+	_ = v_event_snake
+	_ = v_extras
+	_ = v_has_event_context
+	_ = v_has_session
+	_ = v_options_map
+	_ = v_path
+	_ = v_path_snake
+	_ = v_session
+	_ = v_session_snake
+	_ = v_tool_path
+	v_extras = Object()
+	v_options_map = coreTypeIs(v_options, "object")
+	if coreTruthy(v_options_map) {
+	// empty
+	} else {
+		return v_extras, nil
+	}
+	v_session_snake = coreGet(v_options, "session_id", nil)
+	v_session = coreGet(v_options, "sessionId", v_session_snake)
+	v_has_session = _core_is_not_none(v_session)
+	if coreTruthy(v_has_session) {
+		if err := coreSet(v_extras, "sessionId", v_session); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_control = coreGet(v_options, "control", nil)
+	v_controlled = _core_is_not_none(v_control)
+	if coreTruthy(v_controlled) {
+		v_path_snake = coreGet(v_options, "execution_path", "root")
+		v_path = coreGet(v_options, "executionPath", v_path_snake)
+		v_tool_path = _core_string_format("{}/{}", v_path, v_name)
+		if err := coreSet(v_extras, "executionPath", v_tool_path); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_event_snake = coreGet(v_options, "event_context", nil)
+	v_event_context = coreGet(v_options, "eventContext", v_event_snake)
+	v_has_event_context = _core_is_not_none(v_event_context)
+	if coreTruthy(v_has_event_context) {
+		if err := coreSet(v_extras, "eventContext", v_event_context); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	{ v, err := inherit_usage_context(v_options, v_extras); if err != nil { return nil, err }; v_attributed = v }
+	return v_attributed, nil
 }
 
 func _chat_session_argument_value_errors(args ...Value) (Value, error) {
@@ -61235,6 +61530,25 @@ func chat_session_record_result(args ...Value) (Value, error) {
 	// empty
 	}
 	return v_changed, nil
+}
+
+func _environment_tool_error(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_tool_error")
+	var v_options Value
+	var v_error Value
+	var v_aborted Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	if len(args) > 1 { v_error = args[1] }
+	_ = v_error
+	_ = v_aborted
+	v_aborted = _core_exception_is_aborted(v_error)
+	if coreTruthy(v_aborted) {
+	// empty
+	} else {
+		if _, err := _core_environment_diagnostic(v_options, "toolFailures", nil); err != nil { return nil, err }
+	}
+	return nil, nil
 }
 
 func _model_call_respond_impl(args ...Value) (Value, error) {
@@ -81553,6 +81867,7 @@ func _run_tool_calls_impl(args ...Value) (Value, error) {
 		{ v, err := _unknown_tool_call_message_impl(v_functions, v_call); if err != nil { return nil, err }; v_unknown_message = v }
 		v_unknown = _core_is_not_none(v_unknown_message)
 		if coreTruthy(v_unknown) {
+			if _, err := _core_environment_diagnostic(v_options, "toolRejections", nil); err != nil { return nil, err }
 			v_unknown_text = _core_string_str(v_unknown_message)
 			{ v, err := _tool_result_message_impl(v_call, v_unknown_text); if err != nil { return nil, err }; v_unknown_result = v }
 			if err := coreSet(v_unknown_result, "is_error", true); err != nil { return nil, err }
@@ -84038,6 +84353,31 @@ func _agent_runtime_reserved_names_for_state(args ...Value) (Value, error) {
 	return v_reserved, nil
 }
 
+func _environment_validate_trials(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_validate_trials")
+	var v_trials Value
+	var v_error Value
+	var v_hi Value
+	var v_invalid Value
+	var v_lo Value
+	if len(args) > 0 { v_trials = args[0] }
+	_ = v_trials
+	_ = v_error
+	_ = v_hi
+	_ = v_invalid
+	_ = v_lo
+	v_lo = _core_lt(v_trials, 1)
+	v_hi = _core_gt(v_trials, 4294967295)
+	v_invalid = _core_or(v_lo, v_hi)
+	if coreTruthy(v_invalid) {
+		v_error = _core_runtime_error("trials must be a positive integer in [1, 4294967295]")
+		return nil, asError(v_error)
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
 func _agent_runtime_language_tokens(args ...Value) (Value, error) {
 	axirCoverageMark("_agent_runtime_language_tokens")
 	var v_language Value
@@ -84059,6 +84399,61 @@ func _agent_runtime_language_tokens(args ...Value) (Value, error) {
 	v_word_spaced = _core_regex_replace("[^A-Za-z0-9]+", " ", v_plus_spaced)
 	v_tokens = _core_string_words(v_word_spaced)
 	return v_tokens, nil
+}
+
+func _environment_trial_rows(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_trial_rows")
+	var v_names Value
+	var v_batches Value
+	var v_first Value
+	var v_trial Value
+	var v_verify Value
+	var v_baseline Value
+	var v_baseline_name Value
+	var v_check Value
+	var v_name Value
+	var v_repeat Value
+	var v_row Value
+	var v_rows Value
+	var v_runs Value
+	var v_zero Value
+	if len(args) > 0 { v_names = args[0] }
+	_ = v_names
+	if len(args) > 1 { v_batches = args[1] }
+	_ = v_batches
+	if len(args) > 2 { v_first = args[2] }
+	_ = v_first
+	if len(args) > 3 { v_trial = args[3] }
+	_ = v_trial
+	if len(args) > 4 { v_verify = args[4] }
+	_ = v_verify
+	_ = v_baseline
+	_ = v_baseline_name
+	_ = v_check
+	_ = v_name
+	_ = v_repeat
+	_ = v_row
+	_ = v_rows
+	_ = v_runs
+	_ = v_zero
+	v_zero = 0
+	v_baseline_name = coreGet(v_names, v_zero, nil)
+	v_baseline = coreGet(v_batches, v_baseline_name, nil)
+	v_repeat = _core_gt(v_trial, 1)
+	v_check = _core_and(v_verify, v_repeat)
+	if coreTruthy(v_check) {
+		if _, err := _environment_compare_row(v_baseline_name, v_baseline, v_first, true); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_rows = MutableArray()
+	for _, v_name = range coreIter(v_names) {
+		v_runs = coreGet(v_batches, v_name, nil)
+		{ v, err := _environment_compare_row(v_name, v_runs, v_baseline, v_verify); if err != nil { return nil, err }; v_row = v }
+		if err := coreSet(v_row, "trial", v_trial); err != nil { return nil, err }
+		v_rows = coreAppend(v_rows, v_row)
+	}
+	return v_rows, nil
 }
 
 func _agent_runtime_language_alias_key(args ...Value) (Value, error) {
@@ -84300,6 +84695,143 @@ func _normalize_agent_runtime(args ...Value) (Value, error) {
 	return v_out, nil
 }
 
+func _environment_rollup_diagnostics(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_rollup_diagnostics")
+	var v_runs Value
+	var v_absent Value
+	var v_calls Value
+	var v_captured Value
+	var v_data Value
+	var v_duration Value
+	var v_has_calls Value
+	var v_has_data Value
+	var v_has_measurements Value
+	var v_mean Value
+	var v_metric Value
+	var v_metrics Value
+	var v_model Value
+	var v_models Value
+	var v_n Value
+	var v_names Value
+	var v_next Value
+	var v_no_tokens Value
+	var v_none Value
+	var v_observed Value
+	var v_previous Value
+	var v_run Value
+	var v_tokens Value
+	var v_totals Value
+	var v_unknown_tokens Value
+	var v_unmetered Value
+	var v_value Value
+	if len(args) > 0 { v_runs = args[0] }
+	_ = v_runs
+	_ = v_absent
+	_ = v_calls
+	_ = v_captured
+	_ = v_data
+	_ = v_duration
+	_ = v_has_calls
+	_ = v_has_data
+	_ = v_has_measurements
+	_ = v_mean
+	_ = v_metric
+	_ = v_metrics
+	_ = v_model
+	_ = v_models
+	_ = v_n
+	_ = v_names
+	_ = v_next
+	_ = v_no_tokens
+	_ = v_none
+	_ = v_observed
+	_ = v_previous
+	_ = v_run
+	_ = v_tokens
+	_ = v_totals
+	_ = v_unknown_tokens
+	_ = v_unmetered
+	_ = v_value
+	v_totals = Object()
+	v_models = MutableArray()
+	v_metrics = MutableArray()
+	v_metrics = coreAppend(v_metrics, "durationMs")
+	v_metrics = coreAppend(v_metrics, "modelCalls")
+	v_metrics = coreAppend(v_metrics, "tokens")
+	v_metrics = coreAppend(v_metrics, "httpRetries")
+	v_metrics = coreAppend(v_metrics, "toolCalls")
+	v_metrics = coreAppend(v_metrics, "toolFailures")
+	v_metrics = coreAppend(v_metrics, "toolRejections")
+	v_metrics = coreAppend(v_metrics, "toolInterrupted")
+	v_metrics = coreAppend(v_metrics, "corrections")
+	v_metrics = coreAppend(v_metrics, "executionErrors")
+	v_captured = 0
+	v_observed = 0
+	v_unknown_tokens = false
+	for _, v_run = range coreIter(v_runs) {
+		v_data = coreGet(v_run, "diagnostics", nil)
+		v_has_data = _core_is_not_none(v_data)
+		if coreTruthy(v_has_data) {
+			v_captured = _core_add(v_captured, 1)
+			v_names = coreGet(v_data, "models", nil)
+			for _, v_model = range coreIter(v_names) {
+				if _, err := _environment_append_model(v_models, v_model); err != nil { return nil, err }
+			}
+			v_calls = coreGet(v_data, "modelCalls", nil)
+			v_has_calls = _core_is_not_none(v_calls)
+			if coreTruthy(v_has_calls) {
+				v_observed = _core_add(v_observed, 1)
+			} else {
+			// empty
+			}
+			v_tokens = coreGet(v_data, "tokens", nil)
+			v_no_tokens = _core_is_none(v_tokens)
+			v_unknown_tokens = _core_or(v_unknown_tokens, v_no_tokens)
+			for _, v_metric = range coreIter(v_metrics) {
+				v_previous = coreGet(v_totals, v_metric, 0)
+				v_value = coreGet(v_data, v_metric, nil)
+				v_n = v_value
+				v_absent = _core_is_none(v_value)
+				if coreTruthy(v_absent) {
+					v_n = 0
+				} else {
+				// empty
+				}
+				v_next = _core_add(v_previous, v_n)
+				if err := coreSet(v_totals, v_metric, v_next); err != nil { return nil, err }
+			}
+		} else {
+		// empty
+		}
+	}
+	v_has_measurements = _core_gt(v_captured, 0)
+	if coreTruthy(v_has_measurements) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	v_duration = coreGet(v_totals, "durationMs", nil)
+	v_n = _core_len(v_runs)
+	v_mean = _core_div(v_duration, v_n)
+	_core_map_delete(v_totals, "durationMs")
+	if err := coreSet(v_totals, "meanLatencyMs", v_mean); err != nil { return nil, err }
+	if err := coreSet(v_totals, "models", v_models); err != nil { return nil, err }
+	if err := coreSet(v_totals, "meteredAttempts", v_observed); err != nil { return nil, err }
+	v_unmetered = _core_ne(v_observed, v_captured)
+	v_none = _core_none()
+	if coreTruthy(v_unmetered) {
+		if err := coreSet(v_totals, "modelCalls", v_none); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	if coreTruthy(v_unknown_tokens) {
+		if err := coreSet(v_totals, "tokens", v_none); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return v_totals, nil
+}
+
 func _normalize_agent_policy(args ...Value) (Value, error) {
 	axirCoverageMark("_normalize_agent_policy")
 	var v_options Value
@@ -84539,6 +85071,204 @@ func _resolve_agent_auto_upgrade(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "function_discovery", v_function); err != nil { return nil, err }
 	if err := coreSet(v_out, "contextFields", v_context); err != nil { return nil, err }
 	if err := coreSet(v_out, "context_fields", v_context); err != nil { return nil, err }
+	return v_out, nil
+}
+
+func _environment_comparison_summary(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_comparison_summary")
+	var v_rows Value
+	var v_split Value
+	var v_trials Value
+	var v_verify Value
+	var v_after Value
+	var v_all_runs Value
+	var v_attempts Value
+	var v_before Value
+	var v_by_trial Value
+	var v_cases Value
+	var v_check Value
+	var v_checks Value
+	var v_diag Value
+	var v_existing Value
+	var v_failed Value
+	var v_failure Value
+	var v_failures Value
+	var v_first Value
+	var v_first_row Value
+	var v_groups Value
+	var v_has_diag Value
+	var v_key Value
+	var v_keys Value
+	var v_name Value
+	var v_names Value
+	var v_ok Value
+	var v_out Value
+	var v_passed Value
+	var v_policies Value
+	var v_policy Value
+	var v_rate Value
+	var v_row Value
+	var v_run Value
+	var v_runs Value
+	var v_scenario Value
+	var v_seed Value
+	var v_sums Value
+	var v_totals Value
+	var v_trial Value
+	var v_v Value
+	var v_value Value
+	var v_zero Value
+	if len(args) > 0 { v_rows = args[0] }
+	_ = v_rows
+	if len(args) > 1 { v_split = args[1] }
+	_ = v_split
+	if len(args) > 2 { v_trials = args[2] }
+	_ = v_trials
+	if len(args) > 3 { v_verify = args[3] }
+	_ = v_verify
+	_ = v_after
+	_ = v_all_runs
+	_ = v_attempts
+	_ = v_before
+	_ = v_by_trial
+	_ = v_cases
+	_ = v_check
+	_ = v_checks
+	_ = v_diag
+	_ = v_existing
+	_ = v_failed
+	_ = v_failure
+	_ = v_failures
+	_ = v_first
+	_ = v_first_row
+	_ = v_groups
+	_ = v_has_diag
+	_ = v_key
+	_ = v_keys
+	_ = v_name
+	_ = v_names
+	_ = v_ok
+	_ = v_out
+	_ = v_passed
+	_ = v_policies
+	_ = v_policy
+	_ = v_rate
+	_ = v_row
+	_ = v_run
+	_ = v_runs
+	_ = v_scenario
+	_ = v_seed
+	_ = v_sums
+	_ = v_totals
+	_ = v_trial
+	_ = v_v
+	_ = v_value
+	_ = v_zero
+	v_groups = Object()
+	v_policies = MutableArray()
+	for _, v_row = range coreIter(v_rows) {
+		v_name = coreGet(v_row, "name", nil)
+		v_existing = coreGet(v_groups, v_name, nil)
+		v_first = _core_is_none(v_existing)
+		v_policy = v_existing
+		if coreTruthy(v_first) {
+			v_policy = Object()
+			v_by_trial = MutableArray()
+			v_all_runs = MutableArray()
+			if err := coreSet(v_policy, "name", v_name); err != nil { return nil, err }
+			if err := coreSet(v_policy, "byTrial", v_by_trial); err != nil { return nil, err }
+			if err := coreSet(v_policy, "allRuns", v_all_runs); err != nil { return nil, err }
+			if err := coreSet(v_groups, v_name, v_policy); err != nil { return nil, err }
+			v_policies = coreAppend(v_policies, v_policy)
+		} else {
+		// empty
+		}
+		v_trial = Object()
+		v_keys = MutableArray()
+		v_keys = coreAppend(v_keys, "trial")
+		v_keys = coreAppend(v_keys, "passed")
+		v_keys = coreAppend(v_keys, "improvements")
+		v_keys = coreAppend(v_keys, "regressions")
+		v_keys = coreAppend(v_keys, "checkChanges")
+		for _, v_key = range coreIter(v_keys) {
+			v_v = coreGet(v_row, v_key, nil)
+			if err := coreSet(v_trial, v_key, v_v); err != nil { return nil, err }
+		}
+		v_runs = coreGet(v_row, "runs", nil)
+		v_totals = coreGet(v_policy, "allRuns", nil)
+		v_failures = MutableArray()
+		for _, v_run = range coreIter(v_runs) {
+			v_totals = coreAppend(v_totals, v_run)
+			v_ok = coreGet(v_run, "passed", nil)
+			if coreTruthy(v_ok) {
+				continue
+			} else {
+			// empty
+			}
+			v_failure = Object()
+			v_scenario = coreGet(v_run, "scenario", nil)
+			v_seed = coreGet(v_scenario, "seed", nil)
+			v_checks = coreGet(v_run, "checks", nil)
+			v_failed = MutableArray()
+			v_names = _core_map_keys(v_checks)
+			for _, v_check = range coreIter(v_names) {
+				v_passed = coreGet(v_checks, v_check, nil)
+				if coreTruthy(v_passed) {
+				// empty
+				} else {
+					v_failed = coreAppend(v_failed, v_check)
+				}
+			}
+			if err := coreSet(v_failure, "seed", v_seed); err != nil { return nil, err }
+			if err := coreSet(v_failure, "checks", v_failed); err != nil { return nil, err }
+			v_failures = coreAppend(v_failures, v_failure)
+		}
+		if err := coreSet(v_trial, "failures", v_failures); err != nil { return nil, err }
+		{ v, err := _environment_rollup_diagnostics(v_runs); if err != nil { return nil, err }; v_diag = v }
+		v_has_diag = _core_is_not_none(v_diag)
+		if coreTruthy(v_has_diag) {
+			if err := coreSet(v_trial, "diagnostics", v_diag); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_by_trial = coreGet(v_policy, "byTrial", nil)
+		v_by_trial = coreAppend(v_by_trial, v_trial)
+		v_sums = MutableArray()
+		v_sums = coreAppend(v_sums, "passed")
+		v_sums = coreAppend(v_sums, "improvements")
+		v_sums = coreAppend(v_sums, "regressions")
+		for _, v_key = range coreIter(v_sums) {
+			v_before = coreGet(v_policy, v_key, 0)
+			v_value = coreGet(v_row, v_key, nil)
+			v_after = _core_add(v_before, v_value)
+			if err := coreSet(v_policy, v_key, v_after); err != nil { return nil, err }
+		}
+	}
+	for _, v_policy = range coreIter(v_policies) {
+		v_runs = coreGet(v_policy, "allRuns", nil)
+		v_attempts = _core_len(v_runs)
+		v_passed = coreGet(v_policy, "passed", nil)
+		v_rate = _core_div(v_passed, v_attempts)
+		if err := coreSet(v_policy, "attempts", v_attempts); err != nil { return nil, err }
+		if err := coreSet(v_policy, "passRate", v_rate); err != nil { return nil, err }
+		{ v, err := _environment_rollup_diagnostics(v_runs); if err != nil { return nil, err }; v_diag = v }
+		v_has_diag = _core_is_not_none(v_diag)
+		if coreTruthy(v_has_diag) {
+			if err := coreSet(v_policy, "diagnostics", v_diag); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		_core_map_delete(v_policy, "allRuns")
+	}
+	v_out = Object()
+	v_zero = 0
+	v_first_row = coreGet(v_rows, v_zero, nil)
+	v_cases = coreGet(v_first_row, "pairedCases", nil)
+	if err := coreSet(v_out, "split", v_split); err != nil { return nil, err }
+	if err := coreSet(v_out, "trials", v_trials); err != nil { return nil, err }
+	if err := coreSet(v_out, "verifyPairs", v_verify); err != nil { return nil, err }
+	if err := coreSet(v_out, "distinctCases", v_cases); err != nil { return nil, err }
+	if err := coreSet(v_out, "policies", v_policies); err != nil { return nil, err }
 	return v_out, nil
 }
 
@@ -85050,6 +85780,85 @@ func _agent_policy_flags(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "directRespondOnly", v_direct_respond_only); err != nil { return nil, err }
 	if err := coreSet(v_out, "discoveryMode+skillsMode", v_combined_discovery_skills); err != nil { return nil, err }
 	return v_out, nil
+}
+
+func _environment_invoke_callable(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_invoke_callable")
+	var v_state Value
+	var v_request Value
+	var v_options Value
+	var v_error Value
+	var v_result Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_request = args[1] }
+	_ = v_request
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	_ = v_error
+	_ = v_result
+	if _, err := _core_environment_diagnostic(v_options, "toolCalls", nil); err != nil { return nil, err }
+	v_result = Object()
+	{
+		__flow, __err := func() (coreFlow, error) {
+			{ v, err := _core_agent_callable_invoke(v_state, v_request, v_options); if err != nil { return coreFlow{}, err }; v_result = v }
+			return coreFlow{}, nil
+		}()
+		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+		if __err != nil {
+			v_error = errorValue(__err)
+			if _, err := _environment_tool_error(v_options, v_error); err != nil { return nil, err }
+			return nil, asError(v_error)
+		}
+	}
+	if _, err := _environment_tool_outcome(v_options, v_result); err != nil { return nil, err }
+	return v_result, nil
+}
+
+func _environment_tool_outcome(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_tool_outcome")
+	var v_options Value
+	var v_result Value
+	var v_abort Value
+	var v_aborted Value
+	var v_category Value
+	var v_failed Value
+	var v_interrupted Value
+	var v_ok Value
+	var v_status Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	if len(args) > 1 { v_result = args[1] }
+	_ = v_result
+	_ = v_abort
+	_ = v_aborted
+	_ = v_category
+	_ = v_failed
+	_ = v_interrupted
+	_ = v_ok
+	_ = v_status
+	v_status = coreGet(v_result, "status", nil)
+	v_ok = _core_eq(v_status, "ok")
+	if coreTruthy(v_ok) {
+		if _, err := _core_environment_diagnostic(v_options, "toolCompletions", nil); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_failed = _core_eq(v_status, "error")
+	if coreTruthy(v_failed) {
+		v_category = coreGet(v_result, "error_category", "")
+		v_abort = _core_eq(v_category, "abort")
+		v_aborted = _core_eq(v_category, "aborted")
+		v_interrupted = _core_or(v_abort, v_aborted)
+		if coreTruthy(v_interrupted) {
+		// empty
+		} else {
+			if _, err := _core_environment_diagnostic(v_options, "toolFailures", nil); err != nil { return nil, err }
+		}
+	} else {
+	// empty
+	}
+	return nil, nil
 }
 
 func _build_optimization_judge_payload(args ...Value) (Value, error) {
@@ -95144,6 +95953,7 @@ func _agent_execute_callable(args ...Value) (Value, error) {
 	var v_child_usage Value
 	var v_children_usage Value
 	var v_client Value
+	var v_dispatched Value
 	var v_empty_list Value
 	var v_empty_map Value
 	var v_error Value
@@ -95172,6 +95982,7 @@ func _agent_execute_callable(args ...Value) (Value, error) {
 	_ = v_child_usage
 	_ = v_children_usage
 	_ = v_client
+	_ = v_dispatched
 	_ = v_empty_list
 	_ = v_empty_map
 	_ = v_error
@@ -95192,6 +96003,7 @@ func _agent_execute_callable(args ...Value) (Value, error) {
 	v_native_tool = _core_contains(v_native_names, v_qualified)
 	v_result = Object()
 	if coreTruthy(v_native_tool) {
+		if _, err := _core_environment_diagnostic(v_options, "toolRejections", nil); err != nil { return nil, err }
 		v_message = _core_string_format("{} is a native background tool. Use its model tool result; do not invoke it again in code.", v_qualified)
 		if err := coreSet(v_result, "status", "error"); err != nil { return nil, err }
 		if err := coreSet(v_result, "error", v_message); err != nil { return nil, err }
@@ -95200,6 +96012,7 @@ func _agent_execute_callable(args ...Value) (Value, error) {
 		{ v, err := _agent_invalid_request(v_implementation, v_request); if err != nil { return nil, err }; v_rejection = v }
 		v_invalid = _core_is_not_none(v_rejection)
 		if coreTruthy(v_invalid) {
+			if _, err := _core_environment_diagnostic(v_options, "toolRejections", nil); err != nil { return nil, err }
 			return v_rejection, nil
 		} else {
 		// empty
@@ -95210,6 +96023,7 @@ func _agent_execute_callable(args ...Value) (Value, error) {
 			v_empty_map = Object()
 			v_arguments = coreGet(v_request, "args", v_empty_map)
 			v_value = Object()
+			v_dispatched = false
 			{
 				__flow, __err := func() (coreFlow, error) {
 					v_active = coreGet(v_state, "forward_active", false)
@@ -95222,12 +96036,19 @@ func _agent_execute_callable(args ...Value) (Value, error) {
 					v_client = coreGet(v_state, "active_client", nil)
 					{ v, err := _agent_child_options(v_state, v_qualified, v_options); if err != nil { return coreFlow{}, err }; v_child_options = v }
 					if _, err := _agent_mark_dispatch(v_state, v_request); err != nil { return coreFlow{}, err }
+					if _, err := _core_environment_diagnostic(v_options, "toolCalls", nil); err != nil { return coreFlow{}, err }
+					v_dispatched = true
 					{ v, err := _core_agent_stage_forward(v_program, v_client, v_arguments, v_child_options); if err != nil { return coreFlow{}, err }; v_value = v }
 					return coreFlow{}, nil
 				}()
 				if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
 				if __err != nil {
 					v_child_error = errorValue(__err)
+					if coreTruthy(v_dispatched) {
+						if _, err := _environment_tool_error(v_options, v_child_error); err != nil { return nil, err }
+					} else {
+					// empty
+					}
 					v_children_usage = coreGet(v_state, "children_usage", v_empty_map)
 					v_child_usage = _core_agent_stage_usage(v_program)
 					if err := coreSet(v_children_usage, v_qualified, v_child_usage); err != nil { return nil, err }
@@ -95245,9 +96066,10 @@ func _agent_execute_callable(args ...Value) (Value, error) {
 			if err := coreSet(v_state, "children_usage", v_children_usage); err != nil { return nil, err }
 			if err := coreSet(v_result, "status", "ok"); err != nil { return nil, err }
 			if err := coreSet(v_result, "value", v_value); err != nil { return nil, err }
+			if _, err := _environment_tool_outcome(v_options, v_result); err != nil { return nil, err }
 		} else {
 			if _, err := _agent_mark_dispatch(v_state, v_request); err != nil { return nil, err }
-			v_result = _core_agent_callable_invoke(v_state, v_request, v_options)
+			{ v, err := _environment_invoke_callable(v_state, v_request, v_options); if err != nil { return nil, err }; v_result = v }
 		}
 	}
 	{ v, err := _agent_record_callable_result(v_state, v_request, v_result, v_options); if err != nil { return nil, err }; v_recorded = v }
@@ -107305,6 +108127,7 @@ func _agent_dispatch_runtime_requests(args ...Value) (Value, error) {
 			if coreTruthy(v_invalid) {
 				{ v, err := _agent_dispatch_runtime_group(v_state, v_ready, v_options, v_results); if err != nil { return nil, err }; v_results = v }
 				v_ready = MutableArray()
+				if _, err := _core_environment_diagnostic(v_options, "toolRejections", nil); err != nil { return nil, err }
 				v_results = coreAppend(v_results, v_rejection)
 				continue
 			} else {
@@ -129234,6 +130057,9 @@ func (c *OpenAICompatibleClient) retriedTransportCall(ctx context.Context, first
 		if attempt > 0 && rebuild != nil {
 			call = rebuild()
 		}
+		if attempt > 0 {
+			_, _ = _core_environment_diagnostic(options, "httpRetries", nil)
+		}
 		body, retryAfter, err := c.transportCallOnce(ctx, call, options)
 		if err == nil {
 			return body, nil
@@ -130354,6 +131180,9 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 				var transportReq Value
 				for openAttempt := 0; ; openAttempt++ {
 					transportReq = c.requestJSON(ctx, "stream_chat", req, true, mergedOptions)
+					if openAttempt > 0 {
+						_, _ = _core_environment_diagnostic(mergedOptions, "httpRetries", nil)
+					}
 					opened, retryAfter, err := c.openProviderStreamOnce(ctx, transportReq, mergedOptions)
 					if err == nil {
 						raw = opened
@@ -138625,7 +139454,11 @@ func _core_agent_transcribe(values ...Value) Value {
 	}
 	return out
 }
-func _core_agent_callable_invoke(values ...Value) Value {
+func _core_agent_callable_invoke(values ...Value) (Value, error) {
+	return safeValue(func() Value { return agentCallableInvoke(values...) })
+}
+
+func agentCallableInvoke(values ...Value) Value {
 	if len(values) == 0 {
 		return Object("status", "error", "error", "unknown callable: ")
 	}
@@ -138717,9 +139550,7 @@ func _core_agent_callable_invoke_group(state, requests, options Value) (Value, e
 			failures[index] = AxError{Category: "aborted", Message: "Runtime execution ended before tool dispatch"}
 			return
 		}
-		result, err := safeValue(func() Value {
-			return _core_agent_callable_invoke(state, calls[index], callOptions)
-		})
+		result, err := _environment_invoke_callable(state, calls[index], callOptions)
 		if err != nil {
 			var axError AxError
 			if errors.As(err, &axError) && (axError.Category == "abort" || axError.Category == "aborted" || axError.Category == "user_error") {
@@ -146428,6 +147259,30 @@ func extractQuotedSuffix(s string) (Value, error) {
 }
 
 func _core_type_is_json(value Value) Value { return true }
+
+// EnvironmentTrialRows compares one batch against the declared baseline for train.Environment.
+func EnvironmentTrialRows(names []Value, batches map[string]Value, first Value, trial int, verify bool) ([]Value, error) {
+	if _, err := _environment_validate_trials(trial); err != nil {
+		return nil, err
+	}
+	rows, err := _environment_trial_rows(names, batches, first, trial, verify)
+	if err != nil {
+		return nil, err
+	}
+	return coreIter(rows), nil
+}
+
+// ValidateEnvironmentTrials validates a trial count for train.Environment.
+func ValidateEnvironmentTrials(trials int) error {
+	_, err := _environment_validate_trials(trials)
+	return err
+}
+
+// EnvironmentComparisonSummary projects a report without predictions, turns or verifier metadata.
+func EnvironmentComparisonSummary(rows []Value, split string, trials int, verify bool) (map[string]Value, error) {
+	summary, err := _environment_comparison_summary(rows, split, trials, verify)
+	return asMap(summary), err
+}
 
 func Version() string { return "25.6.16" }
 

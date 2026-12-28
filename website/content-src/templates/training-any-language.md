@@ -113,6 +113,18 @@ the wiring. Use an actual model to measure quality.
 
 If you have four simulators, advertise a capacity of four. Add a bounded queue if the next request should wait. When a simulator pool already handles waiting, use physical capacity alone so the trainer still knows how many attempts can run together.
 
+## Run the comparison more than once
+
+Give each policy the same test cases in fresh worlds. Each trial compares both
+policies on the same seeds. Ax alternates which one runs first, so you can see
+whether an improvement holds across trials even when the order changes.
+
+Turn on diagnostics to see model calls, reported tokens, tool failures and
+retries for each policy. The shareable summary shows which cases failed and
+which checks they missed. Full runs contain predictions and turn records.
+
+[Compare policies in TypeScript, Python, Go, Java, Rust and C++](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#repeated-trials-and-diagnostics).
+
 ## Using The Trained Model From {{language}}
 
 When training is done, Tinker Serving puts the checkpoint behind an

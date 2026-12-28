@@ -12,6 +12,7 @@ import warnings
 from typing import Any
 
 from .ai import (
+    _core_environment_diagnostic,
     _core_axgen_deprecation,
     _core_math_floor,
     AIClient,

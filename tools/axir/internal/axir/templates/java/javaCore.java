@@ -12,6 +12,40 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class Core {
+  static final class EnvironmentMeter implements AutoCloseable {
+    private static final java.util.concurrent.ConcurrentMap<String, EnvironmentMeter> ACTIVE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    final String id = java.util.UUID.randomUUID().toString();
+    private final long started = System.nanoTime();
+    private Object state = _environment_diagnostics_new();
+
+    EnvironmentMeter() { ACTIVE.put(id, this); }
+
+    @Override
+    public synchronized void close() {
+      ACTIVE.remove(id);
+      state = null;
+    }
+
+    synchronized Object finish(List<Map<String,Object>> turns) {
+      return _environment_diagnostics_finish(state, Math.round((System.nanoTime() - started) / 1e6), turns);
+    }
+
+    synchronized void record(Object metric, Object usage) {
+      if (state != null) state = _environment_diagnostics_record(state, metric, usage);
+    }
+  }
+
+  static Object environmentDiagnostic(Object options, Object metric, Object usage) {
+    var opts = asMap(options);
+    var ctx = asMap(opts.getOrDefault("usageContext", opts.get("usage_context")));
+    if (ctx.getOrDefault("runId", ctx.get("run_id")) instanceof String id) {
+      var meter = EnvironmentMeter.ACTIVE.get(id);
+      if (meter != null) meter.record(metric, usage);
+    }
+    return null;
+  }
+
 
   private static final String AXIR_COVERAGE_PATH = System.getenv("AXIR_COVERAGE_FILE");
   private static final java.util.Set<String> AXIR_COVERAGE_SEEN =
@@ -1882,7 +1916,7 @@ final class Core {
     java.util.function.Function<Object, Object> invoke = request -> {
       checkAgentToolDispatch(options);
       try {
-        return agentCallableInvoke(state, request, options);
+        return _environment_invoke_callable(state, request, options);
       } catch (AxAIServiceAbortedError error) {
         throw error;
       } catch (RuntimeException error) {

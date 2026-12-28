@@ -47,12 +47,15 @@ fn verified_environment_comparison() -> AxResult<()> {
         Ok(ComparisonWorld { closed: closes.clone(), drift: index >= 2 && drifting.load(Ordering::SeqCst) })
     })?;
     let ran = AtomicUsize::new(0);
-    let base = |_: &mut ComparisonWorld, scenario: &Scenario, _: Value, _: Value| {
+    let order = std::cell::RefCell::new(Vec::new());
+    let base = |_: &mut ComparisonWorld, scenario: &Scenario, _: Value, options: Value| {
+        order.borrow_mut().push(("base", options["trial"].as_u64().unwrap()));
         ran.fetch_add(1, Ordering::SeqCst);
         Ok(json!(scenario.seed == 4))
     };
     let candidate = |_: &mut ComparisonWorld, scenario: &Scenario, _: Value, options: Value| {
         assert!(options.get("onTurnRecord").is_some());
+        order.borrow_mut().push(("candidate", options["trial"].as_u64().unwrap()));
         ran.fetch_add(1, Ordering::SeqCst);
         Ok(json!(scenario.seed == 1))
     };
@@ -60,6 +63,22 @@ fn verified_environment_comparison() -> AxResult<()> {
     let rows = env.compare(&[("base", &base), ("candidate", &candidate)], options())?;
     assert_eq!(rows[1]["checkChanges"], json!({"required":{"improvements":[1],"regressions":[4]}}));
     assert_eq!(closed.load(Ordering::SeqCst), 4);
+    order.borrow_mut().clear();
+    let report = env.compare_report(&[("base", &base), ("candidate", &candidate)], ComparisonReportOptions {
+        split: "validation", verify_pairs: true, trials: 2, diagnostics: true,
+    })?;
+    assert_eq!(*order.borrow(), [("base",1),("base",1),("candidate",1),("candidate",1),
+        ("candidate",2),("candidate",2),("base",2),("base",2)]);
+    assert_eq!(report.rows.len(), 4);
+    assert_eq!(report.rows[2]["name"], "base");
+    assert_eq!(closed.load(Ordering::SeqCst), 12);
+    assert_eq!(report.summary["distinctCases"].as_f64(), Some(2.0));
+    let details = &report.summary["policies"][1];
+    assert_eq!(details["improvements"].as_f64(), Some(2.0));
+    assert_eq!(details["attempts"].as_f64(), Some(4.0));
+    assert_eq!(details["diagnostics"].get("modelCalls"), Some(&Value::Null));
+    let summary = report.summary.to_string();
+    for secret in ["prediction", "turns", "question", "runId"] { assert!(!summary.contains(secret)); }
     opened.store(0, Ordering::SeqCst);
     closed.store(0, Ordering::SeqCst);
     ran.store(0, Ordering::SeqCst);

@@ -135,6 +135,7 @@ var coreIntrinsicRust = map[CoreIntrinsic]string{
 	"intrinsic.program.signature":                     "core_program_signature",
 	"intrinsic.program.components":                    "core_program_components",
 	"intrinsic.string.split":                          "core_string_split",
+	"intrinsic.environment.diagnostic":                "core_environment_diagnostic",
 	"intrinsic.agent.callable.invoke":                 "core_agent_callable_invoke",
 	"intrinsic.agent.callable.invoke_group":           "core_agent_callable_invoke_group",
 	"intrinsic.agent.clarification_error":             "core_agent_clarification_error",

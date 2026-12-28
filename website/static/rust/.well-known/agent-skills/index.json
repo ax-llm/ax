@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Rust code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-rust-llm/skill.tar.gz",
-      "digest": "sha256:b8b3ac5756b984c4b8401ea9aa586ede927c892625acc7094b8c78cb56b0f7c0"
+      "digest": "sha256:6ca958e14c9944be00e867fd5a93ecb282f3d275813f46b632bb4072106e3969"
     },
     {
       "name": "ax-rust-ai",
@@ -118,7 +118,7 @@
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl.",
       "url": "ax-rust-train/SKILL.md",
-      "digest": "sha256:c32c7a3ca69f8495dd1e083b30edeeb9e92be2a242511d3de0593901868590da"
+      "digest": "sha256:73809c54961f2c83c3303c62b92804630993663cbd14ca3fe48c9f62dd9c742a"
     }
   ]
 }

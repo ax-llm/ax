@@ -599,6 +599,50 @@ pub fn set_usage_observer(observer: Option<AxUsageObserver>) {
     }
 }
 
+static ENVIRONMENT_DIAGNOSTICS: OnceLock<Mutex<BTreeMap<String, Value>>> = OnceLock::new();
+
+fn environment_diagnostics() -> &'static Mutex<BTreeMap<String, Value>> {
+    ENVIRONMENT_DIAGNOSTICS.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn start_environment_diagnostics() -> AxResult<String> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let id = format!("ax-env-{now}-{}", SEQUENCE.fetch_add(1, Ordering::Relaxed));
+    let state = core_value_to_json(&_environment_diagnostics_new(&[])?);
+    environment_diagnostics().lock().unwrap().insert(id.clone(), state);
+    Ok(id)
+}
+
+fn take_environment_diagnostics(id: &str) -> Option<Value> {
+    environment_diagnostics().lock().unwrap().remove(id)
+}
+
+fn core_environment_diagnostic(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let options = &args[0];
+    let ctx = core_get(options, &CoreValue::from("usageContext"),
+        core_get(options, &CoreValue::from("usage_context"), CoreValue::Null));
+    let run_id = core_get(&ctx, &CoreValue::from("runId"),
+        core_get(&ctx, &CoreValue::from("run_id"), CoreValue::Null));
+    if let CoreValue::Str(id) = run_id {
+        let mut registry = environment_diagnostics().lock().unwrap();
+        if let Some(state) = registry.get_mut(id.as_str()) {
+            *state = core_value_to_json(&_environment_diagnostics_record(&[
+                core_value_from_json(state), args[1].clone(), args[2].clone(),
+            ])?);
+        }
+    }
+    Ok(CoreValue::Null)
+}
+
+fn record_environment_diagnostic(options: &Value, metric: &str, usage: &Value) {
+    if options.get("usageContext").or_else(|| options.get("usage_context")).is_some() {
+        let _ = core_environment_diagnostic(&[
+            core_value_from_json(options), CoreValue::from(metric), core_value_from_json(usage),
+        ]);
+    }
+}
+
 fn emit_usage_event(operation: &str, response: &Value, options: &Value, streaming: bool) {
     let event = match build_usage_event(&[
         CoreValue::from(operation),
@@ -609,6 +653,7 @@ fn emit_usage_event(operation: &str, response: &Value, options: &Value, streamin
         Ok(value) => core_value_to_json(&value),
         Err(_) => return,
     };
+    record_environment_diagnostic(options, "modelCalls", &event);
     if event.is_null() {
         return;
     }
@@ -2742,6 +2787,7 @@ impl OpenAICompatibleClient {
                 Err((error, retry_after)) => {
                     let cancelled = current_cancellation_token().map(|token| token.is_cancelled()).unwrap_or(false);
                     if !cancelled && request_retry_wait(&cfg, open_attempt, &error, retry_after.as_deref())? {
+                        record_environment_diagnostic(&self.options, "httpRetries", &Value::Null);
                         open_attempt += 1;
                         continue;
                     }
@@ -3072,6 +3118,7 @@ impl OpenAICompatibleClient {
         let mut call = first;
         let mut attempt: i64 = 0;
         loop {
+            if attempt > 0 { record_environment_diagnostic(&self.options, "httpRetries", &Value::Null); }
             match self.transport_attempt(call.clone()) {
                 Ok(body) => return Ok(body),
                 Err((error, retry_after)) => {
@@ -28618,6 +28665,9 @@ fn core_agent_callable_invoke_group(args: &[CoreValue]) -> AxResult<CoreValue> {
             _ => core_agent_map(&[("status", CoreValue::from("error")), ("error", CoreValue::from_string(error.message))]),
         }
     };
+    let usage_context = core_get(&options, &CoreValue::from("usageContext"),
+        core_get(&options, &CoreValue::from("usage_context"), CoreValue::Null));
+    let meter_options = json!({"usageContext": core_value_to_json(&usage_context)});
     std::thread::scope(|scope| {
         let mut workers = Vec::new();
         let mut slots = Vec::new();
@@ -28631,14 +28681,29 @@ fn core_agent_callable_invoke_group(args: &[CoreValue]) -> AxResult<CoreValue> {
                 if let Some(tool) = host.native_tool() {
                     let values = core_value_to_json(&core_get(&request, &CoreValue::from("args"), CoreValue::new_map()));
                     let context = context.clone();
-                    let job = move || tool.call_with_context(values, context);
+                    let meter = &meter_options;
+                    let job = move || {
+                        if context.is_cancelled() {
+                            return Err(AxError::new("aborted", "Runtime execution ended before tool dispatch"));
+                        }
+                        record_environment_diagnostic(meter, "toolCalls", &Value::Null);
+                        let result = tool.call_with_context(values, context.clone());
+                        let metric = if result.is_ok() { Some("toolCompletions") }
+                            else if !context.is_cancelled() && !result.as_ref().is_err_and(|e|
+                                matches!(e.category.as_str(), "abort" | "aborted"))
+                            { Some("toolFailures") } else { None };
+                        if let Some(metric) = metric {
+                            record_environment_diagnostic(meter, metric, &Value::Null);
+                        }
+                        result
+                    };
                     let index = workers.len();
                     workers.push(scope.spawn(job));
                     slots.push((Some(index), None));
                     continue;
                 }
             }
-            let result = core_agent_callable_invoke(&[state.clone(), request, options.clone()]).or_else(&classify)?;
+            let result = _environment_invoke_callable(&[state.clone(), request, options.clone()]).or_else(&classify)?;
             slots.push((None, Some(result)));
         }
         let mut completed = Vec::new();

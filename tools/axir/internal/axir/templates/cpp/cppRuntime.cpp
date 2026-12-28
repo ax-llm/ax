@@ -2772,7 +2772,7 @@ Value Core::agent_callable_invoke_group(Value state, Value requests, Value optio
     detail::MCPRunScope mcp_scope(mcp_context);
     check();
     try {
-      return agent_callable_invoke(state, request, options);
+      return _environment_invoke_callable(state, request, options);
     } catch (const AxError& error) {
       if (error.category == "abort" || error.category == "aborted" || error.category == "user_error" || error.category == "timeout") throw;
       return object({{"status", "error"}, {"error", error.what()}});
@@ -4515,6 +4515,7 @@ void emit_usage_event(const std::string& operation, const Value& response,
   } catch (...) {
     return;
   }
+  Core::environment_diagnostic(options, "modelCalls", event);
   if (!Core::truthy(event)) return;
   AxUsageObserver observer;
   {
@@ -4530,6 +4531,37 @@ void emit_usage_event(const std::string& operation, const Value& response,
 }
 
 }  // namespace
+
+namespace {
+std::mutex environment_diagnostics_mutex;
+std::map<std::string, Value> environment_diagnostics;
+}  // namespace
+
+std::string Core::environment_start_diagnostics() {
+  static std::atomic<uint64_t> sequence{0};
+  auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+  auto id = "ax-env-" + std::to_string(now) + "-" + std::to_string(++sequence);
+  std::lock_guard<std::mutex> lock(environment_diagnostics_mutex);
+  environment_diagnostics.emplace(id, _environment_diagnostics_new());
+  return id;
+}
+
+Value Core::environment_take_diagnostics(const std::string& id) {
+  std::lock_guard<std::mutex> lock(environment_diagnostics_mutex);
+  auto item = environment_diagnostics.extract(id);
+  return item.empty() ? Value() : std::move(item.mapped());
+}
+
+Value Core::environment_diagnostic(Value options, Value metric, Value usage) {
+  auto context = get(options, "usageContext", get(options, "usage_context"));
+  auto id = get(context, "runId", get(context, "run_id"));
+  if (!id.is_string()) return Value();
+  std::lock_guard<std::mutex> lock(environment_diagnostics_mutex);
+  auto found = environment_diagnostics.find(std::get<std::string>(id.data));
+  if (found != environment_diagnostics.end())
+    found->second = _environment_diagnostics_record(found->second, metric, usage);
+  return Value();
+}
 
 static Value invoke_runtime_tool(const std::string& name, std::function<Value()> next) {
   RuntimeHookScope scope(AxRuntimeHooks{}, AxRuntimeHooks{}, "ax_gen_tool", "ax_gen_tool",
@@ -5852,6 +5884,7 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
           if (retry_after.empty()) retry_after = ax_transport_retry_after;
           if (!started && ax_request_retry_wait(retry_cfg, open_attempt, error, retry_after)) {
             ++open_attempt;
+            Core::environment_diagnostic(merged_options, "httpRetries", Value());
             continue;
           }
           if (delivered) {
@@ -6577,6 +6610,7 @@ Value OpenAICompatibleClient::request_json_retried(const std::string& endpoint, 
   for (int attempt = 0; ; ++attempt) {
     std::string retry_after;
     try {
+      if (attempt > 0) Core::environment_diagnostic(error_options, "httpRetries", Value());
       return request_json_attempt(endpoint, payload, stream, "json", false, method, error_options, &retry_after);
     } catch (const AxError& error) {
       if (auto token = current_cancellation_token(); token && token->is_cancelled()) throw;

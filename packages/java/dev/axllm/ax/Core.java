@@ -12,6 +12,40 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class Core {
+  static final class EnvironmentMeter implements AutoCloseable {
+    private static final java.util.concurrent.ConcurrentMap<String, EnvironmentMeter> ACTIVE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+    final String id = java.util.UUID.randomUUID().toString();
+    private final long started = System.nanoTime();
+    private Object state = _environment_diagnostics_new();
+
+    EnvironmentMeter() { ACTIVE.put(id, this); }
+
+    @Override
+    public synchronized void close() {
+      ACTIVE.remove(id);
+      state = null;
+    }
+
+    synchronized Object finish(List<Map<String,Object>> turns) {
+      return _environment_diagnostics_finish(state, Math.round((System.nanoTime() - started) / 1e6), turns);
+    }
+
+    synchronized void record(Object metric, Object usage) {
+      if (state != null) state = _environment_diagnostics_record(state, metric, usage);
+    }
+  }
+
+  static Object environmentDiagnostic(Object options, Object metric, Object usage) {
+    var opts = asMap(options);
+    var ctx = asMap(opts.getOrDefault("usageContext", opts.get("usage_context")));
+    if (ctx.getOrDefault("runId", ctx.get("run_id")) instanceof String id) {
+      var meter = EnvironmentMeter.ACTIVE.get(id);
+      if (meter != null) meter.record(metric, usage);
+    }
+    return null;
+  }
+
 
   private static final String AXIR_COVERAGE_PATH = System.getenv("AXIR_COVERAGE_FILE");
   private static final java.util.Set<String> AXIR_COVERAGE_SEEN =
@@ -1882,7 +1916,7 @@ final class Core {
     java.util.function.Function<Object, Object> invoke = request -> {
       checkAgentToolDispatch(options);
       try {
-        return agentCallableInvoke(state, request, options);
+        return _environment_invoke_callable(state, request, options);
       } catch (AxAIServiceAbortedError error) {
         throw error;
       } catch (RuntimeException error) {
@@ -9577,10 +9611,41 @@ final class Core {
     return null;
   }
 
+  static Object _environment_append_model(Object models, Object model) {
+    axirCoverageMark("_environment_append_model");
+    Object valid = Core.typeIs(model, "string");
+    if (Core.truthy(valid)) {
+      Object seen = Core.contains(models, model);
+      if (Core.truthy(seen)) {
+        // empty
+      }
+      if (!Core.truthy(seen)) {
+        Core.append(models, model);
+      }
+    }
+    return null;
+  }
+
   static Object _openai_is_gpt56_family_impl(Object model) {
     axirCoverageMark("_openai_is_gpt56_family_impl");
     Object is_gpt56 = Core.regexMatch("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-5\\.6($|-)", model);
     return is_gpt56;
+  }
+
+  static Object _environment_diagnostics_new() {
+    axirCoverageMark("_environment_diagnostics_new");
+    Object meter = new java.util.LinkedHashMap<String, Object>();
+    Object models = new java.util.ArrayList<Object>();
+    Core.set(meter, "models", models);
+    Core.set(meter, "modelCalls", 0);
+    Core.set(meter, "tokens", 0);
+    Core.set(meter, "missingTokens", Boolean.FALSE);
+    Core.set(meter, "httpRetries", 0);
+    Core.set(meter, "toolCalls", 0);
+    Core.set(meter, "toolFailures", 0);
+    Core.set(meter, "toolRejections", 0);
+    Core.set(meter, "toolCompletions", 0);
+    return meter;
   }
 
   static Object typesafe_validate_request(Object request) {
@@ -9707,6 +9772,38 @@ final class Core {
     return is_gpt6;
   }
 
+  static Object _environment_diagnostics_record(Object meter, Object metric, Object usage) {
+    axirCoverageMark("_environment_diagnostics_record");
+    Object previous = Core.get(meter, metric, 0);
+    Object next = Core.add(previous, 1);
+    Core.set(meter, metric, next);
+    Object usage_event = Core.eq(metric, "modelCalls");
+    if (Core.truthy(usage_event)) {
+      Object models = Core.get(meter, "models", null);
+      Object model = Core.get(usage, "model", null);
+      Core._environment_append_model(models, model);
+      Object tokens = Core.get(usage, "tokens", null);
+      Object snake = Core.get(tokens, "total_tokens", null);
+      Object count = Core.get(tokens, "totalTokens", snake);
+      Object numeric = Core.typeIs(count, "number");
+      Object valid = Boolean.FALSE;
+      if (Core.truthy(numeric)) {
+        Object finite = Core.mathIsFinite(count);
+        Object nonnegative = Core.gte(count, 0);
+        valid = Core.and(finite, nonnegative);
+      }
+      if (Core.truthy(valid)) {
+        Object current = Core.get(meter, "tokens", null);
+        Object total = Core.add(current, count);
+        Core.set(meter, "tokens", total);
+      }
+      if (!Core.truthy(valid)) {
+        Core.set(meter, "missingTokens", Boolean.TRUE);
+      }
+    }
+    return meter;
+  }
+
   static Object _openai_is_gpt6_astra_impl(Object model) {
     axirCoverageMark("_openai_is_gpt6_astra_impl");
     Object is_astra = Core.regexMatch("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6-astra($|-)", model);
@@ -9742,6 +9839,64 @@ final class Core {
     axirCoverageMark("_openai_is_bedrock_model_impl");
     Object is_bedrock = Core.regexMatch("^(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.", model);
     return is_bedrock;
+  }
+
+  static Object _environment_diagnostics_finish(Object meter, Object elapsed, Object turns) {
+    axirCoverageMark("_environment_diagnostics_finish");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object models = Core.get(meter, "models", null);
+    Object calls = Core.get(meter, "modelCalls", null);
+    Object has_calls = Core.gt(calls, 0);
+    Object incomplete = Core.get(meter, "missingTokens", null);
+    Core.set(out, "models", models);
+    Object none = Core.none();
+    Core.set(out, "modelCalls", none);
+    Core.set(out, "tokens", none);
+    if (Core.truthy(has_calls)) {
+      Core.set(out, "modelCalls", calls);
+      if (Core.truthy(incomplete)) {
+        // empty
+      }
+      if (!Core.truthy(incomplete)) {
+        Object tokens = Core.get(meter, "tokens", null);
+        Core.set(out, "tokens", tokens);
+      }
+    }
+    Object keys = new java.util.ArrayList<Object>();
+    Core.append(keys, "httpRetries");
+    Core.append(keys, "toolCalls");
+    Core.append(keys, "toolFailures");
+    Core.append(keys, "toolRejections");
+    for (Object key : Core.iter(keys)) {
+      Object value = Core.get(meter, key, null);
+      Core.set(out, key, value);
+    }
+    Object dispatched = Core.get(meter, "toolCalls", null);
+    Object failed = Core.get(meter, "toolFailures", null);
+    Object completed = Core.get(meter, "toolCompletions", null);
+    Object settled = Core.add(failed, completed);
+    Object delta = Core.mul(settled, -1);
+    Object interrupted = Core.add(dispatched, delta);
+    Core.set(out, "toolInterrupted", interrupted);
+    Core.set(out, "durationMs", elapsed);
+    Object corrections = 0;
+    Object execution_errors = 0;
+    for (Object turn : Core.iter(turns)) {
+      Object correction = Core.get(turn, "correction", null);
+      Object corrected = Core.isNotNone(correction);
+      if (Core.truthy(corrected)) {
+        corrections = Core.add(corrections, 1);
+      }
+      Object execution = Core.get(turn, "execution", null);
+      Object snake = Core.get(execution, "is_error", Boolean.FALSE);
+      Object is_error = Core.get(execution, "isError", snake);
+      if (Core.truthy(is_error)) {
+        execution_errors = Core.add(execution_errors, 1);
+      }
+    }
+    Core.set(out, "corrections", corrections);
+    Core.set(out, "executionErrors", execution_errors);
+    return out;
   }
 
   static Object _openai_supports_breakpoint_caching_impl(Object model) {
@@ -27639,6 +27794,7 @@ final class Core {
         try {
           params = Core.jsonParseStrict(params);
         } catch (RuntimeException parse_error) {
+          Core.environmentDiagnostic(options, "toolRejections", null);
           Object invalid = Core.validationError("arguments: Expected valid JSON");
           throw Core.asRuntime(invalid);
         }
@@ -27658,15 +27814,24 @@ final class Core {
         Object feedback = Core.chat_session_tool_argument_error(fn_name, schema, params);
         Object invalid_call = Core.isNotNone(feedback);
         if (Core.truthy(invalid_call)) {
+          Core.environmentDiagnostic(options, "toolRejections", null);
           Object text = Core.stringStr(feedback);
           Object invalid = Core.validationError(text);
           throw Core.asRuntime(invalid);
         }
         Object extras = Core.tool_call_extras(options, name);
-        Object result = Core.toolInvoke(fn, params, extras);
-        return result;
+        Core.environmentDiagnostic(options, "toolCalls", null);
+        try {
+          Object result = Core.toolInvoke(fn, params, extras);
+          Core.environmentDiagnostic(options, "toolCompletions", null);
+          return result;
+        } catch (RuntimeException error) {
+          Core._environment_tool_error(options, error);
+          throw Core.asRuntime(error);
+        }
       }
     }
+    Core.environmentDiagnostic(options, "toolRejections", null);
     Object message = Core._unknown_tool_call_message_impl(functions, call);
     Object message_text = Core.stringStr(message);
     Object error = Core.validationError(message_text);
@@ -27983,6 +28148,12 @@ final class Core {
     return score;
   }
 
+  static Object _serialize_optimized_artifact(Object artifact) {
+    axirCoverageMark("_serialize_optimized_artifact");
+    Object text = Core.jsonStringify(artifact);
+    return text;
+  }
+
   static Object _unknown_tool_call_message_impl(Object functions, Object call) {
     axirCoverageMark("_unknown_tool_call_message_impl");
     Object fn_call = Core.get(call, "function", null);
@@ -28002,12 +28173,6 @@ final class Core {
     Object available = Core.stringDefaultIfEmpty(available_joined, "(none)");
     Object message = Core.stringFormat("Function not found: {}. Available functions: {}. Call one of these exact function names.", name, available);
     return message;
-  }
-
-  static Object _serialize_optimized_artifact(Object artifact) {
-    axirCoverageMark("_serialize_optimized_artifact");
-    Object text = Core.jsonStringify(artifact);
-    return text;
   }
 
   static Object _stream_is_space_impl(Object ch) {
@@ -28221,40 +28386,6 @@ final class Core {
     return named;
   }
 
-  static Object tool_call_extras(Object options, Object name) {
-    axirCoverageMark("tool_call_extras");
-    Object extras = new java.util.LinkedHashMap<String, Object>();
-    Object options_map = Core.typeIs(options, "object");
-    if (Core.truthy(options_map)) {
-      // empty
-    }
-    if (!Core.truthy(options_map)) {
-      return extras;
-    }
-    Object session_snake = Core.get(options, "session_id", null);
-    Object session = Core.get(options, "sessionId", session_snake);
-    Object has_session = Core.isNotNone(session);
-    if (Core.truthy(has_session)) {
-      Core.set(extras, "sessionId", session);
-    }
-    Object control = Core.get(options, "control", null);
-    Object controlled = Core.isNotNone(control);
-    if (Core.truthy(controlled)) {
-      Object path_snake = Core.get(options, "execution_path", "root");
-      Object path = Core.get(options, "executionPath", path_snake);
-      Object tool_path = Core.stringFormat("{}/{}", path, name);
-      Core.set(extras, "executionPath", tool_path);
-    }
-    Object event_snake = Core.get(options, "event_context", null);
-    Object event_context = Core.get(options, "eventContext", event_snake);
-    Object has_event_context = Core.isNotNone(event_context);
-    if (Core.truthy(has_event_context)) {
-      Core.set(extras, "eventContext", event_context);
-    }
-    Object attributed = Core.inherit_usage_context(options, extras);
-    return attributed;
-  }
-
   static Object _stream_field_labels_impl(Object field) {
     axirCoverageMark("_stream_field_labels_impl");
     Object labels = new java.util.ArrayList<Object>();
@@ -28292,6 +28423,40 @@ final class Core {
       }
     }
     return changes;
+  }
+
+  static Object tool_call_extras(Object options, Object name) {
+    axirCoverageMark("tool_call_extras");
+    Object extras = new java.util.LinkedHashMap<String, Object>();
+    Object options_map = Core.typeIs(options, "object");
+    if (Core.truthy(options_map)) {
+      // empty
+    }
+    if (!Core.truthy(options_map)) {
+      return extras;
+    }
+    Object session_snake = Core.get(options, "session_id", null);
+    Object session = Core.get(options, "sessionId", session_snake);
+    Object has_session = Core.isNotNone(session);
+    if (Core.truthy(has_session)) {
+      Core.set(extras, "sessionId", session);
+    }
+    Object control = Core.get(options, "control", null);
+    Object controlled = Core.isNotNone(control);
+    if (Core.truthy(controlled)) {
+      Object path_snake = Core.get(options, "execution_path", "root");
+      Object path = Core.get(options, "executionPath", path_snake);
+      Object tool_path = Core.stringFormat("{}/{}", path, name);
+      Core.set(extras, "executionPath", tool_path);
+    }
+    Object event_snake = Core.get(options, "event_context", null);
+    Object event_context = Core.get(options, "eventContext", event_snake);
+    Object has_event_context = Core.isNotNone(event_context);
+    if (Core.truthy(has_event_context)) {
+      Core.set(extras, "eventContext", event_context);
+    }
+    Object attributed = Core.inherit_usage_context(options, extras);
+    return attributed;
   }
 
   static Object _chat_session_argument_value_errors(Object root, Object schema, Object arguments, Object path, Object next_depth) {
@@ -29799,6 +29964,18 @@ final class Core {
       Core.set(state, "turns", turns);
     }
     return changed;
+  }
+
+  static Object _environment_tool_error(Object options, Object error) {
+    axirCoverageMark("_environment_tool_error");
+    Object aborted = Core.exceptionIsAborted(error);
+    if (Core.truthy(aborted)) {
+      // empty
+    }
+    if (!Core.truthy(aborted)) {
+      Core.environmentDiagnostic(options, "toolFailures", null);
+    }
+    return null;
   }
 
   static Object _model_call_respond_impl(Object recorder, Object response) {
@@ -39154,6 +39331,7 @@ final class Core {
       Object unknown_message = Core._unknown_tool_call_message_impl(functions, call);
       Object unknown = Core.isNotNone(unknown_message);
       if (Core.truthy(unknown)) {
+        Core.environmentDiagnostic(options, "toolRejections", null);
         Object unknown_text = Core.stringStr(unknown_message);
         Object unknown_result = Core._tool_result_message_impl(call, unknown_text);
         Core.set(unknown_result, "is_error", Boolean.TRUE);
@@ -40311,6 +40489,18 @@ final class Core {
     return reserved;
   }
 
+  static Object _environment_validate_trials(Object trials) {
+    axirCoverageMark("_environment_validate_trials");
+    Object lo = Core.lt(trials, 1);
+    Object hi = Core.gt(trials, 4294967295L);
+    Object invalid = Core.or(lo, hi);
+    if (Core.truthy(invalid)) {
+      Object error = Core.runtimeError("trials must be a positive integer in [1, 4294967295]");
+      throw Core.asRuntime(error);
+    }
+    return null;
+  }
+
   static Object _agent_runtime_language_tokens(Object language) {
     axirCoverageMark("_agent_runtime_language_tokens");
     Object trimmed = Core.stringTrim(language);
@@ -40319,6 +40509,26 @@ final class Core {
     Object word_spaced = Core.regexReplace("[^A-Za-z0-9]+", " ", plus_spaced);
     Object tokens = Core.stringWords(word_spaced);
     return tokens;
+  }
+
+  static Object _environment_trial_rows(Object names, Object batches, Object first, Object trial, Object verify) {
+    axirCoverageMark("_environment_trial_rows");
+    Object zero = 0;
+    Object baseline_name = Core.get(names, zero, null);
+    Object baseline = Core.get(batches, baseline_name, null);
+    Object repeat = Core.gt(trial, 1);
+    Object check = Core.and(verify, repeat);
+    if (Core.truthy(check)) {
+      Core._environment_compare_row(baseline_name, baseline, first, Boolean.TRUE);
+    }
+    Object rows = new java.util.ArrayList<Object>();
+    for (Object name : Core.iter(names)) {
+      Object runs = Core.get(batches, name, null);
+      Object row = Core._environment_compare_row(name, runs, baseline, verify);
+      Core.set(row, "trial", trial);
+      Core.append(rows, row);
+    }
+    return rows;
   }
 
   static Object _agent_runtime_language_alias_key(Object tokens) {
@@ -40442,6 +40652,79 @@ final class Core {
     Core.set(out, "primitives", primitives);
     Core.set(out, "state_hooks", state_hooks);
     return out;
+  }
+
+  static Object _environment_rollup_diagnostics(Object runs) {
+    axirCoverageMark("_environment_rollup_diagnostics");
+    Object totals = new java.util.LinkedHashMap<String, Object>();
+    Object models = new java.util.ArrayList<Object>();
+    Object metrics = new java.util.ArrayList<Object>();
+    Core.append(metrics, "durationMs");
+    Core.append(metrics, "modelCalls");
+    Core.append(metrics, "tokens");
+    Core.append(metrics, "httpRetries");
+    Core.append(metrics, "toolCalls");
+    Core.append(metrics, "toolFailures");
+    Core.append(metrics, "toolRejections");
+    Core.append(metrics, "toolInterrupted");
+    Core.append(metrics, "corrections");
+    Core.append(metrics, "executionErrors");
+    Object captured = 0;
+    Object observed = 0;
+    Object unknown_tokens = Boolean.FALSE;
+    for (Object run : Core.iter(runs)) {
+      Object data = Core.get(run, "diagnostics", null);
+      Object has_data = Core.isNotNone(data);
+      if (Core.truthy(has_data)) {
+        captured = Core.add(captured, 1);
+        Object names = Core.get(data, "models", null);
+        for (Object model : Core.iter(names)) {
+          Core._environment_append_model(models, model);
+        }
+        Object calls = Core.get(data, "modelCalls", null);
+        Object has_calls = Core.isNotNone(calls);
+        if (Core.truthy(has_calls)) {
+          observed = Core.add(observed, 1);
+        }
+        Object tokens = Core.get(data, "tokens", null);
+        Object no_tokens = Core.isNone(tokens);
+        unknown_tokens = Core.or(unknown_tokens, no_tokens);
+        for (Object metric : Core.iter(metrics)) {
+          Object previous = Core.get(totals, metric, 0);
+          Object value = Core.get(data, metric, null);
+          Object n = value;
+          Object absent = Core.isNone(value);
+          if (Core.truthy(absent)) {
+            n = 0;
+          }
+          Object next = Core.add(previous, n);
+          Core.set(totals, metric, next);
+        }
+      }
+    }
+    Object has_measurements = Core.gt(captured, 0);
+    if (Core.truthy(has_measurements)) {
+      // empty
+    }
+    if (!Core.truthy(has_measurements)) {
+      return null;
+    }
+    Object duration = Core.get(totals, "durationMs", null);
+    Object n = Core.len(runs);
+    Object mean = Core.div(duration, n);
+    Core.mapDelete(totals, "durationMs");
+    Core.set(totals, "meanLatencyMs", mean);
+    Core.set(totals, "models", models);
+    Core.set(totals, "meteredAttempts", observed);
+    Object unmetered = Core.ne(observed, captured);
+    Object none = Core.none();
+    if (Core.truthy(unmetered)) {
+      Core.set(totals, "modelCalls", none);
+    }
+    if (Core.truthy(unknown_tokens)) {
+      Core.set(totals, "tokens", none);
+    }
+    return totals;
   }
 
   static Object _normalize_agent_policy(Object options) {
@@ -40569,6 +40852,109 @@ final class Core {
     Core.set(out, "function_discovery", function);
     Core.set(out, "contextFields", context);
     Core.set(out, "context_fields", context);
+    return out;
+  }
+
+  static Object _environment_comparison_summary(Object rows, Object split, Object trials, Object verify) {
+    axirCoverageMark("_environment_comparison_summary");
+    Object groups = new java.util.LinkedHashMap<String, Object>();
+    Object policies = new java.util.ArrayList<Object>();
+    for (Object row : Core.iter(rows)) {
+      Object name = Core.get(row, "name", null);
+      Object existing = Core.get(groups, name, null);
+      Object first = Core.isNone(existing);
+      Object policy = existing;
+      if (Core.truthy(first)) {
+        policy = new java.util.LinkedHashMap<String, Object>();
+        Object by_trial = new java.util.ArrayList<Object>();
+        Object all_runs = new java.util.ArrayList<Object>();
+        Core.set(policy, "name", name);
+        Core.set(policy, "byTrial", by_trial);
+        Core.set(policy, "allRuns", all_runs);
+        Core.set(groups, name, policy);
+        Core.append(policies, policy);
+      }
+      Object trial = new java.util.LinkedHashMap<String, Object>();
+      Object keys = new java.util.ArrayList<Object>();
+      Core.append(keys, "trial");
+      Core.append(keys, "passed");
+      Core.append(keys, "improvements");
+      Core.append(keys, "regressions");
+      Core.append(keys, "checkChanges");
+      for (Object key : Core.iter(keys)) {
+        Object v = Core.get(row, key, null);
+        Core.set(trial, key, v);
+      }
+      Object runs = Core.get(row, "runs", null);
+      Object totals = Core.get(policy, "allRuns", null);
+      Object failures = new java.util.ArrayList<Object>();
+      for (Object run : Core.iter(runs)) {
+        Core.append(totals, run);
+        Object ok = Core.get(run, "passed", null);
+        if (Core.truthy(ok)) {
+          continue;
+        }
+        Object failure = new java.util.LinkedHashMap<String, Object>();
+        Object scenario = Core.get(run, "scenario", null);
+        Object seed = Core.get(scenario, "seed", null);
+        Object checks = Core.get(run, "checks", null);
+        Object failed = new java.util.ArrayList<Object>();
+        Object names = Core.mapKeys(checks);
+        for (Object check : Core.iter(names)) {
+          Object passed = Core.get(checks, check, null);
+          if (Core.truthy(passed)) {
+            // empty
+          }
+          if (!Core.truthy(passed)) {
+            Core.append(failed, check);
+          }
+        }
+        Core.set(failure, "seed", seed);
+        Core.set(failure, "checks", failed);
+        Core.append(failures, failure);
+      }
+      Core.set(trial, "failures", failures);
+      Object diag = Core._environment_rollup_diagnostics(runs);
+      Object has_diag = Core.isNotNone(diag);
+      if (Core.truthy(has_diag)) {
+        Core.set(trial, "diagnostics", diag);
+      }
+      Object by_trial = Core.get(policy, "byTrial", null);
+      Core.append(by_trial, trial);
+      Object sums = new java.util.ArrayList<Object>();
+      Core.append(sums, "passed");
+      Core.append(sums, "improvements");
+      Core.append(sums, "regressions");
+      for (Object key : Core.iter(sums)) {
+        Object before = Core.get(policy, key, 0);
+        Object value = Core.get(row, key, null);
+        Object after = Core.add(before, value);
+        Core.set(policy, key, after);
+      }
+    }
+    for (Object policy : Core.iter(policies)) {
+      Object runs = Core.get(policy, "allRuns", null);
+      Object attempts = Core.len(runs);
+      Object passed = Core.get(policy, "passed", null);
+      Object rate = Core.div(passed, attempts);
+      Core.set(policy, "attempts", attempts);
+      Core.set(policy, "passRate", rate);
+      Object diag = Core._environment_rollup_diagnostics(runs);
+      Object has_diag = Core.isNotNone(diag);
+      if (Core.truthy(has_diag)) {
+        Core.set(policy, "diagnostics", diag);
+      }
+      Core.mapDelete(policy, "allRuns");
+    }
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object zero = 0;
+    Object first_row = Core.get(rows, zero, null);
+    Object cases = Core.get(first_row, "pairedCases", null);
+    Core.set(out, "split", split);
+    Core.set(out, "trials", trials);
+    Core.set(out, "verifyPairs", verify);
+    Core.set(out, "distinctCases", cases);
+    Core.set(out, "policies", policies);
     return out;
   }
 
@@ -40784,6 +41170,43 @@ final class Core {
     Core.set(out, "directRespondOnly", direct_respond_only);
     Core.set(out, "discoveryMode+skillsMode", combined_discovery_skills);
     return out;
+  }
+
+  static Object _environment_invoke_callable(Object state, Object request, Object options) {
+    axirCoverageMark("_environment_invoke_callable");
+    Core.environmentDiagnostic(options, "toolCalls", null);
+    Object result = new java.util.LinkedHashMap<String, Object>();
+    try {
+      result = Core.agentCallableInvoke(state, request, options);
+    } catch (RuntimeException error) {
+      Core._environment_tool_error(options, error);
+      throw Core.asRuntime(error);
+    }
+    Core._environment_tool_outcome(options, result);
+    return result;
+  }
+
+  static Object _environment_tool_outcome(Object options, Object result) {
+    axirCoverageMark("_environment_tool_outcome");
+    Object status = Core.get(result, "status", null);
+    Object ok = Core.eq(status, "ok");
+    if (Core.truthy(ok)) {
+      Core.environmentDiagnostic(options, "toolCompletions", null);
+    }
+    Object failed = Core.eq(status, "error");
+    if (Core.truthy(failed)) {
+      Object category = Core.get(result, "error_category", "");
+      Object abort = Core.eq(category, "abort");
+      Object aborted = Core.eq(category, "aborted");
+      Object interrupted = Core.or(abort, aborted);
+      if (Core.truthy(interrupted)) {
+        // empty
+      }
+      if (!Core.truthy(interrupted)) {
+        Core.environmentDiagnostic(options, "toolFailures", null);
+      }
+    }
+    return null;
   }
 
   static Object _build_optimization_judge_payload(Object task, Object prediction, Object criteria) {
@@ -45623,6 +46046,7 @@ final class Core {
     Object native_tool = Core.contains(native_names, qualified);
     Object result = new java.util.LinkedHashMap<String, Object>();
     if (Core.truthy(native_tool)) {
+      Core.environmentDiagnostic(options, "toolRejections", null);
       Object message = Core.stringFormat("{} is a native background tool. Use its model tool result; do not invoke it again in code.", qualified);
       Core.set(result, "status", "error");
       Core.set(result, "error", message);
@@ -45632,6 +46056,7 @@ final class Core {
       Object rejection = Core._agent_invalid_request(implementation, request);
       Object invalid = Core.isNotNone(rejection);
       if (Core.truthy(invalid)) {
+        Core.environmentDiagnostic(options, "toolRejections", null);
         return rejection;
       }
       Object program = Core.get(implementation, "program", null);
@@ -45640,6 +46065,7 @@ final class Core {
         Object empty_map = new java.util.LinkedHashMap<String, Object>();
         Object arguments = Core.get(request, "args", empty_map);
         Object value = new java.util.LinkedHashMap<String, Object>();
+        Object dispatched = Boolean.FALSE;
         try {
           Object active = Core.get(state, "forward_active", Boolean.FALSE);
           if (Core.truthy(active)) {
@@ -45652,8 +46078,13 @@ final class Core {
           Object client = Core.get(state, "active_client", null);
           Object child_options = Core._agent_child_options(state, qualified, options);
           Core._agent_mark_dispatch(state, request);
+          Core.environmentDiagnostic(options, "toolCalls", null);
+          dispatched = Boolean.TRUE;
           value = Core.agentStageForward(program, client, arguments, child_options);
         } catch (RuntimeException child_error) {
+          if (Core.truthy(dispatched)) {
+            Core._environment_tool_error(options, child_error);
+          }
           Object children_usage = Core.get(state, "children_usage", empty_map);
           Object child_usage = Core.agentStageUsage(program);
           Core.set(children_usage, qualified, child_usage);
@@ -45670,10 +46101,11 @@ final class Core {
         Core.set(state, "children_usage", children_usage);
         Core.set(result, "status", "ok");
         Core.set(result, "value", value);
+        Core._environment_tool_outcome(options, result);
       }
       if (!Core.truthy(child)) {
         Core._agent_mark_dispatch(state, request);
-        result = Core.agentCallableInvoke(state, request, options);
+        result = Core._environment_invoke_callable(state, request, options);
       }
     }
     Object recorded = Core._agent_record_callable_result(state, request, result, options);
@@ -51423,6 +51855,7 @@ final class Core {
         if (Core.truthy(invalid)) {
           results = Core._agent_dispatch_runtime_group(state, ready, options, results);
           ready = new java.util.ArrayList<Object>();
+          Core.environmentDiagnostic(options, "toolRejections", null);
           Core.append(results, rejection);
           continue;
         }

@@ -115,6 +115,24 @@ impl Default for ComparisonOptions<'_> {
     }
 }
 
+pub struct ComparisonReportOptions<'a> {
+    pub split: &'a str,
+    pub verify_pairs: bool,
+    pub trials: u32,
+    pub diagnostics: bool,
+}
+
+impl Default for ComparisonReportOptions<'_> {
+    fn default() -> Self {
+        Self { split: "test", verify_pairs: false, trials: 1, diagnostics: false }
+    }
+}
+
+pub struct ComparisonReport {
+    pub rows: Vec<Value>,
+    pub summary: Value,
+}
+
 /// Return a fresh world from setup. Release resources in Drop, including on errors.
 pub trait World {
     fn reset(&mut self, _: &Scenario) -> AxResult<()> { Ok(()) }
@@ -139,6 +157,13 @@ pub struct Environment<W> {
     count: u32,
     counts: BTreeMap<String,u32>,
     difficulty: u32,
+}
+
+struct ScopedMeter(String);
+impl Drop for ScopedMeter {
+    fn drop(&mut self) {
+        crate::take_environment_diagnostics(&self.0);
+    }
 }
 
 struct ScopedRecord(String);
@@ -225,48 +250,89 @@ impl<W: World + 'static> Environment<W> {
         policies: &[(&str, &ComparisonPolicy<'_, W>)],
         options: ComparisonOptions<'_>,
     ) -> AxResult<Vec<Value>> {
+        Ok(self.compare_report(policies, ComparisonReportOptions {
+            split: options.split, verify_pairs: options.verify_pairs, ..Default::default()
+        })?.rows)
+    }
+
+    /// Repeat paired runs with fresh worlds and collect a shareable summary.
+    pub fn compare_report(
+        &self,
+        policies: &[(&str, &ComparisonPolicy<'_, W>)],
+        options: ComparisonReportOptions<'_>,
+    ) -> AxResult<ComparisonReport> {
+        use crate::{CoreValue, core_value_from_json, core_value_to_json};
+
         if policies.is_empty() {
             return Err(AxError::runtime("Supply at least one policy"));
         }
-        let mut names = std::collections::BTreeSet::new();
+        crate::_environment_validate_trials(&[core_value_from_json(&json!(options.trials))])?;
+        let mut seen = std::collections::BTreeSet::new();
         for (name, _) in policies {
-            if !names.insert(*name) {
+            if !seen.insert(*name) {
                 return Err(AxError::runtime("expected distinct named comparison policies"));
             }
         }
+        let names = core_value_from_json(&json!(policies.iter().map(|(name, _)| *name).collect::<Vec<_>>()));
         let cases = self.examples(options.split)?;
-        let snapshots = crate::CoreValue::new_map();
-        let mut baseline = None;
-        let mut rows = Vec::with_capacity(policies.len());
-        for (name, policy) in policies {
-            let mut runs = Vec::with_capacity(cases.len());
-            for example in &cases {
-                let scenario = Scenario::parse(example)?;
-                let (mut world, task) = self.fresh(&scenario)?;
-                if options.verify_pairs {
-                    crate::_environment_verify_pair(&[
-                        snapshots.clone(), crate::core_value_from_json(example),
-                        crate::core_value_from_json(&task.input), crate::core_value_from_json(&task.expected),
-                    ])?;
+        let snapshots = CoreValue::new_map();
+        let mut first = Value::Null;
+        let mut rows = Vec::new();
+        for trial in 1..=options.trials {
+            let mut batches = serde_json::Map::new();
+            for i in 0..policies.len() {
+                let (name, policy) = policies[if trial % 2 == 1 { i } else { policies.len() - i - 1 }];
+                let mut runs = Vec::with_capacity(cases.len());
+                for example in &cases {
+                    let scenario = Scenario::parse(example)?;
+                    let (mut world, task) = self.fresh(&scenario)?;
+                    if options.verify_pairs {
+                        crate::_environment_verify_pair(&[
+                            snapshots.clone(), core_value_from_json(example),
+                            core_value_from_json(&task.input), core_value_from_json(&task.expected),
+                        ])?;
+                    }
+                    let mut forward = json!({"trial": trial});
+                    let meter = if options.diagnostics {
+                        let id = crate::start_environment_diagnostics()?;
+                        forward["usageContext"] = json!({"runId": &id});
+                        Some(ScopedMeter(id))
+                    } else { None };
+                    let started = std::time::Instant::now();
+                    let (prediction, turns) = recorded_policy(forward, |opts| {
+                        policy(&mut world, &scenario, task.input.clone(), opts)
+                    })?;
+                    let diagnostics = if let Some(meter) = meter {
+                        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+                        let state = crate::take_environment_diagnostics(&meter.0).unwrap_or_default();
+                        Some(core_value_to_json(&crate::_environment_diagnostics_finish(&[
+                            core_value_from_json(&state), core_value_from_json(&json!(elapsed.round())),
+                            core_value_from_json(&json!(&turns)),
+                        ])?))
+                    } else { None };
+                    let grade = world.verify(&task, &prediction, &turns)?.grade(prediction)?;
+                    let mut run = json!({
+                        "scenario": example, "prediction": grade.prediction, "score": grade.score,
+                        "checks": grade.info.get("checks"), "passed": grade.info.get("passed"),
+                        "info": grade.info, "turns": turns,
+                    });
+                    if let Some(data) = diagnostics { run["diagnostics"] = data; }
+                    runs.push(run);
                 }
-                let (prediction, turns) = recorded_policy(json!({}), |forward| {
-                    policy(&mut world, &scenario, task.input.clone(), forward)
-                })?;
-                let grade = world.verify(&task, &prediction, &turns)?.grade(prediction)?;
-                runs.push(json!({
-                    "scenario": example, "prediction": grade.prediction, "score": grade.score,
-                    "checks": grade.info.get("checks"), "passed": grade.info.get("passed"),
-                    "info": grade.info, "turns": turns,
-                }));
+                batches.insert(name.into(), Value::Array(runs));
             }
-            let batch = crate::core_value_from_json(&Value::Array(runs));
-            let prior = baseline.get_or_insert_with(|| batch.clone());
-            let row = crate::_environment_compare_row(&[
-                crate::CoreValue::from(*name), batch, prior.clone(), crate::CoreValue::Bool(options.verify_pairs),
+            if trial == 1 { first = batches[policies[0].0].clone(); }
+            let batch = crate::_environment_trial_rows(&[
+                names.clone(), core_value_from_json(&Value::Object(batches)), core_value_from_json(&first),
+                core_value_from_json(&json!(trial)), CoreValue::Bool(options.verify_pairs),
             ])?;
-            rows.push(crate::core_value_to_json(&row));
+            if let Value::Array(batch) = core_value_to_json(&batch) { rows.extend(batch); }
         }
-        Ok(rows)
+        let summary = crate::_environment_comparison_summary(&[
+            core_value_from_json(&json!(&rows)), CoreValue::from(options.split),
+            core_value_from_json(&json!(options.trials)), CoreValue::Bool(options.verify_pairs),
+        ])?;
+        Ok(ComparisonReport { rows, summary: core_value_to_json(&summary) })
     }
 
     fn play<C: AxAIClient>(

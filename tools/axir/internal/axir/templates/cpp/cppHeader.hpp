@@ -380,6 +380,9 @@ class AxCancellationScope {
 };
 
 struct Core {
+  static Value environment_diagnostic(Value options, Value metric, Value usage);
+  static std::string environment_start_diagnostics();
+  static Value environment_take_diagnostics(const std::string& id);
   static bool truthy(const Value& value);
   static Value truthy_value(Value value);
   static Value not_(Value value);

@@ -877,6 +877,114 @@ class EnvironmentTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^verifyPairs requires plain JSON data for input and reference$"):
             env.compare({"base": lambda _: self.fail("policy ran on invalid data")}, verify_pairs=True)
 
+    def test_repeated_comparison_meters_usage_and_redacts_report(self):
+        closed, execution = [], []
+        env = self.make(teardown=closed.append)
+
+        def policy(name, answer, *, prompt_tokens, completion_tokens):
+            def reply(_):
+                execution.append(name)
+                return Completion(f"Answer: {answer}", prompt_tokens=prompt_tokens,
+                                  completion_tokens=completion_tokens)
+            return reply
+
+        policies = {
+            "base": policy("base", 4, prompt_tokens=7, completion_tokens=None),
+            "candidate": policy("candidate", 5, prompt_tokens=7, completion_tokens=3),
+        }
+        report = env.compare_report(policies, trials=2, diagnostics=True, verify_pairs=True)
+        self.assertEqual(execution, ["base"] * 3 + ["candidate"] * 6 + ["base"] * 3)
+        self.assertEqual(len({id(world) for world in closed}), 12)
+        self.assertEqual([(r["trial"], r["name"]) for r in report["rows"]],
+                         [(1, "base"), (1, "candidate"), (2, "base"), (2, "candidate")])
+        summary = report["summary"]
+        self.assertEqual(summary["distinctCases"], 3)
+        baseline, candidate = summary["policies"]
+        self.assertEqual(candidate["attempts"], 6)
+        self.assertEqual(candidate["improvements"], 6)
+        self.assertEqual(candidate["diagnostics"]["tokens"], 60)
+        self.assertEqual(candidate["diagnostics"]["modelCalls"], 6)
+        self.assertEqual(candidate["diagnostics"]["meteredAttempts"], 6)
+        self.assertIsNone(baseline["diagnostics"]["tokens"])
+        self.assertEqual([x["seed"] for x in baseline["byTrial"][1]["failures"]], [2, 5, 8])
+        for secret in ("prediction", "turns", "question", "runId", "Answer:"):
+            self.assertNotIn(secret, str(summary))
+        for invalid in (0, -1, 1.5, True, 2**32):
+            with self.assertRaises(ValueError):
+                env.compare_report(policies, trials=invalid)
+
+    def test_repeated_comparison_counts_provider_retries_and_tool_outcomes(self):
+        from axllm import ai
+        from axllm.ai import AxAIServiceAbortedError
+        from axllm.tool import Tool
+
+        executed = []
+
+        def lookup(args):
+            executed.append(args["ref"])
+            if args["ref"] == "fail":
+                raise RuntimeError("private tool failure")
+            if args["ref"] == "stop":
+                raise AxAIServiceAbortedError("private tool interruption")
+            return "private tool result"
+
+        tool = Tool("lookup", "Read a row", {
+            "type": "object", "properties": {"ref": {"type": "string"}}, "required": ["ref"],
+        }, lookup)
+        calls = [
+            {"id": f"call_{i}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+            for i, (name, args) in enumerate([
+                ("other", {}), ("lookup", {"ref": 4}), ("lookup", {"ref": "fail"}),
+                ("lookup", {"ref": "stop"}), ("lookup", {"ref": "ok"}),
+            ])
+        ]
+
+        def response(message, finish):
+            return {"status": 200, "json": {
+                "model": "gpt-5.6-luna",
+                "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+                "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10},
+            }}
+
+        responses = iter([
+            {"status": 429, "json": {"error": {"message": "wait"}}},
+            response({"role": "assistant", "tool_calls": calls}, "tool_calls"),
+            response({"role": "assistant", "content": "Answer: 5"}, "stop"),
+        ])
+        support = ai("openai-compatible", api_key="test", apiURL="https://example.invalid/v1",
+                     model="gpt-5.6-luna", transport=lambda _: next(responses))
+        env = self.make(count=1, stages=("executor",),
+                        program=lambda _: ax("question:string -> answer:number", {"functions": [tool]}))
+        report = env.compare_report(
+            {"policy": lambda _: self.fail("the support client owns the gen stage")},
+            diagnostics=True, verify_pairs=True, support=support,
+            features={"functions": True, "streaming": False},
+            forward_options={"stream": False, "retry": {"maxRetries": 1, "initialDelayMs": 0}},
+        )
+        self.assertEqual(executed, ["fail", "stop", "ok"])
+        policy = report["summary"]["policies"][0]
+        self.assertEqual(policy["passed"], 1)
+        diagnostics = policy["diagnostics"]
+        self.assertEqual(diagnostics["models"], ["gpt-5.6-luna"])
+        expected = dict(modelCalls=2, tokens=20, httpRetries=1, toolCalls=3,
+                        toolFailures=1, toolRejections=2, toolInterrupted=1)
+        for key, value in expected.items():
+            self.assertEqual(diagnostics[key], value, key)
+        self.assertNotIn("private", str(report["summary"]))
+
+    def test_repeated_comparison_rejects_check_changes_between_trials(self):
+        verified = []
+
+        def verify(**_):
+            verified.append(True)
+            return {"answer" if len(verified) <= 2 else "renamed": True}
+
+        env = self.make(count=1, verify=verify)
+        policies = {"base": lambda _: "Answer: 5", "candidate": lambda _: "Answer: 5"}
+        with self.assertRaisesRegex(ValueError, "^Required checks changed for test seed 2$"):
+            env.compare_report(policies, trials=2, verify_pairs=True)
+        self.assertEqual(len(verified), 4)
+
     def test_named_comparison_requires_unique_held_out_cases_and_stable_ids(self):
         from axllm.train import compare_checkpoints
         from axllm.train.remote import StepServer, RemoteAgent

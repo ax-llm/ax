@@ -450,6 +450,7 @@ var coreIntrinsicJava = map[CoreIntrinsic]string{
 	IntrinsicAgentObserverNotify:       "Core.agentObserverNotify",
 	IntrinsicAgentTurnRecordEmit:       "Core.agentTurnRecordEmit",
 	IntrinsicAgentTranscribe:           "Core.agentTranscribe",
+	IntrinsicEnvironmentDiagnostic:     "Core.environmentDiagnostic",
 	IntrinsicAgentCallableInvoke:       "Core.agentCallableInvoke",
 	IntrinsicAgentCallableGroup:        "Core.agentCallableInvokeGroup",
 	IntrinsicStreamEventParts:          "Core.streamEventContentParts",

@@ -322,6 +322,7 @@ public final class AxGlobals {
     } catch (Throwable ignored) {
       return;
     }
+    Core.environmentDiagnostic(options, "modelCalls", raw);
     Map<String, Object> event = Core.asMap(raw);
     if (event.isEmpty()) return;
     Consumer<AxUsageEvent> observer = USAGE_OBSERVER.get();

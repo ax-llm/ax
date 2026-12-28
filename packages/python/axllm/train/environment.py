@@ -7,7 +7,7 @@ import math
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
@@ -204,8 +204,18 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
     same opaque metadata.task_id from the host on every attempt at a case.
     Local environments may explicitly select a different split.
     """
+    return _compare_checkpoints(program, policies, examples, concurrency=concurrency, artifacts=artifacts,
+                                metrics=metrics, case_key=case_key, held_out=held_out,
+                                verify_pairs=verify_pairs, split=split, **kwargs)
+
+
+def _compare_checkpoints(program, policies, examples, *, concurrency=1, artifacts=None,
+                         metrics=None, case_key=None, held_out=False, verify_pairs=False,
+                         split="test", report=False, trials=1, diagnostics=False, **kwargs):
     from . import rollout, _is_remote
-    from ..agent import _environment_compare_row, _environment_verify_pair
+    from ..agent import _environment_comparison_summary, _environment_trial_rows, _environment_verify_pair
+
+    _count(trials, "trials")
 
     cases = [copy.deepcopy(dict(ex)) for ex in examples]
     if not cases or not policies:
@@ -233,13 +243,13 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
     candidates = {name: program.with_optimization(artifacts[name]) if artifacts and name in artifacts
                   else program for name in policies}
     results = {}
-    baseline_rows = None
+    report_rows, first = [], None
     identities = {}
     snapshots = {}
 
     def check_pair(key, identity):
         # Cases have distinct keys and each checkpoint finishes before the next starts.
-        if baseline_rows is None:
+        if key not in identities:
             identities[key] = identity
         elif identities[key] != identity:
             raise ValueError("task changed between checkpoints")
@@ -259,59 +269,87 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
         checked.generate_task = generate
         return checked
 
-    for name, policy in policies.items():
-        usage = _PolicyUsage(policy)
-        candidate = candidates[name]
-        local = isinstance(candidate, Environment)
-        if verify_pairs and local:
-            candidate = checked_environment(candidate)
+    forward_options = kwargs.pop("forward_options", None)
+    entries = list(policies.items())
+    for trial in range(1, trials + 1):
+        batches = {}
+        observations = {}
+        for name, policy in (entries if trial % 2 else reversed(entries)):
+            usage = _PolicyUsage(policy)
+            candidate = candidates[name]
+            local = isinstance(candidate, Environment)
+            if verify_pairs and local:
+                candidate = checked_environment(candidate)
 
-        def evaluate(item):
-            key, case = item
-            start = time.perf_counter()
-            run = rollout(candidate, copy.deepcopy(case), policy=usage, **kwargs)
-            if run.error is not None:
-                raise RuntimeError(f"checkpoint {name} has an incomplete pair for case {key}")
-            if verify_pairs and not local:
-                identity = (run.info.get("metadata") or {}).get("task_id")
-                if not isinstance(identity, str) or not identity.strip():
-                    raise ValueError("pair verification requires an opaque metadata.task_id")
-                check_pair(key, identity)
-            return run, time.perf_counter() - start
+            def evaluate(item):
+                key, case = item
+                start = time.perf_counter()
+                options = forward_options
+                if report:
+                    options = {**(forward_options or {}), "trial": trial}
+                    if diagnostics:
+                        options["_ax_environment_diagnostics"] = True
+                run = rollout(candidate, copy.deepcopy(case), policy=usage, forward_options=options, **kwargs)
+                if run.error is not None:
+                    raise RuntimeError(f"checkpoint {name} has an incomplete pair for case {key}")
+                if verify_pairs and not local:
+                    identity = (run.info.get("metadata") or {}).get("task_id")
+                    if not isinstance(identity, str) or not identity.strip():
+                        raise ValueError("pair verification requires an opaque metadata.task_id")
+                    check_pair(key, identity)
+                return run, time.perf_counter() - start
 
-        pairs = _parallel(evaluate, indexed, concurrency)
-        runs = [r for r, _ in pairs]
-        rows = [
-            {
-                "scenario": {"seed": key, "split": split},
-                "checks": run.info.get("checks") or {},
-                "passed": _passed(run),
-                "score": run.score,
-            }
-            for key, run in zip(keys, runs)
-        ]
-        if baseline_rows is None:
-            baseline_rows = rows
+            pairs = _parallel(evaluate, indexed, concurrency)
+            runs = [r for r, _ in pairs]
+            observations[name] = (pairs, runs, usage)
+            batches[name] = [
+                {
+                    "scenario": dict(case) if report else {"seed": key, "split": split},
+                    "checks": run.info.get("checks") or {},
+                    "passed": _passed(run),
+                    "score": run.score,
+                    **({
+                        "prediction": run.prediction,
+                        "info": run.info,
+                        "turns": [turn.record for turn in run.turns],
+                        **({"diagnostics": run.info["diagnostics"]}
+                           if diagnostics and "diagnostics" in run.info else {}),
+                    } if report else {}),
+                }
+                for key, case, run in zip(keys, cases, runs)
+            ]
+        names = list(policies)
+        if trial == 1:
+            first = batches[names[0]]
         try:
-            comparisons = _environment_compare_row(name, rows, baseline_rows, verify_pairs and local)
+            rows = _environment_trial_rows(names, batches, first, trial, verify_pairs and local)
         except RuntimeError as error:
             raise ValueError(str(error)) from None
-        completions = [t.completion for r in runs for t in r.turns if t.completion is not None]
-        results[name] = {
-            "passed": comparisons["passed"], "total": len(runs), "paired_cases": comparisons["pairedCases"],
-            "pass_rate": comparisons["passRate"], "interval": tuple(comparisons["interval"]),
-            "mean_score": math.fsum(r.score / len(runs) for r in runs),
-            "wins": comparisons["wins"], "losses": comparisons["losses"], "ties": comparisons["ties"],
-            "improvements": comparisons["improvements"], "regressions": comparisons["regressions"],
-            "check_changes": comparisons["checkChanges"],
-            "prompt_tokens": _stage_tokens(completions, "prompt_tokens"),
-            "completion_tokens": _stage_tokens(completions, "completion_tokens"),
-            **usage.totals(),
-            "mean_latency_ms": 1000 * sum(elapsed for _, elapsed in pairs) / len(runs),
-            "metrics": {key: math.fsum(finite(fn(r), key) / len(runs) for r in runs)
-                        for key, fn in (metrics or {}).items()},
-            "errors": 0, "runs": runs,
-        }
+        if report:
+            report_rows.extend(rows)
+            continue
+        for comparisons in rows:
+            name = comparisons["name"]
+            pairs, runs, usage = observations[name]
+            completions = [t.completion for r in runs for t in r.turns if t.completion is not None]
+            results[name] = {
+                "passed": comparisons["passed"], "total": len(runs), "paired_cases": comparisons["pairedCases"],
+                "pass_rate": comparisons["passRate"], "interval": tuple(comparisons["interval"]),
+                "mean_score": math.fsum(r.score / len(runs) for r in runs),
+                "wins": comparisons["wins"], "losses": comparisons["losses"], "ties": comparisons["ties"],
+                "improvements": comparisons["improvements"], "regressions": comparisons["regressions"],
+                "check_changes": comparisons["checkChanges"],
+                "prompt_tokens": _stage_tokens(completions, "prompt_tokens"),
+                "completion_tokens": _stage_tokens(completions, "completion_tokens"),
+                **usage.totals(),
+                "mean_latency_ms": 1000 * sum(elapsed for _, elapsed in pairs) / len(runs),
+                "metrics": {key: math.fsum(finite(fn(r), key) / len(runs) for r in runs)
+                            for key, fn in (metrics or {}).items()},
+                "errors": 0, "runs": runs,
+            }
+    if report:
+        return {"rows": report_rows, "summary": _environment_comparison_summary(
+            report_rows, split, trials, verify_pairs)}
     return results
 
 
@@ -368,25 +406,35 @@ class Environment:
 
             from . import _is_remote, _remote_rollout
 
+            from ..ai import _EnvironmentMeter
+
             agent = self.program(world)
-            if _is_remote(agent):
-                # A foreign host executes the program, the trainer owns the private oracle.
-                if client.support is not None or set(agent.stages) != client.stages:
-                    raise ValueError("match the server's stages and configure support on the server")
-                usage = options.get("usageContext") or options.get("usage_context") or {}
-                remote = _remote_rollout(agent, copy.deepcopy(inputs), client.policy,
-                                         run_id=usage.get("runId") or usage.get("run_id"))
-                for turn in remote.turns:
-                    client.calls.append((turn.identity, turn.trained, turn.completion))
-                    record(turn.record)
-                if remote.error is not None:
-                    raise RuntimeError("remote environment program failed")
-                prediction = remote.prediction
-            else:
-                prediction = agent.forward(client, copy.deepcopy(inputs), {**options, "on_turn_record": record})
-                if not records:
-                    raise RuntimeError("environment program finished without a turn record")
+            options = dict(options)
+            diagnostics = options.pop("_ax_environment_diagnostics", False)
+            with _EnvironmentMeter() if diagnostics else nullcontext() as meter:
+                if meter is not None:
+                    context = options.get("usageContext") or options.get("usage_context") or {}
+                    options["usageContext"] = {**context, "runId": meter.run_id}
+                if _is_remote(agent):
+                    # A foreign host executes the program, the trainer owns the private oracle.
+                    if client.support is not None or set(agent.stages) != client.stages:
+                        raise ValueError("match the server's stages and configure support on the server")
+                    usage = options.get("usageContext") or options.get("usage_context") or {}
+                    remote = _remote_rollout(agent, copy.deepcopy(inputs), client.policy,
+                                             run_id=usage.get("runId") or usage.get("run_id"))
+                    for turn in remote.turns:
+                        client.calls.append((turn.identity, turn.trained, turn.completion))
+                        record(turn.record)
+                    if remote.error is not None:
+                        raise RuntimeError("remote environment program failed")
+                    prediction = remote.prediction
+                else:
+                    prediction = agent.forward(client, copy.deepcopy(inputs), {**options, "on_turn_record": record})
+                    if not records:
+                        raise RuntimeError("environment program finished without a turn record")
             result = self._grade(world, inputs, prediction, expected, records)
+            if meter is not None:
+                result["diagnostics"] = meter.result(records)
             if _is_remote(agent) and "metadata" in remote.info:
                 result["remote_metadata"] = remote.info["metadata"]
             score = result.pop("score")
@@ -399,6 +447,11 @@ class Environment:
 
     def compare(self, policies, *, split="test", **kwargs):
         return compare_checkpoints(self, policies, self.examples(split), split=split, **kwargs)
+
+    def compare_report(self, policies, *, split="test", trials=1, diagnostics=False, **kwargs):
+        """Repeat paired runs and return detailed rows and a shareable summary."""
+        return _compare_checkpoints(self, policies, self.examples(split), split=split,
+                                    trials=trials, diagnostics=diagnostics, report=True, **kwargs)
 
     def collect(self, policy, **kwargs):
         from . import sft_records

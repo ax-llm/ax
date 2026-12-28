@@ -677,6 +677,70 @@ pub fn set_usage_observer(observer: Option<AxUsageObserver>) {
     }
 }
 
+static ENVIRONMENT_DIAGNOSTICS: OnceLock<Mutex<BTreeMap<String, Value>>> = OnceLock::new();
+
+fn environment_diagnostics() -> &'static Mutex<BTreeMap<String, Value>> {
+    ENVIRONMENT_DIAGNOSTICS.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn start_environment_diagnostics() -> AxResult<String> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let id = format!("ax-env-{now}-{}", SEQUENCE.fetch_add(1, Ordering::Relaxed));
+    let state = core_value_to_json(&_environment_diagnostics_new(&[])?);
+    environment_diagnostics()
+        .lock()
+        .unwrap()
+        .insert(id.clone(), state);
+    Ok(id)
+}
+
+fn take_environment_diagnostics(id: &str) -> Option<Value> {
+    environment_diagnostics().lock().unwrap().remove(id)
+}
+
+fn core_environment_diagnostic(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let options = &args[0];
+    let ctx = core_get(
+        options,
+        &CoreValue::from("usageContext"),
+        core_get(options, &CoreValue::from("usage_context"), CoreValue::Null),
+    );
+    let run_id = core_get(
+        &ctx,
+        &CoreValue::from("runId"),
+        core_get(&ctx, &CoreValue::from("run_id"), CoreValue::Null),
+    );
+    if let CoreValue::Str(id) = run_id {
+        let mut registry = environment_diagnostics().lock().unwrap();
+        if let Some(state) = registry.get_mut(id.as_str()) {
+            *state = core_value_to_json(&_environment_diagnostics_record(&[
+                core_value_from_json(state),
+                args[1].clone(),
+                args[2].clone(),
+            ])?);
+        }
+    }
+    Ok(CoreValue::Null)
+}
+
+fn record_environment_diagnostic(options: &Value, metric: &str, usage: &Value) {
+    if options
+        .get("usageContext")
+        .or_else(|| options.get("usage_context"))
+        .is_some()
+    {
+        let _ = core_environment_diagnostic(&[
+            core_value_from_json(options),
+            CoreValue::from(metric),
+            core_value_from_json(usage),
+        ]);
+    }
+}
+
 fn emit_usage_event(operation: &str, response: &Value, options: &Value, streaming: bool) {
     let event = match build_usage_event(&[
         CoreValue::from(operation),
@@ -687,6 +751,7 @@ fn emit_usage_event(operation: &str, response: &Value, options: &Value, streamin
         Ok(value) => core_value_to_json(&value),
         Err(_) => return,
     };
+    record_environment_diagnostic(options, "modelCalls", &event);
     if event.is_null() {
         return;
     }
@@ -3523,6 +3588,7 @@ impl OpenAICompatibleClient {
                     if !cancelled
                         && request_retry_wait(&cfg, open_attempt, &error, retry_after.as_deref())?
                     {
+                        record_environment_diagnostic(&self.options, "httpRetries", &Value::Null);
                         open_attempt += 1;
                         continue;
                     }
@@ -4105,6 +4171,9 @@ impl OpenAICompatibleClient {
         let mut call = first;
         let mut attempt: i64 = 0;
         loop {
+            if attempt > 0 {
+                record_environment_diagnostic(&self.options, "httpRetries", &Value::Null);
+            }
             match self.transport_attempt(call.clone()) {
                 Ok(body) => return Ok(body),
                 Err((error, retry_after)) => {
@@ -39188,6 +39257,12 @@ fn core_agent_callable_invoke_group(args: &[CoreValue]) -> AxResult<CoreValue> {
             ("error", CoreValue::from_string(error.message)),
         ]),
     };
+    let usage_context = core_get(
+        &options,
+        &CoreValue::from("usageContext"),
+        core_get(&options, &CoreValue::from("usage_context"), CoreValue::Null),
+    );
+    let meter_options = json!({"usageContext": core_value_to_json(&usage_context)});
     std::thread::scope(|scope| {
         let mut workers = Vec::new();
         let mut slots = Vec::new();
@@ -39212,14 +39287,39 @@ fn core_agent_callable_invoke_group(args: &[CoreValue]) -> AxResult<CoreValue> {
                         CoreValue::new_map(),
                     ));
                     let context = context.clone();
-                    let job = move || tool.call_with_context(values, context);
+                    let meter = &meter_options;
+                    let job = move || {
+                        if context.is_cancelled() {
+                            return Err(AxError::new(
+                                "aborted",
+                                "Runtime execution ended before tool dispatch",
+                            ));
+                        }
+                        record_environment_diagnostic(meter, "toolCalls", &Value::Null);
+                        let result = tool.call_with_context(values, context.clone());
+                        let metric = if result.is_ok() {
+                            Some("toolCompletions")
+                        } else if !context.is_cancelled()
+                            && !result
+                                .as_ref()
+                                .is_err_and(|e| matches!(e.category.as_str(), "abort" | "aborted"))
+                        {
+                            Some("toolFailures")
+                        } else {
+                            None
+                        };
+                        if let Some(metric) = metric {
+                            record_environment_diagnostic(meter, metric, &Value::Null);
+                        }
+                        result
+                    };
                     let index = workers.len();
                     workers.push(scope.spawn(job));
                     slots.push((Some(index), None));
                     continue;
                 }
             }
-            let result = core_agent_callable_invoke(&[state.clone(), request, options.clone()])
+            let result = _environment_invoke_callable(&[state.clone(), request, options.clone()])
                 .or_else(&classify)?;
             slots.push((None, Some(result)));
         }
@@ -54268,6 +54368,30 @@ fn google_decisions_validate_request(args: &[CoreValue]) -> Result<CoreValue, Ax
     unreachable_code,
     clippy::all
 )]
+fn _environment_append_model(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_append_model");
+    let mut v_models = core_arg(args, 0);
+    let mut v_model = core_arg(args, 1);
+    let mut v_seen = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_valid = core_type_is(&v_model, CoreValue::from("string"));
+    if core_truthy(&v_valid) {
+        v_seen = core_contains(&[v_models.clone(), v_model.clone()])?;
+        if core_truthy(&v_seen) {
+        } else {
+            core_append(&v_models, v_model.clone())?;
+        }
+    }
+    return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _openai_is_gpt56_family_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_openai_is_gpt56_family_impl");
     let mut v_model = core_arg(args, 0);
@@ -54277,6 +54401,55 @@ fn _openai_is_gpt56_family_impl(args: &[CoreValue]) -> Result<CoreValue, AxError
         &v_model,
     )?;
     return Ok(v_is_gpt56.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_diagnostics_new(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_diagnostics_new");
+    let mut v_meter = CoreValue::Null;
+    let mut v_models = CoreValue::Null;
+    v_meter = CoreValue::new_map();
+    v_models = CoreValue::new_list();
+    core_set(&v_meter, CoreValue::from("models"), v_models.clone())?;
+    core_set(
+        &v_meter,
+        CoreValue::from("modelCalls"),
+        CoreValue::Num(0f64),
+    )?;
+    core_set(&v_meter, CoreValue::from("tokens"), CoreValue::Num(0f64))?;
+    core_set(
+        &v_meter,
+        CoreValue::from("missingTokens"),
+        CoreValue::Bool(false),
+    )?;
+    core_set(
+        &v_meter,
+        CoreValue::from("httpRetries"),
+        CoreValue::Num(0f64),
+    )?;
+    core_set(&v_meter, CoreValue::from("toolCalls"), CoreValue::Num(0f64))?;
+    core_set(
+        &v_meter,
+        CoreValue::from("toolFailures"),
+        CoreValue::Num(0f64),
+    )?;
+    core_set(
+        &v_meter,
+        CoreValue::from("toolRejections"),
+        CoreValue::Num(0f64),
+    )?;
+    core_set(
+        &v_meter,
+        CoreValue::from("toolCompletions"),
+        CoreValue::Num(0f64),
+    )?;
+    return Ok(v_meter.clone());
 }
 
 #[allow(
@@ -54486,6 +54659,65 @@ fn _openai_is_gpt6_family_impl(args: &[CoreValue]) -> Result<CoreValue, AxError>
     unreachable_code,
     clippy::all
 )]
+fn _environment_diagnostics_record(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_diagnostics_record");
+    let mut v_meter = core_arg(args, 0);
+    let mut v_metric = core_arg(args, 1);
+    let mut v_usage = core_arg(args, 2);
+    let mut v_count = CoreValue::Null;
+    let mut v_current = CoreValue::Null;
+    let mut v_finite = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_models = CoreValue::Null;
+    let mut v_next = CoreValue::Null;
+    let mut v_nonnegative = CoreValue::Null;
+    let mut v_numeric = CoreValue::Null;
+    let mut v_previous = CoreValue::Null;
+    let mut v_snake = CoreValue::Null;
+    let mut v_tokens = CoreValue::Null;
+    let mut v_total = CoreValue::Null;
+    let mut v_usage_event = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_previous = core_get(&v_meter, &v_metric.clone(), CoreValue::Num(0f64));
+    v_next = core_add(&[v_previous.clone(), CoreValue::Num(1f64)])?;
+    core_set(&v_meter, v_metric.clone(), v_next.clone())?;
+    v_usage_event = core_eq(&[v_metric.clone(), CoreValue::from("modelCalls")])?;
+    if core_truthy(&v_usage_event) {
+        v_models = core_get(&v_meter, &CoreValue::from("models"), CoreValue::Null);
+        v_model = core_get(&v_usage, &CoreValue::from("model"), CoreValue::Null);
+        _environment_append_model(&[v_models.clone(), v_model.clone()])?;
+        v_tokens = core_get(&v_usage, &CoreValue::from("tokens"), CoreValue::Null);
+        v_snake = core_get(&v_tokens, &CoreValue::from("total_tokens"), CoreValue::Null);
+        v_count = core_get(&v_tokens, &CoreValue::from("totalTokens"), v_snake.clone());
+        v_numeric = core_type_is(&v_count, CoreValue::from("number"));
+        v_valid = CoreValue::Bool(false);
+        if core_truthy(&v_numeric) {
+            v_finite = core_math_is_finite(&[v_count.clone()])?;
+            v_nonnegative = core_gte(&[v_count.clone(), CoreValue::Num(0f64)])?;
+            v_valid = core_and(&[v_finite.clone(), v_nonnegative.clone()])?;
+        }
+        if core_truthy(&v_valid) {
+            v_current = core_get(&v_meter, &CoreValue::from("tokens"), CoreValue::Null);
+            v_total = core_add(&[v_current.clone(), v_count.clone()])?;
+            core_set(&v_meter, CoreValue::from("tokens"), v_total.clone())?;
+        } else {
+            core_set(
+                &v_meter,
+                CoreValue::from("missingTokens"),
+                CoreValue::Bool(true),
+            )?;
+        }
+    }
+    return Ok(v_meter.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _openai_is_gpt6_astra_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_openai_is_gpt6_astra_impl");
     let mut v_model = core_arg(args, 0);
@@ -54566,6 +54798,118 @@ fn _openai_is_bedrock_model_impl(args: &[CoreValue]) -> Result<CoreValue, AxErro
         &v_model,
     )?;
     return Ok(v_is_bedrock.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_diagnostics_finish(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_diagnostics_finish");
+    let mut v_meter = core_arg(args, 0);
+    let mut v_elapsed = core_arg(args, 1);
+    let mut v_turns = core_arg(args, 2);
+    let mut v_calls = CoreValue::Null;
+    let mut v_completed = CoreValue::Null;
+    let mut v_corrected = CoreValue::Null;
+    let mut v_correction = CoreValue::Null;
+    let mut v_corrections = CoreValue::Null;
+    let mut v_delta = CoreValue::Null;
+    let mut v_dispatched = CoreValue::Null;
+    let mut v_execution = CoreValue::Null;
+    let mut v_execution_errors = CoreValue::Null;
+    let mut v_failed = CoreValue::Null;
+    let mut v_has_calls = CoreValue::Null;
+    let mut v_incomplete = CoreValue::Null;
+    let mut v_interrupted = CoreValue::Null;
+    let mut v_is_error = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_models = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_settled = CoreValue::Null;
+    let mut v_snake = CoreValue::Null;
+    let mut v_tokens = CoreValue::Null;
+    let mut v_turn = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_out = CoreValue::new_map();
+    v_models = core_get(&v_meter, &CoreValue::from("models"), CoreValue::Null);
+    v_calls = core_get(&v_meter, &CoreValue::from("modelCalls"), CoreValue::Null);
+    v_has_calls = core_gt(&[v_calls.clone(), CoreValue::Num(0f64)])?;
+    v_incomplete = core_get(&v_meter, &CoreValue::from("missingTokens"), CoreValue::Null);
+    core_set(&v_out, CoreValue::from("models"), v_models.clone())?;
+    v_none = core_none(&[])?;
+    core_set(&v_out, CoreValue::from("modelCalls"), v_none.clone())?;
+    core_set(&v_out, CoreValue::from("tokens"), v_none.clone())?;
+    if core_truthy(&v_has_calls) {
+        core_set(&v_out, CoreValue::from("modelCalls"), v_calls.clone())?;
+        if core_truthy(&v_incomplete) {
+        } else {
+            v_tokens = core_get(&v_meter, &CoreValue::from("tokens"), CoreValue::Null);
+            core_set(&v_out, CoreValue::from("tokens"), v_tokens.clone())?;
+        }
+    }
+    v_keys = CoreValue::new_list();
+    core_append(&v_keys, CoreValue::from("httpRetries"))?;
+    core_append(&v_keys, CoreValue::from("toolCalls"))?;
+    core_append(&v_keys, CoreValue::from("toolFailures"))?;
+    core_append(&v_keys, CoreValue::from("toolRejections"))?;
+    for v_key in core_iter(&v_keys)? {
+        let mut v_key = v_key;
+        v_value = core_get(&v_meter, &v_key.clone(), CoreValue::Null);
+        core_set(&v_out, v_key.clone(), v_value.clone())?;
+    }
+    v_dispatched = core_get(&v_meter, &CoreValue::from("toolCalls"), CoreValue::Null);
+    v_failed = core_get(&v_meter, &CoreValue::from("toolFailures"), CoreValue::Null);
+    v_completed = core_get(
+        &v_meter,
+        &CoreValue::from("toolCompletions"),
+        CoreValue::Null,
+    );
+    v_settled = core_add(&[v_failed.clone(), v_completed.clone()])?;
+    v_delta = core_mul(&[v_settled.clone(), CoreValue::Num(-1f64)])?;
+    v_interrupted = core_add(&[v_dispatched.clone(), v_delta.clone()])?;
+    core_set(
+        &v_out,
+        CoreValue::from("toolInterrupted"),
+        v_interrupted.clone(),
+    )?;
+    core_set(&v_out, CoreValue::from("durationMs"), v_elapsed.clone())?;
+    v_corrections = CoreValue::Num(0f64);
+    v_execution_errors = CoreValue::Num(0f64);
+    for v_turn in core_iter(&v_turns)? {
+        let mut v_turn = v_turn;
+        v_correction = core_get(&v_turn, &CoreValue::from("correction"), CoreValue::Null);
+        v_corrected = core_is_not_none(&[v_correction.clone()])?;
+        if core_truthy(&v_corrected) {
+            v_corrections = core_add(&[v_corrections.clone(), CoreValue::Num(1f64)])?;
+        }
+        v_execution = core_get(&v_turn, &CoreValue::from("execution"), CoreValue::Null);
+        v_snake = core_get(
+            &v_execution,
+            &CoreValue::from("is_error"),
+            CoreValue::Bool(false),
+        );
+        v_is_error = core_get(&v_execution, &CoreValue::from("isError"), v_snake.clone());
+        if core_truthy(&v_is_error) {
+            v_execution_errors = core_add(&[v_execution_errors.clone(), CoreValue::Num(1f64)])?;
+        }
+    }
+    core_set(
+        &v_out,
+        CoreValue::from("corrections"),
+        v_corrections.clone(),
+    )?;
+    core_set(
+        &v_out,
+        CoreValue::from("executionErrors"),
+        v_execution_errors.clone(),
+    )?;
+    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -93214,6 +93558,11 @@ fn _execute_tool_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
                 Err(__core_caught) => {
                     v_parse_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                    core_environment_diagnostic(&[
+                        v_options.clone(),
+                        CoreValue::from("toolRejections"),
+                        CoreValue::Null,
+                    ])?;
                     v_invalid = core_validation_error(&[CoreValue::from(
                         "arguments: Expected valid JSON",
                     )])?;
@@ -93240,15 +93589,49 @@ fn _execute_tool_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             ])?;
             v_invalid_call = core_is_not_none(&[v_feedback.clone()])?;
             if core_truthy(&v_invalid_call) {
+                core_environment_diagnostic(&[
+                    v_options.clone(),
+                    CoreValue::from("toolRejections"),
+                    CoreValue::Null,
+                ])?;
                 v_text = core_string_str(&[v_feedback.clone()])?;
                 v_invalid = core_validation_error(&[v_text.clone()])?;
                 return Err(core_as_error(&v_invalid));
             }
             v_extras = tool_call_extras(&[v_options.clone(), v_name.clone()])?;
-            v_result = core_tool_invoke(&[v_fn.clone(), v_params.clone(), v_extras.clone()])?;
-            return Ok(v_result.clone());
+            core_environment_diagnostic(&[
+                v_options.clone(),
+                CoreValue::from("toolCalls"),
+                CoreValue::Null,
+            ])?;
+            let __core_try: Result<CoreFlow, AxError> = (|| {
+                v_result = core_tool_invoke(&[v_fn.clone(), v_params.clone(), v_extras.clone()])?;
+                core_environment_diagnostic(&[
+                    v_options.clone(),
+                    CoreValue::from("toolCompletions"),
+                    CoreValue::Null,
+                ])?;
+                return Ok(CoreFlow::Return(v_result.clone()));
+                Ok(CoreFlow::Normal)
+            })();
+            match __core_try {
+                Ok(CoreFlow::Normal) => {}
+                Ok(CoreFlow::Return(value)) => return Ok(value),
+                Ok(CoreFlow::Break) => break,
+                Ok(CoreFlow::Continue) => continue,
+                Err(__core_caught) => {
+                    v_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                    _environment_tool_error(&[v_options.clone(), v_error.clone()])?;
+                    return Err(core_as_error(&v_error));
+                }
+            }
         }
     }
+    core_environment_diagnostic(&[
+        v_options.clone(),
+        CoreValue::from("toolRejections"),
+        CoreValue::Null,
+    ])?;
     v_message = _unknown_tool_call_message_impl(&[v_functions.clone(), v_call.clone()])?;
     v_message_text = core_string_str(&[v_message.clone()])?;
     v_error = core_validation_error(&[v_message_text.clone()])?;
@@ -93840,6 +94223,21 @@ fn eval_novel_f1(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _serialize_optimized_artifact(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_serialize_optimized_artifact");
+    let mut v_artifact = core_arg(args, 0);
+    let mut v_text = CoreValue::Null;
+    v_text = core_json_stringify(&[v_artifact.clone()])?;
+    return Ok(v_text.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _unknown_tool_call_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_unknown_tool_call_message_impl");
     let mut v_functions = core_arg(args, 0);
@@ -93875,21 +94273,6 @@ fn _unknown_tool_call_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxEr
         core_string_default_if_empty(&[v_available_joined.clone(), CoreValue::from("(none)")])?;
     v_message = core_string_format(&[CoreValue::from("Function not found: {}. Available functions: {}. Call one of these exact function names."), v_name.clone(), v_available.clone()])?;
     return Ok(v_message.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _serialize_optimized_artifact(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_serialize_optimized_artifact");
-    let mut v_artifact = core_arg(args, 0);
-    let mut v_text = CoreValue::Null;
-    v_text = core_json_stringify(&[v_artifact.clone()])?;
-    return Ok(v_text.clone());
 }
 
 #[allow(
@@ -94482,6 +94865,79 @@ fn _date_parse_datetime_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _stream_field_labels_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_stream_field_labels_impl");
+    let mut v_field = core_arg(args, 0);
+    let mut v_add_name = CoreValue::Null;
+    let mut v_distinct = CoreValue::Null;
+    let mut v_has_name = CoreValue::Null;
+    let mut v_has_title = CoreValue::Null;
+    let mut v_labels = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_same = CoreValue::Null;
+    let mut v_title = CoreValue::Null;
+    v_labels = CoreValue::new_list();
+    v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::from(""));
+    v_title = core_get(&v_field, &CoreValue::from("title"), CoreValue::from(""));
+    v_has_title = core_truthy_value(&[v_title.clone()])?;
+    if core_truthy(&v_has_title) {
+        core_append(&v_labels, v_title.clone())?;
+    }
+    v_has_name = core_truthy_value(&[v_name.clone()])?;
+    v_same = core_eq(&[v_name.clone(), v_title.clone()])?;
+    v_distinct = core_not(&[v_same.clone()])?;
+    v_add_name = core_and(&[v_has_name.clone(), v_distinct.clone()])?;
+    if core_truthy(&v_add_name) {
+        core_append(&v_labels, v_name.clone())?;
+    }
+    return Ok(v_labels.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _optimization_changed_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_optimization_changed_components");
+    let mut v_components = core_arg(args, 0);
+    let mut v_component_map = core_arg(args, 1);
+    let mut v_changed = CoreValue::Null;
+    let mut v_changes = CoreValue::Null;
+    let mut v_component = CoreValue::Null;
+    let mut v_current = CoreValue::Null;
+    let mut v_entry = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_next = CoreValue::Null;
+    let mut v_same = CoreValue::Null;
+    v_changes = CoreValue::new_list();
+    for v_component in core_iter(&v_components)? {
+        let mut v_component = v_component;
+        v_id = core_get(&v_component, &CoreValue::from("id"), CoreValue::from(""));
+        v_current = core_get(&v_component, &CoreValue::from("current"), CoreValue::Null);
+        v_next = core_get(&v_component_map, &v_id.clone(), v_current.clone());
+        v_same = core_eq(&[v_current.clone(), v_next.clone()])?;
+        v_changed = core_not(&[v_same.clone()])?;
+        if core_truthy(&v_changed) {
+            v_entry = CoreValue::new_map();
+            core_set(&v_entry, CoreValue::from("id"), v_id.clone())?;
+            core_set(&v_entry, CoreValue::from("current"), v_current.clone())?;
+            core_set(&v_entry, CoreValue::from("next"), v_next.clone())?;
+            core_append(&v_changes, v_entry.clone())?;
+        }
+    }
+    return Ok(v_changes.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn tool_call_extras(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("tool_call_extras");
     let mut v_options = core_arg(args, 0);
@@ -94557,79 +95013,6 @@ fn tool_call_extras(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     }
     v_attributed = inherit_usage_context(&[v_options.clone(), v_extras.clone()])?;
     return Ok(v_attributed.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _stream_field_labels_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_stream_field_labels_impl");
-    let mut v_field = core_arg(args, 0);
-    let mut v_add_name = CoreValue::Null;
-    let mut v_distinct = CoreValue::Null;
-    let mut v_has_name = CoreValue::Null;
-    let mut v_has_title = CoreValue::Null;
-    let mut v_labels = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_same = CoreValue::Null;
-    let mut v_title = CoreValue::Null;
-    v_labels = CoreValue::new_list();
-    v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::from(""));
-    v_title = core_get(&v_field, &CoreValue::from("title"), CoreValue::from(""));
-    v_has_title = core_truthy_value(&[v_title.clone()])?;
-    if core_truthy(&v_has_title) {
-        core_append(&v_labels, v_title.clone())?;
-    }
-    v_has_name = core_truthy_value(&[v_name.clone()])?;
-    v_same = core_eq(&[v_name.clone(), v_title.clone()])?;
-    v_distinct = core_not(&[v_same.clone()])?;
-    v_add_name = core_and(&[v_has_name.clone(), v_distinct.clone()])?;
-    if core_truthy(&v_add_name) {
-        core_append(&v_labels, v_name.clone())?;
-    }
-    return Ok(v_labels.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _optimization_changed_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_optimization_changed_components");
-    let mut v_components = core_arg(args, 0);
-    let mut v_component_map = core_arg(args, 1);
-    let mut v_changed = CoreValue::Null;
-    let mut v_changes = CoreValue::Null;
-    let mut v_component = CoreValue::Null;
-    let mut v_current = CoreValue::Null;
-    let mut v_entry = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_next = CoreValue::Null;
-    let mut v_same = CoreValue::Null;
-    v_changes = CoreValue::new_list();
-    for v_component in core_iter(&v_components)? {
-        let mut v_component = v_component;
-        v_id = core_get(&v_component, &CoreValue::from("id"), CoreValue::from(""));
-        v_current = core_get(&v_component, &CoreValue::from("current"), CoreValue::Null);
-        v_next = core_get(&v_component_map, &v_id.clone(), v_current.clone());
-        v_same = core_eq(&[v_current.clone(), v_next.clone()])?;
-        v_changed = core_not(&[v_same.clone()])?;
-        if core_truthy(&v_changed) {
-            v_entry = CoreValue::new_map();
-            core_set(&v_entry, CoreValue::from("id"), v_id.clone())?;
-            core_set(&v_entry, CoreValue::from("current"), v_current.clone())?;
-            core_set(&v_entry, CoreValue::from("next"), v_next.clone())?;
-            core_append(&v_changes, v_entry.clone())?;
-        }
-    }
-    return Ok(v_changes.clone());
 }
 
 #[allow(
@@ -97393,6 +97776,30 @@ fn chat_session_record_result(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         core_set(&v_state, CoreValue::from("turns"), v_turns.clone())?;
     }
     return Ok(v_changed.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_tool_error(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_tool_error");
+    let mut v_options = core_arg(args, 0);
+    let mut v_error = core_arg(args, 1);
+    let mut v_aborted = CoreValue::Null;
+    v_aborted = core_exception_is_aborted(&[v_error.clone()])?;
+    if core_truthy(&v_aborted) {
+    } else {
+        core_environment_diagnostic(&[
+            v_options.clone(),
+            CoreValue::from("toolFailures"),
+            CoreValue::Null,
+        ])?;
+    }
+    return Ok(CoreValue::Null);
 }
 
 #[allow(
@@ -116764,6 +117171,11 @@ fn _run_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             _unknown_tool_call_message_impl(&[v_functions.clone(), v_call.clone()])?;
         v_unknown = core_is_not_none(&[v_unknown_message.clone()])?;
         if core_truthy(&v_unknown) {
+            core_environment_diagnostic(&[
+                v_options.clone(),
+                CoreValue::from("toolRejections"),
+                CoreValue::Null,
+            ])?;
             v_unknown_text = core_string_str(&[v_unknown_message.clone()])?;
             v_unknown_result =
                 _tool_result_message_impl(&[v_call.clone(), v_unknown_text.clone()])?;
@@ -119442,6 +119854,32 @@ fn _agent_runtime_reserved_names_for_state(args: &[CoreValue]) -> Result<CoreVal
     unreachable_code,
     clippy::all
 )]
+fn _environment_validate_trials(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_validate_trials");
+    let mut v_trials = core_arg(args, 0);
+    let mut v_error = CoreValue::Null;
+    let mut v_hi = CoreValue::Null;
+    let mut v_invalid = CoreValue::Null;
+    let mut v_lo = CoreValue::Null;
+    v_lo = core_lt(&[v_trials.clone(), CoreValue::Num(1f64)])?;
+    v_hi = core_gt(&[v_trials.clone(), CoreValue::Num(4294967295f64)])?;
+    v_invalid = core_or(&[v_lo.clone(), v_hi.clone()])?;
+    if core_truthy(&v_invalid) {
+        v_error = core_runtime_error(&[CoreValue::from(
+            "trials must be a positive integer in [1, 4294967295]",
+        )])?;
+        return Err(core_as_error(&v_error));
+    }
+    return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _agent_runtime_language_tokens(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_agent_runtime_language_tokens");
     let mut v_language = core_arg(args, 0);
@@ -119468,6 +119906,58 @@ fn _agent_runtime_language_tokens(args: &[CoreValue]) -> Result<CoreValue, AxErr
     ])?;
     v_tokens = core_string_words(&[v_word_spaced.clone()])?;
     return Ok(v_tokens.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_trial_rows(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_trial_rows");
+    let mut v_names = core_arg(args, 0);
+    let mut v_batches = core_arg(args, 1);
+    let mut v_first = core_arg(args, 2);
+    let mut v_trial = core_arg(args, 3);
+    let mut v_verify = core_arg(args, 4);
+    let mut v_baseline = CoreValue::Null;
+    let mut v_baseline_name = CoreValue::Null;
+    let mut v_check = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_repeat = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_rows = CoreValue::Null;
+    let mut v_runs = CoreValue::Null;
+    let mut v_zero = CoreValue::Null;
+    v_zero = CoreValue::Num(0f64);
+    v_baseline_name = core_get(&v_names, &v_zero.clone(), CoreValue::Null);
+    v_baseline = core_get(&v_batches, &v_baseline_name.clone(), CoreValue::Null);
+    v_repeat = core_gt(&[v_trial.clone(), CoreValue::Num(1f64)])?;
+    v_check = core_and(&[v_verify.clone(), v_repeat.clone()])?;
+    if core_truthy(&v_check) {
+        _environment_compare_row(&[
+            v_baseline_name.clone(),
+            v_baseline.clone(),
+            v_first.clone(),
+            CoreValue::Bool(true),
+        ])?;
+    }
+    v_rows = CoreValue::new_list();
+    for v_name in core_iter(&v_names)? {
+        let mut v_name = v_name;
+        v_runs = core_get(&v_batches, &v_name.clone(), CoreValue::Null);
+        v_row = _environment_compare_row(&[
+            v_name.clone(),
+            v_runs.clone(),
+            v_baseline.clone(),
+            v_verify.clone(),
+        ])?;
+        core_set(&v_row, CoreValue::from("trial"), v_trial.clone())?;
+        core_append(&v_rows, v_row.clone())?;
+    }
+    return Ok(v_rows.clone());
 }
 
 #[allow(
@@ -119757,6 +120247,118 @@ fn _normalize_agent_runtime(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_state_hooks.clone(),
     )?;
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_rollup_diagnostics(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_rollup_diagnostics");
+    let mut v_runs = core_arg(args, 0);
+    let mut v_absent = CoreValue::Null;
+    let mut v_calls = CoreValue::Null;
+    let mut v_captured = CoreValue::Null;
+    let mut v_data = CoreValue::Null;
+    let mut v_duration = CoreValue::Null;
+    let mut v_has_calls = CoreValue::Null;
+    let mut v_has_data = CoreValue::Null;
+    let mut v_has_measurements = CoreValue::Null;
+    let mut v_mean = CoreValue::Null;
+    let mut v_metric = CoreValue::Null;
+    let mut v_metrics = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_models = CoreValue::Null;
+    let mut v_n = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_next = CoreValue::Null;
+    let mut v_no_tokens = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_observed = CoreValue::Null;
+    let mut v_previous = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    let mut v_tokens = CoreValue::Null;
+    let mut v_totals = CoreValue::Null;
+    let mut v_unknown_tokens = CoreValue::Null;
+    let mut v_unmetered = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_totals = CoreValue::new_map();
+    v_models = CoreValue::new_list();
+    v_metrics = CoreValue::new_list();
+    core_append(&v_metrics, CoreValue::from("durationMs"))?;
+    core_append(&v_metrics, CoreValue::from("modelCalls"))?;
+    core_append(&v_metrics, CoreValue::from("tokens"))?;
+    core_append(&v_metrics, CoreValue::from("httpRetries"))?;
+    core_append(&v_metrics, CoreValue::from("toolCalls"))?;
+    core_append(&v_metrics, CoreValue::from("toolFailures"))?;
+    core_append(&v_metrics, CoreValue::from("toolRejections"))?;
+    core_append(&v_metrics, CoreValue::from("toolInterrupted"))?;
+    core_append(&v_metrics, CoreValue::from("corrections"))?;
+    core_append(&v_metrics, CoreValue::from("executionErrors"))?;
+    v_captured = CoreValue::Num(0f64);
+    v_observed = CoreValue::Num(0f64);
+    v_unknown_tokens = CoreValue::Bool(false);
+    for v_run in core_iter(&v_runs)? {
+        let mut v_run = v_run;
+        v_data = core_get(&v_run, &CoreValue::from("diagnostics"), CoreValue::Null);
+        v_has_data = core_is_not_none(&[v_data.clone()])?;
+        if core_truthy(&v_has_data) {
+            v_captured = core_add(&[v_captured.clone(), CoreValue::Num(1f64)])?;
+            v_names = core_get(&v_data, &CoreValue::from("models"), CoreValue::Null);
+            for v_model in core_iter(&v_names)? {
+                let mut v_model = v_model;
+                _environment_append_model(&[v_models.clone(), v_model.clone()])?;
+            }
+            v_calls = core_get(&v_data, &CoreValue::from("modelCalls"), CoreValue::Null);
+            v_has_calls = core_is_not_none(&[v_calls.clone()])?;
+            if core_truthy(&v_has_calls) {
+                v_observed = core_add(&[v_observed.clone(), CoreValue::Num(1f64)])?;
+            }
+            v_tokens = core_get(&v_data, &CoreValue::from("tokens"), CoreValue::Null);
+            v_no_tokens = core_is_none(&[v_tokens.clone()])?;
+            v_unknown_tokens = core_or(&[v_unknown_tokens.clone(), v_no_tokens.clone()])?;
+            for v_metric in core_iter(&v_metrics)? {
+                let mut v_metric = v_metric;
+                v_previous = core_get(&v_totals, &v_metric.clone(), CoreValue::Num(0f64));
+                v_value = core_get(&v_data, &v_metric.clone(), CoreValue::Null);
+                v_n = v_value.clone();
+                v_absent = core_is_none(&[v_value.clone()])?;
+                if core_truthy(&v_absent) {
+                    v_n = CoreValue::Num(0f64);
+                }
+                v_next = core_add(&[v_previous.clone(), v_n.clone()])?;
+                core_set(&v_totals, v_metric.clone(), v_next.clone())?;
+            }
+        }
+    }
+    v_has_measurements = core_gt(&[v_captured.clone(), CoreValue::Num(0f64)])?;
+    if core_truthy(&v_has_measurements) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_duration = core_get(&v_totals, &CoreValue::from("durationMs"), CoreValue::Null);
+    v_n = core_len(&[v_runs.clone()])?;
+    v_mean = core_div(&[v_duration.clone(), v_n.clone()])?;
+    core_map_delete(&[v_totals.clone(), CoreValue::from("durationMs")])?;
+    core_set(&v_totals, CoreValue::from("meanLatencyMs"), v_mean.clone())?;
+    core_set(&v_totals, CoreValue::from("models"), v_models.clone())?;
+    core_set(
+        &v_totals,
+        CoreValue::from("meteredAttempts"),
+        v_observed.clone(),
+    )?;
+    v_unmetered = core_ne(&[v_observed.clone(), v_captured.clone()])?;
+    v_none = core_none(&[])?;
+    if core_truthy(&v_unmetered) {
+        core_set(&v_totals, CoreValue::from("modelCalls"), v_none.clone())?;
+    }
+    if core_truthy(&v_unknown_tokens) {
+        core_set(&v_totals, CoreValue::from("tokens"), v_none.clone())?;
+    }
+    return Ok(v_totals.clone());
 }
 
 #[allow(
@@ -120096,6 +120698,166 @@ fn _resolve_agent_auto_upgrade(args: &[CoreValue]) -> Result<CoreValue, AxError>
     )?;
     core_set(&v_out, CoreValue::from("contextFields"), v_context.clone())?;
     core_set(&v_out, CoreValue::from("context_fields"), v_context.clone())?;
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_comparison_summary(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_comparison_summary");
+    let mut v_rows = core_arg(args, 0);
+    let mut v_split = core_arg(args, 1);
+    let mut v_trials = core_arg(args, 2);
+    let mut v_verify = core_arg(args, 3);
+    let mut v_after = CoreValue::Null;
+    let mut v_all_runs = CoreValue::Null;
+    let mut v_attempts = CoreValue::Null;
+    let mut v_before = CoreValue::Null;
+    let mut v_by_trial = CoreValue::Null;
+    let mut v_cases = CoreValue::Null;
+    let mut v_check = CoreValue::Null;
+    let mut v_checks = CoreValue::Null;
+    let mut v_diag = CoreValue::Null;
+    let mut v_existing = CoreValue::Null;
+    let mut v_failed = CoreValue::Null;
+    let mut v_failure = CoreValue::Null;
+    let mut v_failures = CoreValue::Null;
+    let mut v_first = CoreValue::Null;
+    let mut v_first_row = CoreValue::Null;
+    let mut v_groups = CoreValue::Null;
+    let mut v_has_diag = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_ok = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_passed = CoreValue::Null;
+    let mut v_policies = CoreValue::Null;
+    let mut v_policy = CoreValue::Null;
+    let mut v_rate = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    let mut v_runs = CoreValue::Null;
+    let mut v_scenario = CoreValue::Null;
+    let mut v_seed = CoreValue::Null;
+    let mut v_sums = CoreValue::Null;
+    let mut v_totals = CoreValue::Null;
+    let mut v_trial = CoreValue::Null;
+    let mut v_v = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    let mut v_zero = CoreValue::Null;
+    v_groups = CoreValue::new_map();
+    v_policies = CoreValue::new_list();
+    for v_row in core_iter(&v_rows)? {
+        let mut v_row = v_row;
+        v_name = core_get(&v_row, &CoreValue::from("name"), CoreValue::Null);
+        v_existing = core_get(&v_groups, &v_name.clone(), CoreValue::Null);
+        v_first = core_is_none(&[v_existing.clone()])?;
+        v_policy = v_existing.clone();
+        if core_truthy(&v_first) {
+            v_policy = CoreValue::new_map();
+            v_by_trial = CoreValue::new_list();
+            v_all_runs = CoreValue::new_list();
+            core_set(&v_policy, CoreValue::from("name"), v_name.clone())?;
+            core_set(&v_policy, CoreValue::from("byTrial"), v_by_trial.clone())?;
+            core_set(&v_policy, CoreValue::from("allRuns"), v_all_runs.clone())?;
+            core_set(&v_groups, v_name.clone(), v_policy.clone())?;
+            core_append(&v_policies, v_policy.clone())?;
+        }
+        v_trial = CoreValue::new_map();
+        v_keys = CoreValue::new_list();
+        core_append(&v_keys, CoreValue::from("trial"))?;
+        core_append(&v_keys, CoreValue::from("passed"))?;
+        core_append(&v_keys, CoreValue::from("improvements"))?;
+        core_append(&v_keys, CoreValue::from("regressions"))?;
+        core_append(&v_keys, CoreValue::from("checkChanges"))?;
+        for v_key in core_iter(&v_keys)? {
+            let mut v_key = v_key;
+            v_v = core_get(&v_row, &v_key.clone(), CoreValue::Null);
+            core_set(&v_trial, v_key.clone(), v_v.clone())?;
+        }
+        v_runs = core_get(&v_row, &CoreValue::from("runs"), CoreValue::Null);
+        v_totals = core_get(&v_policy, &CoreValue::from("allRuns"), CoreValue::Null);
+        v_failures = CoreValue::new_list();
+        for v_run in core_iter(&v_runs)? {
+            let mut v_run = v_run;
+            core_append(&v_totals, v_run.clone())?;
+            v_ok = core_get(&v_run, &CoreValue::from("passed"), CoreValue::Null);
+            if core_truthy(&v_ok) {
+                continue;
+            }
+            v_failure = CoreValue::new_map();
+            v_scenario = core_get(&v_run, &CoreValue::from("scenario"), CoreValue::Null);
+            v_seed = core_get(&v_scenario, &CoreValue::from("seed"), CoreValue::Null);
+            v_checks = core_get(&v_run, &CoreValue::from("checks"), CoreValue::Null);
+            v_failed = CoreValue::new_list();
+            v_names = core_map_keys(&[v_checks.clone()])?;
+            for v_check in core_iter(&v_names)? {
+                let mut v_check = v_check;
+                v_passed = core_get(&v_checks, &v_check.clone(), CoreValue::Null);
+                if core_truthy(&v_passed) {
+                } else {
+                    core_append(&v_failed, v_check.clone())?;
+                }
+            }
+            core_set(&v_failure, CoreValue::from("seed"), v_seed.clone())?;
+            core_set(&v_failure, CoreValue::from("checks"), v_failed.clone())?;
+            core_append(&v_failures, v_failure.clone())?;
+        }
+        core_set(&v_trial, CoreValue::from("failures"), v_failures.clone())?;
+        v_diag = _environment_rollup_diagnostics(&[v_runs.clone()])?;
+        v_has_diag = core_is_not_none(&[v_diag.clone()])?;
+        if core_truthy(&v_has_diag) {
+            core_set(&v_trial, CoreValue::from("diagnostics"), v_diag.clone())?;
+        }
+        v_by_trial = core_get(&v_policy, &CoreValue::from("byTrial"), CoreValue::Null);
+        core_append(&v_by_trial, v_trial.clone())?;
+        v_sums = CoreValue::new_list();
+        core_append(&v_sums, CoreValue::from("passed"))?;
+        core_append(&v_sums, CoreValue::from("improvements"))?;
+        core_append(&v_sums, CoreValue::from("regressions"))?;
+        for v_key in core_iter(&v_sums)? {
+            let mut v_key = v_key;
+            v_before = core_get(&v_policy, &v_key.clone(), CoreValue::Num(0f64));
+            v_value = core_get(&v_row, &v_key.clone(), CoreValue::Null);
+            v_after = core_add(&[v_before.clone(), v_value.clone()])?;
+            core_set(&v_policy, v_key.clone(), v_after.clone())?;
+        }
+    }
+    for v_policy in core_iter(&v_policies)? {
+        let mut v_policy = v_policy;
+        v_runs = core_get(&v_policy, &CoreValue::from("allRuns"), CoreValue::Null);
+        v_attempts = core_len(&[v_runs.clone()])?;
+        v_passed = core_get(&v_policy, &CoreValue::from("passed"), CoreValue::Null);
+        v_rate = core_div(&[v_passed.clone(), v_attempts.clone()])?;
+        core_set(&v_policy, CoreValue::from("attempts"), v_attempts.clone())?;
+        core_set(&v_policy, CoreValue::from("passRate"), v_rate.clone())?;
+        v_diag = _environment_rollup_diagnostics(&[v_runs.clone()])?;
+        v_has_diag = core_is_not_none(&[v_diag.clone()])?;
+        if core_truthy(&v_has_diag) {
+            core_set(&v_policy, CoreValue::from("diagnostics"), v_diag.clone())?;
+        }
+        core_map_delete(&[v_policy.clone(), CoreValue::from("allRuns")])?;
+    }
+    v_out = CoreValue::new_map();
+    v_zero = CoreValue::Num(0f64);
+    v_first_row = core_get(&v_rows, &v_zero.clone(), CoreValue::Null);
+    v_cases = core_get(
+        &v_first_row,
+        &CoreValue::from("pairedCases"),
+        CoreValue::Null,
+    );
+    core_set(&v_out, CoreValue::from("split"), v_split.clone())?;
+    core_set(&v_out, CoreValue::from("trials"), v_trials.clone())?;
+    core_set(&v_out, CoreValue::from("verifyPairs"), v_verify.clone())?;
+    core_set(&v_out, CoreValue::from("distinctCases"), v_cases.clone())?;
+    core_set(&v_out, CoreValue::from("policies"), v_policies.clone())?;
     return Ok(v_out.clone());
 }
 
@@ -120722,6 +121484,95 @@ fn _agent_policy_flags(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_combined_discovery_skills.clone(),
     )?;
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_invoke_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_invoke_callable");
+    let mut v_state = core_arg(args, 0);
+    let mut v_request = core_arg(args, 1);
+    let mut v_options = core_arg(args, 2);
+    let mut v_error = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    core_environment_diagnostic(&[
+        v_options.clone(),
+        CoreValue::from("toolCalls"),
+        CoreValue::Null,
+    ])?;
+    v_result = CoreValue::new_map();
+    let __core_try: Result<CoreFlow, AxError> = (|| {
+        v_result =
+            core_agent_callable_invoke(&[v_state.clone(), v_request.clone(), v_options.clone()])?;
+        Ok(CoreFlow::Normal)
+    })();
+    match __core_try {
+        Ok(CoreFlow::Normal) => {}
+        Ok(CoreFlow::Return(value)) => return Ok(value),
+        Ok(CoreFlow::Break) => unreachable!("break outside loop"),
+        Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
+        Err(__core_caught) => {
+            v_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+            _environment_tool_error(&[v_options.clone(), v_error.clone()])?;
+            return Err(core_as_error(&v_error));
+        }
+    }
+    _environment_tool_outcome(&[v_options.clone(), v_result.clone()])?;
+    return Ok(v_result.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_tool_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_tool_outcome");
+    let mut v_options = core_arg(args, 0);
+    let mut v_result = core_arg(args, 1);
+    let mut v_abort = CoreValue::Null;
+    let mut v_aborted = CoreValue::Null;
+    let mut v_category = CoreValue::Null;
+    let mut v_failed = CoreValue::Null;
+    let mut v_interrupted = CoreValue::Null;
+    let mut v_ok = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
+    v_status = core_get(&v_result, &CoreValue::from("status"), CoreValue::Null);
+    v_ok = core_eq(&[v_status.clone(), CoreValue::from("ok")])?;
+    if core_truthy(&v_ok) {
+        core_environment_diagnostic(&[
+            v_options.clone(),
+            CoreValue::from("toolCompletions"),
+            CoreValue::Null,
+        ])?;
+    }
+    v_failed = core_eq(&[v_status.clone(), CoreValue::from("error")])?;
+    if core_truthy(&v_failed) {
+        v_category = core_get(
+            &v_result,
+            &CoreValue::from("error_category"),
+            CoreValue::from(""),
+        );
+        v_abort = core_eq(&[v_category.clone(), CoreValue::from("abort")])?;
+        v_aborted = core_eq(&[v_category.clone(), CoreValue::from("aborted")])?;
+        v_interrupted = core_or(&[v_abort.clone(), v_aborted.clone()])?;
+        if core_truthy(&v_interrupted) {
+        } else {
+            core_environment_diagnostic(&[
+                v_options.clone(),
+                CoreValue::from("toolFailures"),
+                CoreValue::Null,
+            ])?;
+        }
+    }
+    return Ok(CoreValue::Null);
 }
 
 #[allow(
@@ -132781,6 +133632,7 @@ fn _agent_execute_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_child_usage = CoreValue::Null;
     let mut v_children_usage = CoreValue::Null;
     let mut v_client = CoreValue::Null;
+    let mut v_dispatched = CoreValue::Null;
     let mut v_empty_list = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_error = CoreValue::Null;
@@ -132809,6 +133661,11 @@ fn _agent_execute_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_native_tool = core_contains(&[v_native_names.clone(), v_qualified.clone()])?;
     v_result = CoreValue::new_map();
     if core_truthy(&v_native_tool) {
+        core_environment_diagnostic(&[
+            v_options.clone(),
+            CoreValue::from("toolRejections"),
+            CoreValue::Null,
+        ])?;
         v_message = core_string_format(&[CoreValue::from("{} is a native background tool. Use its model tool result; do not invoke it again in code."), v_qualified.clone()])?;
         core_set(
             &v_result,
@@ -132821,6 +133678,11 @@ fn _agent_execute_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_rejection = _agent_invalid_request(&[v_implementation.clone(), v_request.clone()])?;
         v_invalid = core_is_not_none(&[v_rejection.clone()])?;
         if core_truthy(&v_invalid) {
+            core_environment_diagnostic(&[
+                v_options.clone(),
+                CoreValue::from("toolRejections"),
+                CoreValue::Null,
+            ])?;
             return Ok(v_rejection.clone());
         }
         v_program = core_get(
@@ -132833,6 +133695,7 @@ fn _agent_execute_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             v_empty_map = CoreValue::new_map();
             v_arguments = core_get(&v_request, &CoreValue::from("args"), v_empty_map.clone());
             v_value = CoreValue::new_map();
+            v_dispatched = CoreValue::Bool(false);
             let __core_try: Result<CoreFlow, AxError> = (|| {
                 v_active = core_get(
                     &v_state,
@@ -132853,6 +133716,12 @@ fn _agent_execute_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                     v_options.clone(),
                 ])?;
                 _agent_mark_dispatch(&[v_state.clone(), v_request.clone()])?;
+                core_environment_diagnostic(&[
+                    v_options.clone(),
+                    CoreValue::from("toolCalls"),
+                    CoreValue::Null,
+                ])?;
+                v_dispatched = CoreValue::Bool(true);
                 v_value = core_agent_stage_forward(&[
                     v_program.clone(),
                     v_client.clone(),
@@ -132868,6 +133737,9 @@ fn _agent_execute_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
                 Err(__core_caught) => {
                     v_child_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                    if core_truthy(&v_dispatched) {
+                        _environment_tool_error(&[v_options.clone(), v_child_error.clone()])?;
+                    }
                     v_children_usage = core_get(
                         &v_state,
                         &CoreValue::from("children_usage"),
@@ -132919,9 +133791,10 @@ fn _agent_execute_callable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             )?;
             core_set(&v_result, CoreValue::from("status"), CoreValue::from("ok"))?;
             core_set(&v_result, CoreValue::from("value"), v_value.clone())?;
+            _environment_tool_outcome(&[v_options.clone(), v_result.clone()])?;
         } else {
             _agent_mark_dispatch(&[v_state.clone(), v_request.clone()])?;
-            v_result = core_agent_callable_invoke(&[
+            v_result = _environment_invoke_callable(&[
                 v_state.clone(),
                 v_request.clone(),
                 v_options.clone(),
@@ -146240,6 +147113,11 @@ fn _agent_dispatch_runtime_requests(args: &[CoreValue]) -> Result<CoreValue, AxE
                     v_results.clone(),
                 ])?;
                 v_ready = CoreValue::new_list();
+                core_environment_diagnostic(&[
+                    v_options.clone(),
+                    CoreValue::from("toolRejections"),
+                    CoreValue::Null,
+                ])?;
                 core_append(&v_results, v_rejection.clone())?;
                 continue;
             }
@@ -167963,7 +168841,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1281 of 1281 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1292 of 1292 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

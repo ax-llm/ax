@@ -84,6 +84,19 @@ struct World {
 
 using ComparisonPolicy = std::function<Value(World&, const Scenario&, Value, Value)>;
 
+struct ComparisonOptions {
+  std::string split = "test";
+  bool verify_pairs = false;
+  uint32_t trials = 1;
+  bool diagnostics = false;
+};
+
+struct ComparisonReport {
+  Array rows;
+  Value summary;
+};
+
+
 class Environment {
   using References = std::map<uint32_t,std::string>;
   std::function<std::unique_ptr<World>(const Scenario&)> setup_;
@@ -176,39 +189,71 @@ class Environment {
   // Policy order is significant: the first policy is the baseline.
   Array compare(const std::vector<std::pair<std::string, ComparisonPolicy>>& policies,
                 const std::string& split = "test", bool verify_pairs = false) const {
+    return compare_report(policies, ComparisonOptions{split, verify_pairs}).rows;
+  }
+
+  ComparisonReport compare_report(const std::vector<std::pair<std::string, ComparisonPolicy>>& policies,
+                                  const ComparisonOptions& options = {}) const {
     if (policies.empty()) throw std::invalid_argument("Supply at least one policy");
-    std::set<std::string> names;
+    Core::_environment_validate_trials(double(options.trials));
+    Array names;
+    std::set<std::string> seen;
     for (const auto& [name, policy] : policies) {
-      if (!policy || !names.insert(name).second)
+      if (!policy || !seen.insert(name).second)
         throw std::invalid_argument("expected distinct named comparison policies");
+      names.emplace_back(name);
     }
-    const auto cases = examples(split);
+    const auto cases = examples(options.split);
     Value snapshots = Value::object();
-    Value baseline;
+    Value first;
     Array rows;
-    for (const auto& [name, policy] : policies) {
-      Array runs;
-      for (const auto& example : cases) {
-        const auto scenario = Scenario::parse(example);
-        auto world = fresh(scenario);
-        auto task = world->generate_task(scenario);
-        if (verify_pairs) Core::_environment_verify_pair(snapshots, example, task.input, task.expected);
-        auto copy_value = [](const Value& value) { return Core::json_parse(Value(stringify(value))); };
-        Task verification{copy_value(task.input), copy_value(task.expected)};
-        Recorder recorder(Value::object());
-        auto prediction = policy(*world, scenario, copy_value(task.input), object({{"onTurnRecord", Recorder::marker()}}));
-        auto result = world->verify(verification, prediction, recorder.turns).grade(prediction);
-        runs.push_back(object({
-            {"scenario", example}, {"prediction", result.prediction}, {"score", result.score},
-            {"checks", Core::get(result.info, "checks")}, {"passed", Core::get(result.info, "passed")},
-            {"info", result.info}, {"turns", recorder.turns},
-        }));
+    for (uint64_t trial = 1; trial <= options.trials; ++trial) {
+      Object batches;
+      for (size_t i = 0; i < policies.size(); ++i) {
+        const auto& [name, policy] = policies[trial % 2 ? i : policies.size() - i - 1];
+        Array runs;
+        for (const auto& example : cases) {
+          const auto scenario = Scenario::parse(example);
+          auto world = fresh(scenario);
+          auto task = world->generate_task(scenario);
+          if (options.verify_pairs) Core::_environment_verify_pair(snapshots, example, task.input, task.expected);
+          auto copy_value = [](const Value& value) { return Core::json_parse(Value(stringify(value))); };
+          Task verification{copy_value(task.input), copy_value(task.expected)};
+          Recorder recorder(Value::object());
+          auto forward = object({{"onTurnRecord", Recorder::marker()}, {"trial", double(trial)}});
+          const auto diagnostic_id = options.diagnostics ? Core::environment_start_diagnostics() : "";
+          struct MeterGuard {
+            const std::string& id;
+            ~MeterGuard() { if (!id.empty()) Core::environment_take_diagnostics(id); }
+          } meter{diagnostic_id};
+          if (options.diagnostics)
+            Core::set(forward, "usageContext", object({{"runId", diagnostic_id}}));
+          const auto started = std::chrono::steady_clock::now();
+          auto prediction = policy(*world, scenario, copy_value(task.input), forward);
+          Value diagnostics;
+          if (options.diagnostics) {
+            const double elapsed = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - started).count();
+            diagnostics = Core::_environment_diagnostics_finish(Core::environment_take_diagnostics(diagnostic_id),
+                                                                 std::round(elapsed), recorder.turns);
+          }
+          auto result = world->verify(verification, prediction, recorder.turns).grade(prediction);
+          auto run = object({
+              {"scenario", example}, {"prediction", result.prediction}, {"score", result.score},
+              {"checks", Core::get(result.info, "checks")}, {"passed", Core::get(result.info, "passed")},
+              {"info", result.info}, {"turns", recorder.turns},
+          });
+          if (options.diagnostics) Core::set(run, "diagnostics", diagnostics);
+          runs.push_back(run);
+        }
+        batches.emplace(name, Value(std::move(runs)));
       }
-      Value batch(std::move(runs));
-      if (baseline.is_null()) baseline = batch;
-      rows.push_back(Core::_environment_compare_row(Value(name), batch, baseline, Value(verify_pairs)));
+      if (trial == 1) first = batches.at(policies.front().first);
+      for (const auto& row : Core::iter(Core::_environment_trial_rows(names, batches, first, double(trial), options.verify_pairs)))
+        rows.push_back(row);
     }
-    return rows;
+    auto summary = Core::_environment_comparison_summary(rows, options.split, double(options.trials), options.verify_pairs);
+    return {std::move(rows), std::move(summary)};
   }
 
   StepServer step_server(StepOptions options,uint32_t max_difficulty,const std::string& split="train",

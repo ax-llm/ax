@@ -71,13 +71,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
   - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-21-environment-trials-and-diagnostics` [axagent] Capture scoped usage and tool outcomes in repeated environment comparisons
-  - Status: open
-  - Source PR: #1069
-  - Source commit: `21205f98be12ed598c68c00337fcf92cf984c93a`
-  - TS paths: `src/ax/ai/base.ts`, `src/ax/ai/usage.ts`, `src/ax/ai/usage.test.ts`, `src/ax/agent/agentInternal/runtimeGlobals.ts`, `src/ax/dsp/functions.ts`, `src/ax/train/environment.ts`, `src/ax/util/runDiagnostics.ts`
-  - Impact: Compare fresh policy attempts in alternating order. Summarize paired outcomes per trial and count scoped AI usage, HTTP retries, tool dispatches, failures, interruptions and rejected calls without exporting trace contents.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-26-expose-openai-api-shutdown-dates-in-generated-model-catalogs` [axai] Expose OpenAI API shutdown dates in generated model catalogs
   - Status: open
   - Source commit: `eedb62eac497ca36f6b4e5fc2eda0f7b155246e3`
@@ -2036,6 +2029,16 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-28
   - Completed by: `23ded6ef2073320bc7f5e2cb9acc99eac79a5b67`
   - Verification: `All five native environment suites exercise validation splits, per-check seed changes, private reference drift, cleanup, and check-name mismatches. The 21 TypeScript environment tests and the Python offline comparison example passed.`
+- `axir-2026-12-21-environment-trials-and-diagnostics` [axagent] Capture scoped usage and tool outcomes in repeated environment comparisons
+  - Status: done
+  - Source PR: #1069
+  - Source commit: `21205f98be12ed598c68c00337fcf92cf984c93a`
+  - TS paths: `src/ax/ai/base.ts`, `src/ax/ai/usage.ts`, `src/ax/ai/usage.test.ts`, `src/ax/agent/agentInternal/runtimeGlobals.ts`, `src/ax/dsp/functions.ts`, `src/ax/train/environment.ts`, `src/ax/util/runDiagnostics.ts`
+  - Impact: Compare fresh policy attempts in alternating order. Summarize paired outcomes per trial and count scoped AI usage, HTTP retries, tool dispatches, failures, interruptions and rejected calls without exporting trace contents.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-28
+  - Completed by: `e86f9df964d20f2255b44d5e082f9b6680b48409`
+  - Verification: `AxIR release verification passed for Python, Go, Java, C++ and Rust. Each SDK exercises alternating order, fresh worlds, paired changes and the redacted summary. Python also covers across-trial drift, missing usage, scripted HTTP retry, tool dispatches, failures, rejections and interruption. The 58 Python training tests, 21 TypeScript environment tests, offline invoice example, conformance synchronization, generated package freshness, skill validation and website checks passed.`
 - `axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag` [axgen] Recognize Unicode property escapes in schema patterns
   - Status: done
   - Source PR: #1061

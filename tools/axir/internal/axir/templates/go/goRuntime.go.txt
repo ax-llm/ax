@@ -511,8 +511,50 @@ func SetUsageObserver(observer AxUsageObserver) {
 	usageObserverState.Unlock()
 }
 
+var environmentDiagnosticID atomic.Uint64
+var environmentDiagnostics = struct {
+	sync.Mutex
+	runs map[string]Value
+}{runs: map[string]Value{}}
+
+// StartEnvironmentDiagnostics allocates an attempt meter for train.Environment.
+// The returned function detaches the meter and returns its final counters.
+func StartEnvironmentDiagnostics() (string, func([]Value) (Value, error)) {
+	runID := fmt.Sprintf("ax-env-%d-%d", time.Now().UnixNano(), environmentDiagnosticID.Add(1))
+	started := time.Now()
+	environmentDiagnostics.Lock()
+	environmentDiagnostics.runs[runID] = mustCore(_environment_diagnostics_new())
+	environmentDiagnostics.Unlock()
+	return runID, func(turns []Value) (Value, error) {
+		elapsed := float64(time.Since(started).Round(time.Millisecond).Milliseconds())
+		environmentDiagnostics.Lock()
+		meter := environmentDiagnostics.runs[runID]
+		delete(environmentDiagnostics.runs, runID)
+		environmentDiagnostics.Unlock()
+		if meter == nil {
+			return nil, nil
+		}
+		return _environment_diagnostics_finish(meter, elapsed, turns)
+	}
+}
+
+func _core_environment_diagnostic(options, metric, usage Value) (Value, error) {
+	context := coreGet(options, "usageContext", coreGet(options, "usage_context", nil))
+	id, _ := coreGet(context, "runId", coreGet(context, "run_id", nil)).(string)
+	if id == "" {
+		return nil, nil
+	}
+	environmentDiagnostics.Lock()
+	defer environmentDiagnostics.Unlock()
+	if meter := environmentDiagnostics.runs[id]; meter != nil {
+		return _environment_diagnostics_record(meter, metric, usage)
+	}
+	return nil, nil
+}
+
 func emitUsageEvent(operation string, response Value, options map[string]Value, streaming bool) {
 	event, err := build_usage_event(operation, response, options, streaming)
+	_, _ = _core_environment_diagnostic(options, "modelCalls", event)
 	if err != nil || event == nil {
 		return
 	}
@@ -4143,6 +4185,9 @@ func (c *OpenAICompatibleClient) retriedTransportCall(ctx context.Context, first
 		if attempt > 0 && rebuild != nil {
 			call = rebuild()
 		}
+		if attempt > 0 {
+			_, _ = _core_environment_diagnostic(options, "httpRetries", nil)
+		}
 		body, retryAfter, err := c.transportCallOnce(ctx, call, options)
 		if err == nil {
 			return body, nil
@@ -5263,6 +5308,9 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 				var transportReq Value
 				for openAttempt := 0; ; openAttempt++ {
 					transportReq = c.requestJSON(ctx, "stream_chat", req, true, mergedOptions)
+					if openAttempt > 0 {
+						_, _ = _core_environment_diagnostic(mergedOptions, "httpRetries", nil)
+					}
 					opened, retryAfter, err := c.openProviderStreamOnce(ctx, transportReq, mergedOptions)
 					if err == nil {
 						raw = opened
@@ -13534,7 +13582,11 @@ func _core_agent_transcribe(values ...Value) Value {
 	}
 	return out
 }
-func _core_agent_callable_invoke(values ...Value) Value {
+func _core_agent_callable_invoke(values ...Value) (Value, error) {
+	return safeValue(func() Value { return agentCallableInvoke(values...) })
+}
+
+func agentCallableInvoke(values ...Value) Value {
 	if len(values) == 0 {
 		return Object("status", "error", "error", "unknown callable: ")
 	}
@@ -13626,9 +13678,7 @@ func _core_agent_callable_invoke_group(state, requests, options Value) (Value, e
 			failures[index] = AxError{Category: "aborted", Message: "Runtime execution ended before tool dispatch"}
 			return
 		}
-		result, err := safeValue(func() Value {
-			return _core_agent_callable_invoke(state, calls[index], callOptions)
-		})
+		result, err := _environment_invoke_callable(state, calls[index], callOptions)
 		if err != nil {
 			var axError AxError
 			if errors.As(err, &axError) && (axError.Category == "abort" || axError.Category == "aborted" || axError.Category == "user_error") {
@@ -21337,6 +21387,30 @@ func extractQuotedSuffix(s string) (Value, error) {
 }
 
 func _core_type_is_json(value Value) Value { return true }
+
+// EnvironmentTrialRows compares one batch against the declared baseline for train.Environment.
+func EnvironmentTrialRows(names []Value, batches map[string]Value, first Value, trial int, verify bool) ([]Value, error) {
+	if _, err := _environment_validate_trials(trial); err != nil {
+		return nil, err
+	}
+	rows, err := _environment_trial_rows(names, batches, first, trial, verify)
+	if err != nil {
+		return nil, err
+	}
+	return coreIter(rows), nil
+}
+
+// ValidateEnvironmentTrials validates a trial count for train.Environment.
+func ValidateEnvironmentTrials(trials int) error {
+	_, err := _environment_validate_trials(trials)
+	return err
+}
+
+// EnvironmentComparisonSummary projects a report without predictions, turns or verifier metadata.
+func EnvironmentComparisonSummary(rows []Value, split string, trials int, verify bool) (map[string]Value, error) {
+	summary, err := _environment_comparison_summary(rows, split, trials, verify)
+	return asMap(summary), err
+}
 
 func Version() string { return "{{AX_VERSION}}" }
 

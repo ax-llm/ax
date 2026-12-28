@@ -13,6 +13,7 @@ import threading
 from typing import Any
 
 from .ai import (
+    _core_environment_diagnostic,
     AxCancellationToken,
     _cancellation_token,
     _check_cancelled,
@@ -77,10 +78,12 @@ from .gen import (
 from .mcp import resolve_execution_context
 from .signature import _core_record_new, AxSignature, _js_json_dumps, _js_number_text, parse_signature, f as _signature_builder, _js_format
 from .ai import (
+    _environment_append_model,
     merge_attributed_options,
     model_options_for_service,
 )
 from .gen import (
+    _environment_tool_error,
     _model_call_begin_impl,
     _model_call_respond_impl,
     _model_call_settle_impl,
@@ -3028,7 +3031,7 @@ def _core_agent_callable_invoke_group(state, requests, options):
     def invoke(request):
         check_cancelled()
         try:
-            return _core_agent_callable_invoke(state, request, options)
+            return _environment_invoke_callable(state, request, options)
         except AxAIServiceAbortedError:
             raise
         except Exception as error:
@@ -3572,6 +3575,19 @@ def _agent_runtime_reserved_names_for_state(state: Any) -> list[Any]:
     return reserved
 
 
+def _environment_validate_trials(trials: int) -> None:
+    _core_coverage_mark("_environment_validate_trials")
+    lo = _core_lt(trials, 1)
+    hi = _core_gt(trials, 4294967295)
+    invalid = _core_or(lo, hi)
+    if invalid:
+        error = _core_runtime_error("trials must be a positive integer in [1, 4294967295]")
+        raise error
+    else:
+        pass
+    return None
+
+
 def _agent_runtime_language_tokens(language: str) -> list[Any]:
     _core_coverage_mark("_agent_runtime_language_tokens")
     trimmed = str(language).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
@@ -3580,6 +3596,26 @@ def _agent_runtime_language_tokens(language: str) -> list[Any]:
     word_spaced = _core_regex_replace("[^A-Za-z0-9]+", " ", plus_spaced)
     tokens = _core_string_words(word_spaced)
     return tokens
+
+
+def _environment_trial_rows(names: list[Any], batches: Any, first: list[Any], trial: int, verify: bool) -> list[Any]:
+    _core_coverage_mark("_environment_trial_rows")
+    zero = 0
+    baseline_name = _core_get(names, zero, None)
+    baseline = _core_get(batches, baseline_name, None)
+    repeat = _core_gt(trial, 1)
+    check = _core_and(verify, repeat)
+    if check:
+        _environment_compare_row(baseline_name, baseline, first, True)
+    else:
+        pass
+    rows = []
+    for name in names:
+        runs = _core_get(batches, name, None)
+        row = _environment_compare_row(name, runs, baseline, verify)
+        row["trial"] = trial
+        rows.append(row)
+    return rows
 
 
 def _agent_runtime_language_alias_key(tokens: Any) -> str:
@@ -3701,6 +3737,79 @@ def _normalize_agent_runtime(options: Any) -> Any:
     out["primitives"] = primitives
     out["state_hooks"] = state_hooks
     return out
+
+
+def _environment_rollup_diagnostics(runs: list[Any]) -> Any:
+    _core_coverage_mark("_environment_rollup_diagnostics")
+    totals = {}
+    models = []
+    metrics = []
+    metrics.append("durationMs")
+    metrics.append("modelCalls")
+    metrics.append("tokens")
+    metrics.append("httpRetries")
+    metrics.append("toolCalls")
+    metrics.append("toolFailures")
+    metrics.append("toolRejections")
+    metrics.append("toolInterrupted")
+    metrics.append("corrections")
+    metrics.append("executionErrors")
+    captured = 0
+    observed = 0
+    unknown_tokens = False
+    for run in runs:
+        data = _core_get(run, "diagnostics", None)
+        has_data = _core_is_not_none(data)
+        if has_data:
+            captured = _core_add(captured, 1)
+            names = _core_get(data, "models", None)
+            for model in names:
+                _environment_append_model(models, model)
+            calls = _core_get(data, "modelCalls", None)
+            has_calls = _core_is_not_none(calls)
+            if has_calls:
+                observed = _core_add(observed, 1)
+            else:
+                pass
+            tokens = _core_get(data, "tokens", None)
+            no_tokens = _core_is_none(tokens)
+            unknown_tokens = _core_or(unknown_tokens, no_tokens)
+            for metric in metrics:
+                previous = _core_get(totals, metric, 0)
+                value = _core_get(data, metric, None)
+                n = value
+                absent = _core_is_none(value)
+                if absent:
+                    n = 0
+                else:
+                    pass
+                next = _core_add(previous, n)
+                totals[metric] = next
+        else:
+            pass
+    has_measurements = _core_gt(captured, 0)
+    if has_measurements:
+        pass
+    else:
+        return None
+    duration = _core_get(totals, "durationMs", None)
+    n = _core_len(runs)
+    mean = _core_div(duration, n)
+    _core_map_delete(totals, "durationMs")
+    totals["meanLatencyMs"] = mean
+    totals["models"] = models
+    totals["meteredAttempts"] = observed
+    unmetered = _core_ne(observed, captured)
+    none = _core_none()
+    if unmetered:
+        totals["modelCalls"] = none
+    else:
+        pass
+    if unknown_tokens:
+        totals["tokens"] = none
+    else:
+        pass
+    return totals
 
 
 def _normalize_agent_policy(options: Any) -> Any:
@@ -3828,6 +3937,105 @@ def _resolve_agent_auto_upgrade(options: Any) -> Any:
     out["function_discovery"] = function
     out["contextFields"] = context
     out["context_fields"] = context
+    return out
+
+
+def _environment_comparison_summary(rows: list[Any], split: str, trials: int, verify: bool) -> Any:
+    _core_coverage_mark("_environment_comparison_summary")
+    groups = {}
+    policies = []
+    for row in rows:
+        name = _core_get(row, "name", None)
+        existing = _core_get(groups, name, None)
+        first = _core_is_none(existing)
+        policy = existing
+        if first:
+            policy = {}
+            by_trial = []
+            all_runs = []
+            policy["name"] = name
+            policy["byTrial"] = by_trial
+            policy["allRuns"] = all_runs
+            groups[name] = policy
+            policies.append(policy)
+        else:
+            pass
+        trial = {}
+        keys = []
+        keys.append("trial")
+        keys.append("passed")
+        keys.append("improvements")
+        keys.append("regressions")
+        keys.append("checkChanges")
+        for key in keys:
+            v = _core_get(row, key, None)
+            trial[key] = v
+        runs = _core_get(row, "runs", None)
+        totals = _core_get(policy, "allRuns", None)
+        failures = []
+        for run in runs:
+            totals.append(run)
+            ok = _core_get(run, "passed", None)
+            if ok:
+                continue
+            else:
+                pass
+            failure = {}
+            scenario = _core_get(run, "scenario", None)
+            seed = _core_get(scenario, "seed", None)
+            checks = _core_get(run, "checks", None)
+            failed = []
+            names = _core_map_keys(checks)
+            for check in names:
+                passed = _core_get(checks, check, None)
+                if passed:
+                    pass
+                else:
+                    failed.append(check)
+            failure["seed"] = seed
+            failure["checks"] = failed
+            failures.append(failure)
+        trial["failures"] = failures
+        diag = _environment_rollup_diagnostics(runs)
+        has_diag = _core_is_not_none(diag)
+        if has_diag:
+            trial["diagnostics"] = diag
+        else:
+            pass
+        by_trial = _core_get(policy, "byTrial", None)
+        by_trial.append(trial)
+        sums = []
+        sums.append("passed")
+        sums.append("improvements")
+        sums.append("regressions")
+        for key in sums:
+            before = _core_get(policy, key, 0)
+            value = _core_get(row, key, None)
+            after = _core_add(before, value)
+            policy[key] = after
+    for policy in policies:
+        runs = _core_get(policy, "allRuns", None)
+        attempts = _core_len(runs)
+        passed = _core_get(policy, "passed", None)
+        rate = _core_div(passed, attempts)
+        policy["attempts"] = attempts
+        policy["passRate"] = rate
+        diag = _environment_rollup_diagnostics(runs)
+        has_diag = _core_is_not_none(diag)
+        if has_diag:
+            policy["diagnostics"] = diag
+        else:
+            pass
+        _core_map_delete(policy, "allRuns")
+    out = {}
+    zero = 0
+    first_row = _core_get(rows, zero, None)
+    cases = _core_get(first_row, "pairedCases", None)
+    out["split"] = split
+    out["trials"] = trials
+    out["verifyPairs"] = verify
+    out["distinctCases"] = cases
+    out["policies"] = policies
     return out
 
 
@@ -4051,6 +4259,42 @@ def _agent_policy_flags(options: Any, callable_split: Any, auto_upgrade: Any) ->
     out["directRespondOnly"] = direct_respond_only
     out["discoveryMode+skillsMode"] = combined_discovery_skills
     return out
+
+
+def _environment_invoke_callable(state: Any, request: Any, options: Any) -> Any:
+    _core_coverage_mark("_environment_invoke_callable")
+    _core_environment_diagnostic(options, "toolCalls", None)
+    result = {}
+    try:
+        result = _core_agent_callable_invoke(state, request, options)
+    except Exception as error:
+        _environment_tool_error(options, error)
+        raise error
+    _environment_tool_outcome(options, result)
+    return result
+
+
+def _environment_tool_outcome(options: Any, result: Any) -> None:
+    _core_coverage_mark("_environment_tool_outcome")
+    status = _core_get(result, "status", None)
+    ok = _core_eq(status, "ok")
+    if ok:
+        _core_environment_diagnostic(options, "toolCompletions", None)
+    else:
+        pass
+    failed = _core_eq(status, "error")
+    if failed:
+        category = _core_get(result, "error_category", "")
+        abort = _core_eq(category, "abort")
+        aborted = _core_eq(category, "aborted")
+        interrupted = _core_or(abort, aborted)
+        if interrupted:
+            pass
+        else:
+            _core_environment_diagnostic(options, "toolFailures", None)
+    else:
+        pass
+    return None
 
 
 def _build_optimization_judge_payload(task: Any, prediction: Any, criteria: str) -> Any:
@@ -8929,6 +9173,7 @@ def _agent_execute_callable(state: Any, request: Any, options: Any) -> Any:
     native_tool = _core_contains(native_names, qualified)
     result = {}
     if native_tool:
+        _core_environment_diagnostic(options, "toolRejections", None)
         message = _core_string_format("{} is a native background tool. Use its model tool result; do not invoke it again in code.", qualified)
         result["status"] = "error"
         result["error"] = message
@@ -8937,6 +9182,7 @@ def _agent_execute_callable(state: Any, request: Any, options: Any) -> Any:
         rejection = _agent_invalid_request(implementation, request)
         invalid = _core_is_not_none(rejection)
         if invalid:
+            _core_environment_diagnostic(options, "toolRejections", None)
             return rejection
         else:
             pass
@@ -8946,6 +9192,7 @@ def _agent_execute_callable(state: Any, request: Any, options: Any) -> Any:
             empty_map = {}
             arguments = _core_get(request, "args", empty_map)
             value = {}
+            dispatched = False
             try:
                 active = _core_get(state, "forward_active", False)
                 if active:
@@ -8956,8 +9203,14 @@ def _agent_execute_callable(state: Any, request: Any, options: Any) -> Any:
                 client = _core_get(state, "active_client", None)
                 child_options = _agent_child_options(state, qualified, options)
                 _agent_mark_dispatch(state, request)
+                _core_environment_diagnostic(options, "toolCalls", None)
+                dispatched = True
                 value = _core_agent_stage_forward(program, client, arguments, child_options)
             except Exception as child_error:
+                if dispatched:
+                    _environment_tool_error(options, child_error)
+                else:
+                    pass
                 children_usage = _core_get(state, "children_usage", empty_map)
                 child_usage = _core_agent_stage_usage(program)
                 children_usage[qualified] = child_usage
@@ -8973,9 +9226,10 @@ def _agent_execute_callable(state: Any, request: Any, options: Any) -> Any:
             state["children_usage"] = children_usage
             result["status"] = "ok"
             result["value"] = value
+            _environment_tool_outcome(options, result)
         else:
             _agent_mark_dispatch(state, request)
-            result = _core_agent_callable_invoke(state, request, options)
+            result = _environment_invoke_callable(state, request, options)
     recorded = _agent_record_callable_result(state, request, result, options)
     return recorded
 
@@ -14742,6 +14996,7 @@ def _agent_dispatch_runtime_requests(state: Any, requests: Any, options: Any) ->
             if invalid:
                 results = _agent_dispatch_runtime_group(state, ready, options, results)
                 ready = []
+                _core_environment_diagnostic(options, "toolRejections", None)
                 results.append(rejection)
                 continue
             else:

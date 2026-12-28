@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-go-llm/skill.tar.gz",
-      "digest": "sha256:62d9d3e3014abaee884adc67bb04ad29fee9984725493de272ab09769b950254"
+      "digest": "sha256:4b5184d1c168e933234f151de09783599841de9fcb63f78100fcf630e38148e8"
     },
     {
       "name": "ax-go-ai",
@@ -118,7 +118,7 @@
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl.",
       "url": "ax-go-train/SKILL.md",
-      "digest": "sha256:2bcf1000da71ee94b97cf20c9e02c14b9a9ae77021a04ab07936a21e0f64bc70"
+      "digest": "sha256:1a72fd77247c1b69ed964413322dbc2d52fa170bb629becdd938989daf6749e3"
     }
   ]
 }

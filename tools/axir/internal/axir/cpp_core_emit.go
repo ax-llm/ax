@@ -502,6 +502,7 @@ var coreIntrinsicCpp = map[CoreIntrinsic]string{
 	IntrinsicAgentObserverNotify:       "Core::agent_observer_notify",
 	IntrinsicAgentTurnRecordEmit:       "Core::agent_turn_record_emit",
 	IntrinsicAgentTranscribe:           "Core::agent_transcribe",
+	IntrinsicEnvironmentDiagnostic:     "Core::environment_diagnostic",
 	IntrinsicAgentCallableInvoke:       "Core::agent_callable_invoke",
 	IntrinsicAgentCallableGroup:        "Core::agent_callable_invoke_group",
 	IntrinsicStreamEventParts:          "Core::stream_event_content_parts",

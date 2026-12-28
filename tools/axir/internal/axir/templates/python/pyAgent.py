@@ -13,6 +13,7 @@ import threading
 from typing import Any
 
 from .ai import (
+    _core_environment_diagnostic,
     AxCancellationToken,
     _cancellation_token,
     _check_cancelled,
@@ -3008,7 +3009,7 @@ def _core_agent_callable_invoke_group(state, requests, options):
     def invoke(request):
         check_cancelled()
         try:
-            return _core_agent_callable_invoke(state, request, options)
+            return _environment_invoke_callable(state, request, options)
         except AxAIServiceAbortedError:
             raise
         except Exception as error:

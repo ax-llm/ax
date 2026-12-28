@@ -42,6 +42,7 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from ..ai import _core_environment_diagnostic
 from ..ai import AxBaseAI, AxUnsupportedCapabilityError
 from .environment import (Curriculum, Environment, Objective, Verdict, compare_checkpoints, environment,
                           finite, grade, group_report, maximize, minimize, scenarios)
@@ -370,6 +371,8 @@ class PolicyAI(AxBaseAI):
     executor); the rollout helpers pass :func:`default_stages` of the program.
     """
 
+    _track_diagnostic_chat = False
+
     def __init__(
         self,
         policy: Policy,
@@ -448,6 +451,7 @@ class PolicyAI(AxBaseAI):
             if len(tokens) == 2:
                 tokens["totalTokens"] = sum(tokens.values())
             usage = {"tokens": tokens}
+        _core_environment_diagnostic(options, "modelCalls", usage)
         return {
             "results": [{"index": 0, "content": completion.text, "finish_reason": completion.finish_reason}],
             "model_usage": usage,

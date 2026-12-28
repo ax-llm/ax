@@ -517,6 +517,7 @@ public final class AxStepServerTest {
   static void compareEnvironment() {
     int[] opened = {0}, closed = {0}, ran = {0};
     boolean[] drift = {false};
+    var order = new ArrayList<String>();
     class ComparisonWorld implements AxEnvironment.World {
       List<String> reference;
       public AxEnvironment.Task generateTask(AxEnvironment.Scenario scenario) {
@@ -535,15 +536,36 @@ public final class AxStepServerTest {
     var env = new AxEnvironment<>(0, 2, 1, s -> { opened[0]++; return new ComparisonWorld(); });
     var policies = new LinkedHashMap<String,AxEnvironment.ComparisonPolicy<ComparisonWorld>>();
     policies.put("base", (w,s,input,opts) -> {
+      order.add("base:" + opts.get("trial"));
       ran[0]++;
       w.reference.clear();
       return Map.of("pass", s.seed() == 4);
     });
-    policies.put("candidate", (w,s,input,opts) -> { ran[0]++; return Map.of("pass", s.seed() == 1); });
+    policies.put("candidate", (w,s,input,opts) -> {
+      order.add("candidate:" + opts.get("trial"));
+      ran[0]++;
+      return Map.of("pass", s.seed() == 1);
+    });
     var options = new AxEnvironment.ComparisonOptions("validation", true);
     var rows = env.compare(policies, options);
     check(rows.get(1).get("checkChanges").equals(Map.of("required", Map.of("improvements", List.of(1L), "regressions", List.of(4L))))
         && closed[0] == 4, "expected paired validation changes and four closed worlds");
+    order.clear();
+    var report = env.compareReport(policies, new AxEnvironment.ComparisonOptions("validation", true, 2, true));
+    check(order.equals(List.of("base:1", "base:1", "candidate:1", "candidate:1",
+        "candidate:2", "candidate:2", "base:2", "base:2"))
+        && report.rows().size() == 4 && report.rows().get(2).get("name").equals("base")
+        && closed[0] == 12, "trial order and fresh worlds");
+    var summary = report.summary();
+    var candidate = ((List<?>)summary.get("policies")).get(1);
+    var policySummary = (Map<?,?>)candidate;
+    var diagnostics = (Map<?,?>)policySummary.get("diagnostics");
+    check(((Number)summary.get("distinctCases")).intValue() == 2
+        && ((Number)policySummary.get("improvements")).intValue() == 2
+        && ((Number)policySummary.get("attempts")).intValue() == 4
+        && diagnostics.containsKey("modelCalls") && diagnostics.get("modelCalls") == null
+        && !summary.toString().contains("prediction") && !summary.toString().contains("runId")
+        && !summary.toString().contains("question"), "shareable comparison summary");
     opened[0] = closed[0] = ran[0] = 0;
     drift[0] = true;
     try {

@@ -214,6 +214,7 @@ module @ax.tool version "0.1" {
           core.try {
             %params = core.call intrinsic.json.parse_strict(%params)
           } catch %parse_error {
+            core.call intrinsic.environment.diagnostic(%options, "toolRejections", null)
             %invalid = core.call intrinsic.error.validation("arguments: Expected valid JSON")
             core.raise %invalid
           }
@@ -232,16 +233,25 @@ module @ax.tool version "0.1" {
           %feedback = core.call @chat_session_tool_argument_error(%fn_name, %schema, %params)
           %invalid_call = core.call intrinsic.is_not_none(%feedback)
           core.if %invalid_call {
+            core.call intrinsic.environment.diagnostic(%options, "toolRejections", null)
             %text = core.call intrinsic.string.str(%feedback)
             %invalid = core.call intrinsic.error.validation(%text)
             core.raise %invalid
           }
           // As TS, the tool gets the run's extras (see @tool_call_extras).
           %extras = core.call @tool_call_extras(%options, %name)
-          %result = core.call intrinsic.tool.invoke(%fn, %params, %extras)
-          core.return %result
+          core.call intrinsic.environment.diagnostic(%options, "toolCalls", null)
+          core.try {
+            %result = core.call intrinsic.tool.invoke(%fn, %params, %extras)
+            core.call intrinsic.environment.diagnostic(%options, "toolCompletions", null)
+            core.return %result
+          } catch %error {
+            core.call @environment_tool_error(%options, %error)
+            core.raise %error
+          }
         }
       }
+      core.call intrinsic.environment.diagnostic(%options, "toolRejections", null)
       %message = core.call @unknown_tool_call_message_impl(%functions, %call)
       %message_text = core.call intrinsic.string.str(%message)
       %error = core.call intrinsic.error.validation(%message_text)

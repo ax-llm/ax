@@ -1,7 +1,7 @@
 # ax-example:start
 # title: Audit and train a sales analyst
 # group: optimization
-# description: Verify a seeded invoice task offline. Optionally compare GEPA, SFT and GRPO on Tinker.
+# description: Repeat an offline invoice comparison and summarize diagnostics. Optionally compare GEPA, SFT and GRPO on Tinker.
 # provider: tinker
 # env: TINKER_API_KEY
 # level: advanced
@@ -110,10 +110,12 @@ def offline_check():
         raise RuntimeError("Only the exact answer belongs in the supervised set")
     # GEPA baseline only. An actual instruction search needs a reflection model.
     artifact = sales.optimize(None, policy=accountant, numTrials=0)
-    reports = sales.compare({"near miss": near_miss, "reference": accountant},
-                            split="validation", verify_pairs=True,
-                            artifacts={"reference": artifact}, concurrency=2)
-    print("Offline check, paired check changes", reports["reference"]["check_changes"])
+    report = sales.compare_report(
+        {"near miss": near_miss, "reference": accountant},
+        split="validation", verify_pairs=True, trials=2, diagnostics=True,
+        artifacts={"reference": artifact}, concurrency=2,
+    )
+    print(json.dumps(report["summary"], indent=2))
 
 
 def benchmark():

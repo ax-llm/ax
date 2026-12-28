@@ -5008,7 +5008,7 @@
     },
     {
       "id": "axir-2026-12-21-environment-trials-and-diagnostics",
-      "status": "open",
+      "status": "done",
       "title": "Capture scoped usage and tool outcomes in repeated environment comparisons",
       "createdAt": "2026-12-21",
       "sourcePR": 1069,
@@ -5029,9 +5029,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-28",
+      "completedByCommit": "e86f9df964d20f2255b44d5e082f9b6680b48409",
+      "verification": "AxIR release verification passed for Python, Go, Java, C++ and Rust. Each SDK exercises alternating order, fresh worlds, paired changes and the redacted summary. Python also covers across-trial drift, missing usage, scripted HTTP retry, tool dispatches, failures, rejections and interruption. The 58 Python training tests, 21 TypeScript environment tests, offline invoice example, conformance synchronization, generated package freshness, skill validation and website checks passed."
     },
     {
       "id": "axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag",

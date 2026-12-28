@@ -2772,7 +2772,7 @@ Value Core::agent_callable_invoke_group(Value state, Value requests, Value optio
     detail::MCPRunScope mcp_scope(mcp_context);
     check();
     try {
-      return agent_callable_invoke(state, request, options);
+      return _environment_invoke_callable(state, request, options);
     } catch (const AxError& error) {
       if (error.category == "abort" || error.category == "aborted" || error.category == "user_error" || error.category == "timeout") throw;
       return object({{"status", "error"}, {"error", error.what()}});
@@ -11399,10 +11399,41 @@ Value Core::google_decisions_validate_request(Value request) {
   return Value();
 }
 
+Value Core::_environment_append_model(Value models, Value model) {
+  axir_coverage_mark("_environment_append_model");
+  Value valid = Core::type_is(model, Value("string"));
+  if (Core::truthy(valid)) {
+    Value seen = Core::contains(models, model);
+    if (Core::truthy(seen)) {
+      // empty
+    }
+    if (!Core::truthy(seen)) {
+      Core::append(models, model);
+    }
+  }
+  return Value();
+}
+
 Value Core::_openai_is_gpt56_family_impl(Value model) {
   axir_coverage_mark("_openai_is_gpt56_family_impl");
   Value is_gpt56 = Core::regex_match(Value("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-5\\.6($|-)"), model);
   return is_gpt56;
+}
+
+Value Core::_environment_diagnostics_new() {
+  axir_coverage_mark("_environment_diagnostics_new");
+  Value meter = Value::object();
+  Value models = Value::array();
+  Core::set(meter, Value("models"), models);
+  Core::set(meter, Value("modelCalls"), Value(0));
+  Core::set(meter, Value("tokens"), Value(0));
+  Core::set(meter, Value("missingTokens"), Value(false));
+  Core::set(meter, Value("httpRetries"), Value(0));
+  Core::set(meter, Value("toolCalls"), Value(0));
+  Core::set(meter, Value("toolFailures"), Value(0));
+  Core::set(meter, Value("toolRejections"), Value(0));
+  Core::set(meter, Value("toolCompletions"), Value(0));
+  return meter;
 }
 
 Value Core::typesafe_validate_request(Value request) {
@@ -11529,6 +11560,38 @@ Value Core::_openai_is_gpt6_family_impl(Value model) {
   return is_gpt6;
 }
 
+Value Core::_environment_diagnostics_record(Value meter, Value metric, Value usage) {
+  axir_coverage_mark("_environment_diagnostics_record");
+  Value previous = Core::get(meter, metric, Value(0));
+  Value next = Core::add(previous, Value(1));
+  Core::set(meter, metric, next);
+  Value usage_event = Core::eq(metric, Value("modelCalls"));
+  if (Core::truthy(usage_event)) {
+    Value models = Core::get(meter, Value("models"), Value());
+    Value model = Core::get(usage, Value("model"), Value());
+    Core::_environment_append_model(models, model);
+    Value tokens = Core::get(usage, Value("tokens"), Value());
+    Value snake = Core::get(tokens, Value("total_tokens"), Value());
+    Value count = Core::get(tokens, Value("totalTokens"), snake);
+    Value numeric = Core::type_is(count, Value("number"));
+    Value valid = Value(false);
+    if (Core::truthy(numeric)) {
+      Value finite = Core::math_is_finite(count);
+      Value nonnegative = Core::gte(count, Value(0));
+      valid = Core::and_(finite, nonnegative);
+    }
+    if (Core::truthy(valid)) {
+      Value current = Core::get(meter, Value("tokens"), Value());
+      Value total = Core::add(current, count);
+      Core::set(meter, Value("tokens"), total);
+    }
+    if (!Core::truthy(valid)) {
+      Core::set(meter, Value("missingTokens"), Value(true));
+    }
+  }
+  return meter;
+}
+
 Value Core::_openai_is_gpt6_astra_impl(Value model) {
   axir_coverage_mark("_openai_is_gpt6_astra_impl");
   Value is_astra = Core::regex_match(Value("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6-astra($|-)"), model);
@@ -11564,6 +11627,64 @@ Value Core::_openai_is_bedrock_model_impl(Value model) {
   axir_coverage_mark("_openai_is_bedrock_model_impl");
   Value is_bedrock = Core::regex_match(Value("^(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\."), model);
   return is_bedrock;
+}
+
+Value Core::_environment_diagnostics_finish(Value meter, Value elapsed, Value turns) {
+  axir_coverage_mark("_environment_diagnostics_finish");
+  Value out = Value::object();
+  Value models = Core::get(meter, Value("models"), Value());
+  Value calls = Core::get(meter, Value("modelCalls"), Value());
+  Value has_calls = Core::gt(calls, Value(0));
+  Value incomplete = Core::get(meter, Value("missingTokens"), Value());
+  Core::set(out, Value("models"), models);
+  Value none = Core::none();
+  Core::set(out, Value("modelCalls"), none);
+  Core::set(out, Value("tokens"), none);
+  if (Core::truthy(has_calls)) {
+    Core::set(out, Value("modelCalls"), calls);
+    if (Core::truthy(incomplete)) {
+      // empty
+    }
+    if (!Core::truthy(incomplete)) {
+      Value tokens = Core::get(meter, Value("tokens"), Value());
+      Core::set(out, Value("tokens"), tokens);
+    }
+  }
+  Value keys = Value::array();
+  Core::append(keys, Value("httpRetries"));
+  Core::append(keys, Value("toolCalls"));
+  Core::append(keys, Value("toolFailures"));
+  Core::append(keys, Value("toolRejections"));
+  for (auto key : Core::iter(keys)) {
+    Value value = Core::get(meter, key, Value());
+    Core::set(out, key, value);
+  }
+  Value dispatched = Core::get(meter, Value("toolCalls"), Value());
+  Value failed = Core::get(meter, Value("toolFailures"), Value());
+  Value completed = Core::get(meter, Value("toolCompletions"), Value());
+  Value settled = Core::add(failed, completed);
+  Value delta = Core::mul(settled, Value(-1));
+  Value interrupted = Core::add(dispatched, delta);
+  Core::set(out, Value("toolInterrupted"), interrupted);
+  Core::set(out, Value("durationMs"), elapsed);
+  Value corrections = Value(0);
+  Value execution_errors = Value(0);
+  for (auto turn : Core::iter(turns)) {
+    Value correction = Core::get(turn, Value("correction"), Value());
+    Value corrected = Core::is_not_none(correction);
+    if (Core::truthy(corrected)) {
+      corrections = Core::add(corrections, Value(1));
+    }
+    Value execution = Core::get(turn, Value("execution"), Value());
+    Value snake = Core::get(execution, Value("is_error"), Value(false));
+    Value is_error = Core::get(execution, Value("isError"), snake);
+    if (Core::truthy(is_error)) {
+      execution_errors = Core::add(execution_errors, Value(1));
+    }
+  }
+  Core::set(out, Value("corrections"), corrections);
+  Core::set(out, Value("executionErrors"), execution_errors);
+  return out;
 }
 
 Value Core::_openai_supports_breakpoint_caching_impl(Value model) {
@@ -29410,6 +29531,7 @@ Value Core::_execute_tool_call(Value functions, Value call, Value options) {
         params = Core::json_parse_strict(params);
       } catch (const std::exception& e) {
         Value parse_error = Core::exception_value(e);
+        Core::environment_diagnostic(options, Value("toolRejections"), Value());
         Value invalid = Core::validation_error(Value("arguments: Expected valid JSON"));
         Core::raise_error(invalid);
       }
@@ -29429,15 +29551,25 @@ Value Core::_execute_tool_call(Value functions, Value call, Value options) {
       Value feedback = Core::chat_session_tool_argument_error(fn_name, schema, params);
       Value invalid_call = Core::is_not_none(feedback);
       if (Core::truthy(invalid_call)) {
+        Core::environment_diagnostic(options, Value("toolRejections"), Value());
         Value text = Core::string_str(feedback);
         Value invalid = Core::validation_error(text);
         Core::raise_error(invalid);
       }
       Value extras = Core::tool_call_extras(options, name);
-      Value result = Core::tool_invoke(fn, params, extras);
-      return result;
+      Core::environment_diagnostic(options, Value("toolCalls"), Value());
+      try {
+        Value result = Core::tool_invoke(fn, params, extras);
+        Core::environment_diagnostic(options, Value("toolCompletions"), Value());
+        return result;
+      } catch (const std::exception& e) {
+        Value error = Core::exception_value(e);
+        Core::_environment_tool_error(options, error);
+        Core::raise_error(error);
+      }
     }
   }
+  Core::environment_diagnostic(options, Value("toolRejections"), Value());
   Value message = Core::_unknown_tool_call_message_impl(functions, call);
   Value message_text = Core::string_str(message);
   Value error = Core::validation_error(message_text);
@@ -29738,6 +29870,12 @@ Value Core::eval_novel_f1(Value history, Value prediction, Value ground_truth, V
   return score;
 }
 
+Value Core::_serialize_optimized_artifact(Value artifact) {
+  axir_coverage_mark("_serialize_optimized_artifact");
+  Value text = Core::json_stringify(artifact);
+  return text;
+}
+
 Value Core::_unknown_tool_call_message_impl(Value functions, Value call) {
   axir_coverage_mark("_unknown_tool_call_message_impl");
   Value fn_call = Core::get(call, Value("function"), Value());
@@ -29757,12 +29895,6 @@ Value Core::_unknown_tool_call_message_impl(Value functions, Value call) {
   Value available = Core::string_default_if_empty(available_joined, Value("(none)"));
   Value message = Core::string_format(Value("Function not found: {}. Available functions: {}. Call one of these exact function names."), name, available);
   return message;
-}
-
-Value Core::_serialize_optimized_artifact(Value artifact) {
-  axir_coverage_mark("_serialize_optimized_artifact");
-  Value text = Core::json_stringify(artifact);
-  return text;
 }
 
 Value Core::_stream_is_space_impl(Value ch) {
@@ -29976,40 +30108,6 @@ Value Core::_date_parse_datetime_impl(Value text) {
   return named;
 }
 
-Value Core::tool_call_extras(Value options, Value name) {
-  axir_coverage_mark("tool_call_extras");
-  Value extras = Value::object();
-  Value options_map = Core::type_is(options, Value("object"));
-  if (Core::truthy(options_map)) {
-    // empty
-  }
-  if (!Core::truthy(options_map)) {
-    return extras;
-  }
-  Value session_snake = Core::get(options, Value("session_id"), Value());
-  Value session = Core::get(options, Value("sessionId"), session_snake);
-  Value has_session = Core::is_not_none(session);
-  if (Core::truthy(has_session)) {
-    Core::set(extras, Value("sessionId"), session);
-  }
-  Value control = Core::get(options, Value("control"), Value());
-  Value controlled = Core::is_not_none(control);
-  if (Core::truthy(controlled)) {
-    Value path_snake = Core::get(options, Value("execution_path"), Value("root"));
-    Value path = Core::get(options, Value("executionPath"), path_snake);
-    Value tool_path = Core::string_format(Value("{}/{}"), path, name);
-    Core::set(extras, Value("executionPath"), tool_path);
-  }
-  Value event_snake = Core::get(options, Value("event_context"), Value());
-  Value event_context = Core::get(options, Value("eventContext"), event_snake);
-  Value has_event_context = Core::is_not_none(event_context);
-  if (Core::truthy(has_event_context)) {
-    Core::set(extras, Value("eventContext"), event_context);
-  }
-  Value attributed = Core::inherit_usage_context(options, extras);
-  return attributed;
-}
-
 Value Core::_stream_field_labels_impl(Value field) {
   axir_coverage_mark("_stream_field_labels_impl");
   Value labels = Value::array();
@@ -30047,6 +30145,40 @@ Value Core::_optimization_changed_components(Value components, Value component_m
     }
   }
   return changes;
+}
+
+Value Core::tool_call_extras(Value options, Value name) {
+  axir_coverage_mark("tool_call_extras");
+  Value extras = Value::object();
+  Value options_map = Core::type_is(options, Value("object"));
+  if (Core::truthy(options_map)) {
+    // empty
+  }
+  if (!Core::truthy(options_map)) {
+    return extras;
+  }
+  Value session_snake = Core::get(options, Value("session_id"), Value());
+  Value session = Core::get(options, Value("sessionId"), session_snake);
+  Value has_session = Core::is_not_none(session);
+  if (Core::truthy(has_session)) {
+    Core::set(extras, Value("sessionId"), session);
+  }
+  Value control = Core::get(options, Value("control"), Value());
+  Value controlled = Core::is_not_none(control);
+  if (Core::truthy(controlled)) {
+    Value path_snake = Core::get(options, Value("execution_path"), Value("root"));
+    Value path = Core::get(options, Value("executionPath"), path_snake);
+    Value tool_path = Core::string_format(Value("{}/{}"), path, name);
+    Core::set(extras, Value("executionPath"), tool_path);
+  }
+  Value event_snake = Core::get(options, Value("event_context"), Value());
+  Value event_context = Core::get(options, Value("eventContext"), event_snake);
+  Value has_event_context = Core::is_not_none(event_context);
+  if (Core::truthy(has_event_context)) {
+    Core::set(extras, Value("eventContext"), event_context);
+  }
+  Value attributed = Core::inherit_usage_context(options, extras);
+  return attributed;
 }
 
 Value Core::_chat_session_argument_value_errors(Value root, Value schema, Value arguments, Value path, Value next_depth) {
@@ -31536,6 +31668,18 @@ Value Core::chat_session_record_result(Value gen, Value state, Value call, Value
     Core::set(state, Value("turns"), turns);
   }
   return changed;
+}
+
+Value Core::_environment_tool_error(Value options, Value error) {
+  axir_coverage_mark("_environment_tool_error");
+  Value aborted = Core::exception_is_aborted(error);
+  if (Core::truthy(aborted)) {
+    // empty
+  }
+  if (!Core::truthy(aborted)) {
+    Core::environment_diagnostic(options, Value("toolFailures"), Value());
+  }
+  return Value();
 }
 
 Value Core::_model_call_respond_impl(Value recorder, Value response) {
@@ -40923,6 +41067,7 @@ Value Core::_run_tool_calls_impl(Value gen, Value functions, Value messages, Val
     Value unknown_message = Core::_unknown_tool_call_message_impl(functions, call);
     Value unknown = Core::is_not_none(unknown_message);
     if (Core::truthy(unknown)) {
+      Core::environment_diagnostic(options, Value("toolRejections"), Value());
       Value unknown_text = Core::string_str(unknown_message);
       Value unknown_result = Core::_tool_result_message_impl(call, unknown_text);
       Core::set(unknown_result, Value("is_error"), Value(true));
@@ -42083,6 +42228,18 @@ Value Core::_agent_runtime_reserved_names_for_state(Value state) {
   return reserved;
 }
 
+Value Core::_environment_validate_trials(Value trials) {
+  axir_coverage_mark("_environment_validate_trials");
+  Value lo = Core::lt(trials, Value(1));
+  Value hi = Core::gt(trials, Value(4294967295));
+  Value invalid = Core::or_(lo, hi);
+  if (Core::truthy(invalid)) {
+    Value error = Core::runtime_error(Value("trials must be a positive integer in [1, 4294967295]"));
+    Core::raise_error(error);
+  }
+  return Value();
+}
+
 Value Core::_agent_runtime_language_tokens(Value language) {
   axir_coverage_mark("_agent_runtime_language_tokens");
   Value trimmed = Core::string_trim(language);
@@ -42091,6 +42248,26 @@ Value Core::_agent_runtime_language_tokens(Value language) {
   Value word_spaced = Core::regex_replace(Value("[^A-Za-z0-9]+"), Value(" "), plus_spaced);
   Value tokens = Core::string_words(word_spaced);
   return tokens;
+}
+
+Value Core::_environment_trial_rows(Value names, Value batches, Value first, Value trial, Value verify) {
+  axir_coverage_mark("_environment_trial_rows");
+  Value zero = Value(0);
+  Value baseline_name = Core::get(names, zero, Value());
+  Value baseline = Core::get(batches, baseline_name, Value());
+  Value repeat = Core::gt(trial, Value(1));
+  Value check = Core::and_(verify, repeat);
+  if (Core::truthy(check)) {
+    Core::_environment_compare_row(baseline_name, baseline, first, Value(true));
+  }
+  Value rows = Value::array();
+  for (auto name : Core::iter(names)) {
+    Value runs = Core::get(batches, name, Value());
+    Value row = Core::_environment_compare_row(name, runs, baseline, verify);
+    Core::set(row, Value("trial"), trial);
+    Core::append(rows, row);
+  }
+  return rows;
 }
 
 Value Core::_agent_runtime_language_alias_key(Value tokens) {
@@ -42214,6 +42391,79 @@ Value Core::_normalize_agent_runtime(Value options) {
   Core::set(out, Value("primitives"), primitives);
   Core::set(out, Value("state_hooks"), state_hooks);
   return out;
+}
+
+Value Core::_environment_rollup_diagnostics(Value runs) {
+  axir_coverage_mark("_environment_rollup_diagnostics");
+  Value totals = Value::object();
+  Value models = Value::array();
+  Value metrics = Value::array();
+  Core::append(metrics, Value("durationMs"));
+  Core::append(metrics, Value("modelCalls"));
+  Core::append(metrics, Value("tokens"));
+  Core::append(metrics, Value("httpRetries"));
+  Core::append(metrics, Value("toolCalls"));
+  Core::append(metrics, Value("toolFailures"));
+  Core::append(metrics, Value("toolRejections"));
+  Core::append(metrics, Value("toolInterrupted"));
+  Core::append(metrics, Value("corrections"));
+  Core::append(metrics, Value("executionErrors"));
+  Value captured = Value(0);
+  Value observed = Value(0);
+  Value unknown_tokens = Value(false);
+  for (auto run : Core::iter(runs)) {
+    Value data = Core::get(run, Value("diagnostics"), Value());
+    Value has_data = Core::is_not_none(data);
+    if (Core::truthy(has_data)) {
+      captured = Core::add(captured, Value(1));
+      Value names = Core::get(data, Value("models"), Value());
+      for (auto model : Core::iter(names)) {
+        Core::_environment_append_model(models, model);
+      }
+      Value calls = Core::get(data, Value("modelCalls"), Value());
+      Value has_calls = Core::is_not_none(calls);
+      if (Core::truthy(has_calls)) {
+        observed = Core::add(observed, Value(1));
+      }
+      Value tokens = Core::get(data, Value("tokens"), Value());
+      Value no_tokens = Core::is_none(tokens);
+      unknown_tokens = Core::or_(unknown_tokens, no_tokens);
+      for (auto metric : Core::iter(metrics)) {
+        Value previous = Core::get(totals, metric, Value(0));
+        Value value = Core::get(data, metric, Value());
+        Value n = value;
+        Value absent = Core::is_none(value);
+        if (Core::truthy(absent)) {
+          n = Value(0);
+        }
+        Value next = Core::add(previous, n);
+        Core::set(totals, metric, next);
+      }
+    }
+  }
+  Value has_measurements = Core::gt(captured, Value(0));
+  if (Core::truthy(has_measurements)) {
+    // empty
+  }
+  if (!Core::truthy(has_measurements)) {
+    return Value();
+  }
+  Value duration = Core::get(totals, Value("durationMs"), Value());
+  Value n = Core::len(runs);
+  Value mean = Core::div(duration, n);
+  Core::map_delete(totals, Value("durationMs"));
+  Core::set(totals, Value("meanLatencyMs"), mean);
+  Core::set(totals, Value("models"), models);
+  Core::set(totals, Value("meteredAttempts"), observed);
+  Value unmetered = Core::ne(observed, captured);
+  Value none = Core::none();
+  if (Core::truthy(unmetered)) {
+    Core::set(totals, Value("modelCalls"), none);
+  }
+  if (Core::truthy(unknown_tokens)) {
+    Core::set(totals, Value("tokens"), none);
+  }
+  return totals;
 }
 
 Value Core::_normalize_agent_policy(Value options) {
@@ -42341,6 +42591,109 @@ Value Core::_resolve_agent_auto_upgrade(Value options) {
   Core::set(out, Value("function_discovery"), function);
   Core::set(out, Value("contextFields"), context);
   Core::set(out, Value("context_fields"), context);
+  return out;
+}
+
+Value Core::_environment_comparison_summary(Value rows, Value split, Value trials, Value verify) {
+  axir_coverage_mark("_environment_comparison_summary");
+  Value groups = Value::object();
+  Value policies = Value::array();
+  for (auto row : Core::iter(rows)) {
+    Value name = Core::get(row, Value("name"), Value());
+    Value existing = Core::get(groups, name, Value());
+    Value first = Core::is_none(existing);
+    Value policy = existing;
+    if (Core::truthy(first)) {
+      policy = Value::object();
+      Value by_trial = Value::array();
+      Value all_runs = Value::array();
+      Core::set(policy, Value("name"), name);
+      Core::set(policy, Value("byTrial"), by_trial);
+      Core::set(policy, Value("allRuns"), all_runs);
+      Core::set(groups, name, policy);
+      Core::append(policies, policy);
+    }
+    Value trial = Value::object();
+    Value keys = Value::array();
+    Core::append(keys, Value("trial"));
+    Core::append(keys, Value("passed"));
+    Core::append(keys, Value("improvements"));
+    Core::append(keys, Value("regressions"));
+    Core::append(keys, Value("checkChanges"));
+    for (auto key : Core::iter(keys)) {
+      Value v = Core::get(row, key, Value());
+      Core::set(trial, key, v);
+    }
+    Value runs = Core::get(row, Value("runs"), Value());
+    Value totals = Core::get(policy, Value("allRuns"), Value());
+    Value failures = Value::array();
+    for (auto run : Core::iter(runs)) {
+      Core::append(totals, run);
+      Value ok = Core::get(run, Value("passed"), Value());
+      if (Core::truthy(ok)) {
+        continue;
+      }
+      Value failure = Value::object();
+      Value scenario = Core::get(run, Value("scenario"), Value());
+      Value seed = Core::get(scenario, Value("seed"), Value());
+      Value checks = Core::get(run, Value("checks"), Value());
+      Value failed = Value::array();
+      Value names = Core::map_keys(checks);
+      for (auto check : Core::iter(names)) {
+        Value passed = Core::get(checks, check, Value());
+        if (Core::truthy(passed)) {
+          // empty
+        }
+        if (!Core::truthy(passed)) {
+          Core::append(failed, check);
+        }
+      }
+      Core::set(failure, Value("seed"), seed);
+      Core::set(failure, Value("checks"), failed);
+      Core::append(failures, failure);
+    }
+    Core::set(trial, Value("failures"), failures);
+    Value diag = Core::_environment_rollup_diagnostics(runs);
+    Value has_diag = Core::is_not_none(diag);
+    if (Core::truthy(has_diag)) {
+      Core::set(trial, Value("diagnostics"), diag);
+    }
+    Value by_trial = Core::get(policy, Value("byTrial"), Value());
+    Core::append(by_trial, trial);
+    Value sums = Value::array();
+    Core::append(sums, Value("passed"));
+    Core::append(sums, Value("improvements"));
+    Core::append(sums, Value("regressions"));
+    for (auto key : Core::iter(sums)) {
+      Value before = Core::get(policy, key, Value(0));
+      Value value = Core::get(row, key, Value());
+      Value after = Core::add(before, value);
+      Core::set(policy, key, after);
+    }
+  }
+  for (auto policy : Core::iter(policies)) {
+    Value runs = Core::get(policy, Value("allRuns"), Value());
+    Value attempts = Core::len(runs);
+    Value passed = Core::get(policy, Value("passed"), Value());
+    Value rate = Core::div(passed, attempts);
+    Core::set(policy, Value("attempts"), attempts);
+    Core::set(policy, Value("passRate"), rate);
+    Value diag = Core::_environment_rollup_diagnostics(runs);
+    Value has_diag = Core::is_not_none(diag);
+    if (Core::truthy(has_diag)) {
+      Core::set(policy, Value("diagnostics"), diag);
+    }
+    Core::map_delete(policy, Value("allRuns"));
+  }
+  Value out = Value::object();
+  Value zero = Value(0);
+  Value first_row = Core::get(rows, zero, Value());
+  Value cases = Core::get(first_row, Value("pairedCases"), Value());
+  Core::set(out, Value("split"), split);
+  Core::set(out, Value("trials"), trials);
+  Core::set(out, Value("verifyPairs"), verify);
+  Core::set(out, Value("distinctCases"), cases);
+  Core::set(out, Value("policies"), policies);
   return out;
 }
 
@@ -42556,6 +42909,44 @@ Value Core::_agent_policy_flags(Value options, Value callable_split, Value auto_
   Core::set(out, Value("directRespondOnly"), direct_respond_only);
   Core::set(out, Value("discoveryMode+skillsMode"), combined_discovery_skills);
   return out;
+}
+
+Value Core::_environment_invoke_callable(Value state, Value request, Value options) {
+  axir_coverage_mark("_environment_invoke_callable");
+  Core::environment_diagnostic(options, Value("toolCalls"), Value());
+  Value result = Value::object();
+  try {
+    result = Core::agent_callable_invoke(state, request, options);
+  } catch (const std::exception& e) {
+    Value error = Core::exception_value(e);
+    Core::_environment_tool_error(options, error);
+    Core::raise_error(error);
+  }
+  Core::_environment_tool_outcome(options, result);
+  return result;
+}
+
+Value Core::_environment_tool_outcome(Value options, Value result) {
+  axir_coverage_mark("_environment_tool_outcome");
+  Value status = Core::get(result, Value("status"), Value());
+  Value ok = Core::eq(status, Value("ok"));
+  if (Core::truthy(ok)) {
+    Core::environment_diagnostic(options, Value("toolCompletions"), Value());
+  }
+  Value failed = Core::eq(status, Value("error"));
+  if (Core::truthy(failed)) {
+    Value category = Core::get(result, Value("error_category"), Value(""));
+    Value abort = Core::eq(category, Value("abort"));
+    Value aborted = Core::eq(category, Value("aborted"));
+    Value interrupted = Core::or_(abort, aborted);
+    if (Core::truthy(interrupted)) {
+      // empty
+    }
+    if (!Core::truthy(interrupted)) {
+      Core::environment_diagnostic(options, Value("toolFailures"), Value());
+    }
+  }
+  return Value();
 }
 
 Value Core::_build_optimization_judge_payload(Value task, Value prediction, Value criteria) {
@@ -47376,6 +47767,7 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
   Value native_tool = Core::contains(native_names, qualified);
   Value result = Value::object();
   if (Core::truthy(native_tool)) {
+    Core::environment_diagnostic(options, Value("toolRejections"), Value());
     Value message = Core::string_format(Value("{} is a native background tool. Use its model tool result; do not invoke it again in code."), qualified);
     Core::set(result, Value("status"), Value("error"));
     Core::set(result, Value("error"), message);
@@ -47385,6 +47777,7 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
     Value rejection = Core::_agent_invalid_request(implementation, request);
     Value invalid = Core::is_not_none(rejection);
     if (Core::truthy(invalid)) {
+      Core::environment_diagnostic(options, Value("toolRejections"), Value());
       return rejection;
     }
     Value program = Core::get(implementation, Value("program"), Value());
@@ -47393,6 +47786,7 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
       Value empty_map = Value::object();
       Value arguments = Core::get(request, Value("args"), empty_map);
       Value value = Value::object();
+      Value dispatched = Value(false);
       try {
         Value active = Core::get(state, Value("forward_active"), Value(false));
         if (Core::truthy(active)) {
@@ -47405,9 +47799,14 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
         Value client = Core::get(state, Value("active_client"), Value());
         Value child_options = Core::_agent_child_options(state, qualified, options);
         Core::_agent_mark_dispatch(state, request);
+        Core::environment_diagnostic(options, Value("toolCalls"), Value());
+        dispatched = Value(true);
         value = Core::agent_stage_forward(program, client, arguments, child_options);
       } catch (const std::exception& e) {
         Value child_error = Core::exception_value(e);
+        if (Core::truthy(dispatched)) {
+          Core::_environment_tool_error(options, child_error);
+        }
         Value children_usage = Core::get(state, Value("children_usage"), empty_map);
         Value child_usage = Core::agent_stage_usage(program);
         Core::set(children_usage, qualified, child_usage);
@@ -47424,10 +47823,11 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
       Core::set(state, Value("children_usage"), children_usage);
       Core::set(result, Value("status"), Value("ok"));
       Core::set(result, Value("value"), value);
+      Core::_environment_tool_outcome(options, result);
     }
     if (!Core::truthy(child)) {
       Core::_agent_mark_dispatch(state, request);
-      result = Core::agent_callable_invoke(state, request, options);
+      result = Core::_environment_invoke_callable(state, request, options);
     }
   }
   Value recorded = Core::_agent_record_callable_result(state, request, result, options);
@@ -53183,6 +53583,7 @@ Value Core::_agent_dispatch_runtime_requests(Value state, Value requests, Value 
       if (Core::truthy(invalid)) {
         results = Core::_agent_dispatch_runtime_group(state, ready, options, results);
         ready = Value::array();
+        Core::environment_diagnostic(options, Value("toolRejections"), Value());
         Core::append(results, rejection);
         continue;
       }
@@ -64095,6 +64496,7 @@ void emit_usage_event(const std::string& operation, const Value& response,
   } catch (...) {
     return;
   }
+  Core::environment_diagnostic(options, "modelCalls", event);
   if (!Core::truthy(event)) return;
   AxUsageObserver observer;
   {
@@ -64110,6 +64512,37 @@ void emit_usage_event(const std::string& operation, const Value& response,
 }
 
 }  // namespace
+
+namespace {
+std::mutex environment_diagnostics_mutex;
+std::map<std::string, Value> environment_diagnostics;
+}  // namespace
+
+std::string Core::environment_start_diagnostics() {
+  static std::atomic<uint64_t> sequence{0};
+  auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+  auto id = "ax-env-" + std::to_string(now) + "-" + std::to_string(++sequence);
+  std::lock_guard<std::mutex> lock(environment_diagnostics_mutex);
+  environment_diagnostics.emplace(id, _environment_diagnostics_new());
+  return id;
+}
+
+Value Core::environment_take_diagnostics(const std::string& id) {
+  std::lock_guard<std::mutex> lock(environment_diagnostics_mutex);
+  auto item = environment_diagnostics.extract(id);
+  return item.empty() ? Value() : std::move(item.mapped());
+}
+
+Value Core::environment_diagnostic(Value options, Value metric, Value usage) {
+  auto context = get(options, "usageContext", get(options, "usage_context"));
+  auto id = get(context, "runId", get(context, "run_id"));
+  if (!id.is_string()) return Value();
+  std::lock_guard<std::mutex> lock(environment_diagnostics_mutex);
+  auto found = environment_diagnostics.find(std::get<std::string>(id.data));
+  if (found != environment_diagnostics.end())
+    found->second = _environment_diagnostics_record(found->second, metric, usage);
+  return Value();
+}
 
 static Value invoke_runtime_tool(const std::string& name, std::function<Value()> next) {
   RuntimeHookScope scope(AxRuntimeHooks{}, AxRuntimeHooks{}, "ax_gen_tool", "ax_gen_tool",
@@ -65432,6 +65865,7 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
           if (retry_after.empty()) retry_after = ax_transport_retry_after;
           if (!started && ax_request_retry_wait(retry_cfg, open_attempt, error, retry_after)) {
             ++open_attempt;
+            Core::environment_diagnostic(merged_options, "httpRetries", Value());
             continue;
           }
           if (delivered) {
@@ -66157,6 +66591,7 @@ Value OpenAICompatibleClient::request_json_retried(const std::string& endpoint, 
   for (int attempt = 0; ; ++attempt) {
     std::string retry_after;
     try {
+      if (attempt > 0) Core::environment_diagnostic(error_options, "httpRetries", Value());
       return request_json_attempt(endpoint, payload, stream, "json", false, method, error_options, &retry_after);
     } catch (const AxError& error) {
       if (auto token = current_cancellation_token(); token && token->is_cancelled()) throw;
