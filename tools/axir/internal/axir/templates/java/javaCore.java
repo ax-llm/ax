@@ -789,6 +789,10 @@ final class Core {
   static Object aiErrorTimeout(Object message, Object status, Object code, Object responseBody, Object request, Object retryable) { return new AxAIServiceTimeoutError(String.valueOf(message), status == null ? null : asInt(status), code == null ? null : String.valueOf(code), responseBody, _ai_error_request(request, null), truthy(retryable)); }
   static Object aiErrorStatus(Object message, Object status, Object code, Object responseBody, Object request, Object retryable) { return new AxAIServiceStatusError(String.valueOf(message), status == null ? null : asInt(status), code == null ? null : String.valueOf(code), responseBody, _ai_error_request(request, null), truthy(retryable)); }
 
+  static Object aiErrorTokenLimit(Object message, Object status, Object code, Object responseBody) {
+    return new AxTokenLimitError(String.valueOf(message), asInt(status), code == null ? null : String.valueOf(code), responseBody);
+  }
+
   static Object recordNew(Object name, Object values) {
     Map<String, Object> v = asMap(values);
     return switch (String.valueOf(name)) {
@@ -1082,9 +1086,9 @@ final class Core {
   private static final Set<String> AI_WARNINGS_SHOWN = java.util.concurrent.ConcurrentHashMap.newKeySet();
   private static volatile java.util.function.Consumer<String> aiWarningSink;
   // TS console.warn, once per key per process: a setting Ax could not send,
-  // such as a sampling parameter the selected model rejects.
+  // such as a sampling parameter the selected model rejects. A null key emits a per-event warning.
   static Object aiWarnOnce(Object key, Object message) {
-    if (!AI_WARNINGS_SHOWN.add(String.valueOf(key))) return null;
+    if (key != null && !AI_WARNINGS_SHOWN.add(String.valueOf(key))) return null;
     java.util.function.Consumer<String> sink = aiWarningSink;
     if (sink != null) {
       sink.accept(String.valueOf(message));

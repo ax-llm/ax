@@ -1257,6 +1257,244 @@ module @ax.provider version "0.1" {
     }
   }
 
+  // OpenAI-compatible gateways can put an HTTP status in code, as either a
+  // number or a numeric string. Named codes take precedence over named types.
+  op ax.provider.semantic @openai_stream_error_status {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/openai/stream_error.ts"
+    type signature = "(json) -> json"
+    body @entry(%error: json) {
+      %code = core.get %error["code"]
+      %numeric = core.call @openai_stream_error_numeric_code(%code)
+      %has_numeric = core.type_is %numeric type "number"
+      core.if %has_numeric {
+        %lower = core.call intrinsic.gte(%numeric, 400)
+        %upper = core.call intrinsic.lte(%numeric, 599)
+        %in_range = core.call intrinsic.and(%lower, %upper)
+        core.if %in_range {
+          %floor = core.call intrinsic.math.floor(%numeric)
+          %integer = core.call intrinsic.eq(%numeric, %floor)
+          core.if %integer {
+            core.return %numeric
+          }
+        }
+      }
+      %codes = core.call intrinsic.json.parse("{\"context_length_exceeded\":400,\"model_not_found\":404,\"rate_limit_exceeded\":429,\"slow_down\":429,\"insufficient_quota\":429,\"server_error\":500,\"server_is_overloaded\":503}")
+      %by_code = core.get %codes[%code]
+      %has_code = core.call intrinsic.is_not_none(%by_code)
+      core.if %has_code {
+        core.return %by_code
+      }
+      %type = core.get %error["type"]
+      %types = core.call intrinsic.json.parse("{\"invalid_request_error\":400,\"authentication_error\":401,\"permission_error\":403,\"not_found_error\":404,\"rate_limit_error\":429,\"insufficient_quota\":429,\"server_error\":500,\"service_unavailable_error\":503,\"overloaded_error\":529}")
+      %by_type = core.get %types[%type]
+      core.return %by_type
+    }
+  }
+
+  op ax.provider.semantic @openai_stream_error_numeric_code {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/openai/stream_error.ts"
+    type signature = "(json) -> json"
+    body @entry(%code: json) {
+      %number = core.type_is %code type "number"
+      core.if %number {
+        core.return %code
+      }
+      %text = core.type_is %code type "string"
+      core.if %text {
+        %trimmed = core.string_trim %code
+        %prefixed = core.regex_match %trimmed pattern "^0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+)$"
+        core.if %prefixed {
+          %value = core.call @openai_stream_error_radix_code(%trimmed)
+          core.return %value
+        }
+        %value = core.call @retry_after_seconds(%trimmed)
+        core.return %value
+      }
+      core.return null
+    }
+  }
+
+  op ax.provider.semantic @openai_stream_error_radix_code {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/openai/stream_error.ts"
+    type signature = "(string) -> json"
+    body @entry(%value: string) {
+      %text = core.call intrinsic.string.lower(%value)
+      %prefix = core.call intrinsic.string.slice(%text, 1, 2)
+      %bases = core.call intrinsic.json.parse("{\"x\":16,\"o\":8,\"b\":2}")
+      %base = core.get %bases[%prefix]
+      %digits = core.call intrinsic.json.parse("{\"0\":0,\"1\":1,\"2\":2,\"3\":3,\"4\":4,\"5\":5,\"6\":6,\"7\":7,\"8\":8,\"9\":9,\"a\":10,\"b\":11,\"c\":12,\"d\":13,\"e\":14,\"f\":15}")
+      %length = core.call intrinsic.len(%text)
+      %cursor = core.let 2
+      %result = core.let 0
+      core.loop {
+        %done = core.call intrinsic.gte(%cursor, %length)
+        core.if %done {
+          core.break
+        }
+        %next = core.call intrinsic.add(%cursor, 1)
+        %digit_text = core.call intrinsic.string.slice(%text, %cursor, %next)
+        %digit = core.get %digits[%digit_text]
+        %shifted = core.call intrinsic.mul(%result, %base)
+        %result = core.call intrinsic.add(%shifted, %digit)
+        %out_of_range = core.call intrinsic.gt(%result, 599)
+        core.if %out_of_range {
+          core.return null
+        }
+        %cursor = core.let %next
+      }
+      core.return %result
+    }
+  }
+
+  op ax.provider.semantic @openai_stream_error_label {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/openai/stream_error.ts"
+    type signature = "(json) -> bool"
+    body @entry(%value: json) {
+      %text = core.type_is %value type "string"
+      core.if %text {
+        %trimmed = core.string_trim %value
+        %numeric = core.regex_match %trimmed pattern "^([+-]?(Infinity|([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?)|0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+))?$"
+        %label = core.call intrinsic.not(%numeric)
+        core.return %label
+      }
+      core.return false
+    }
+  }
+
+  op ax.provider.semantic @openai_stream_error_is_token_limit {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/util/apicall.ts"
+    type signature = "(json, json) -> bool"
+    body @entry(%error: json, %body: json) {
+      %code = core.get %error["code"]
+      %context_code = core.call intrinsic.eq(%code, "context_length_exceeded")
+      core.if %context_code {
+        core.return true
+      }
+      %status = core.get %error["status"]
+      %invalid_argument = core.call intrinsic.eq(%status, "INVALID_ARGUMENT")
+      %bad_request = core.call intrinsic.eq(%code, 400)
+      %gemini = core.call intrinsic.and(%invalid_argument, %bad_request)
+      core.if %gemini {
+        %message = core.get %error["message"]
+        %text_message = core.type_is %message type "string"
+        core.if %text_message {
+          %mentions_token = core.call intrinsic.contains(%message, "token")
+          %mentions_limit = core.call intrinsic.contains(%message, "limit")
+          %mentioned = core.call intrinsic.or(%mentions_token, %mentions_limit)
+          core.if %mentioned {
+            core.return true
+          }
+        }
+      }
+      %serialized = core.call intrinsic.json.stringify(%body)
+      %lower = core.call intrinsic.string.lower(%serialized)
+      %token = core.call intrinsic.contains(%lower, "token")
+      %limit = core.call intrinsic.contains(%lower, "limit")
+      %token_limit = core.call intrinsic.and(%token, %limit)
+      %context_length = core.call intrinsic.contains(%lower, "context length")
+      %long_prompt = core.call intrinsic.contains(%lower, "prompt is too long")
+      %wording = core.call intrinsic.or(%context_length, %long_prompt)
+      %matches = core.call intrinsic.or(%token_limit, %wording)
+      core.return %matches
+    }
+  }
+
+  op ax.provider.semantic @openai_warn_stream_error {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/openai/stream_error.ts"
+    type signature = "(json) -> void"
+    body @entry(%error: json) {
+      %serialized = core.call intrinsic.json.stringify(%error)
+      %warning = core.call intrinsic.string.format("OpenAI-compatible stream sent an error: {}", %serialized)
+      // Each consumed frame passes either the retry branch or the normalizer.
+      core.call intrinsic.ai.warn_once(null, %warning)
+      core.return
+    }
+  }
+
+  op ax.provider.semantic @openai_map_stream_error {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/openai/stream_error.ts"
+    type signature = "(json) -> AxAIServiceError throws"
+    body @entry(%error: json) {
+      %body = core.map
+      core.set %body["error"] = %error
+      %message = core.get %error["message"]
+      %is_string = core.type_is %error type "string"
+      core.if %is_string {
+        %message = core.let %error
+      }
+      %is_text = core.type_is %message type "string"
+      %nonempty = core.call intrinsic.truthy(%message)
+      %usable = core.call intrinsic.and(%is_text, %nonempty)
+      %use_json = core.call intrinsic.not(%usable)
+      core.if %use_json {
+        %message = core.call intrinsic.json.stringify(%error)
+      }
+      %code = core.get %error["code"]
+      %type = core.get %error["type"]
+      %label = core.let %code
+      %code_is_label = core.call @openai_stream_error_label(%code)
+      core.if %code_is_label {
+      } else {
+        %label = core.let %type
+      }
+      %has_label = core.call @openai_stream_error_label(%label)
+      core.if %has_label {
+        %message = core.call intrinsic.string.format("{}: {}", %label, %message)
+      }
+      %status = core.call @openai_stream_error_status(%error)
+      %unknown = core.call intrinsic.is_none(%status)
+      core.if %unknown {
+        %response_error = core.call intrinsic.ai.error.response(%message, %body)
+        core.return %response_error
+      }
+      %has_code = core.call intrinsic.is_not_none(%code)
+      core.if %has_code {
+        %code = core.call intrinsic.string.str(%code)
+      }
+      %unauthorized = core.call intrinsic.eq(%status, 401)
+      %forbidden = core.call intrinsic.eq(%status, 403)
+      %auth = core.call intrinsic.or(%unauthorized, %forbidden)
+      core.if %auth {
+        %auth_error = core.call intrinsic.ai.error.auth("Authentication failed", %status, %code, %body, null)
+        core.return %auth_error
+      }
+      %message = core.call intrinsic.string.format("HTTP {} - {}", %status, %message)
+      %bad_request = core.call intrinsic.eq(%status, 400)
+      core.if %bad_request {
+        %token_limit = core.call @openai_stream_error_is_token_limit(%error, %body)
+        core.if %token_limit {
+          %limit_error = core.call intrinsic.ai.error.token_limit(%message, %status, %code, %body)
+          core.return %limit_error
+        }
+      }
+      %retryable = core.call @is_retryable_status(%status)
+      %status_error = core.call intrinsic.ai.error.status(%message, %status, %code, %body, null, %retryable)
+      core.return %status_error
+    }
+  }
+
   op ax.provider.semantic @openai_normalize_stream_delta {
     attr core_kind = "func"
     attr effect = "throws"
@@ -1287,8 +1525,8 @@ module @ax.provider version "0.1" {
       %provider_error = core.get %raw["error"]
       %has_provider_error = core.call intrinsic.truthy(%provider_error)
       core.if %has_provider_error {
-        %message = core.get %provider_error["message"] default "provider stream error"
-        %error = core.call intrinsic.ai.error.stream(%message, %raw, true)
+        core.call @openai_warn_stream_error(%provider_error)
+        %error = core.call @openai_map_stream_error(%provider_error)
         core.raise %error
       }
       %index_ids = core.get %state["index_ids"]
@@ -6322,32 +6560,47 @@ module @ax.provider version "0.1" {
     }
   }
 
-  op ax.provider.semantic @provider_classify_stream_error_status {
+  op ax.provider.semantic @provider_should_retry_stream_start {
     attr core_kind = "func"
     attr emit_module = "ai"
-    tag "src/ax/ai/anthropic/api.ts"
-    type signature = "(profile:string, json) -> json"
-    body @entry(%profile: string, %event: json) {
-      %provider_id = core.call @provider_normalize_profile(%profile)
+    tag "src/ax/ai/base.ts"
+    type signature = "(profile:string, event:json, model:string, context:json, retry:json, attempt:i64) -> bool"
+    body @entry(%profile: string, %event: json, %model: string, %context: json, %retry: json, %attempt: i64) {
+      %max = core.get %retry["max_retries"] default 3
+      %exhausted = core.call intrinsic.gte(%attempt, %max)
+      core.if %exhausted {
+        core.return false
+      }
+      %error = core.get %event["error"]
+      %has_error = core.call intrinsic.truthy(%error)
+      core.if %has_error {
+      } else {
+        core.return false
+      }
+      %provider_id = core.call @provider_chat_wire_profile(%profile, %model, %context)
       %descriptor = core.call @provider_descriptor(%provider_id)
       %transport = core.get %descriptor["transport"] default "openai-chat"
-      %none = core.call intrinsic.none()
-      %status = core.let %none
-      %is_anthropic = core.call intrinsic.eq(%transport, "anthropic-messages")
-      core.if %is_anthropic {
-        %event_is_object = core.type_is %event type "object"
-        core.if %event_is_object {
-          %type = core.get %event["type"] default ""
-          %is_error = core.call intrinsic.eq(%type, "error")
-          core.if %is_error {
-            %error_body = core.get %event["error"]
-            %error_type = core.get %error_body["type"] default ""
-            %mapped = core.call @anthropic_error_type_to_status(%error_type)
-            %status = core.let %mapped
-          }
+      %anthropic = core.call intrinsic.eq(%transport, "anthropic-messages")
+      core.if %anthropic {
+        %type = core.get %event["type"]
+        %is_error = core.call intrinsic.eq(%type, "error")
+        core.if %is_error {
+          %error_type = core.get %error["type"] default ""
+          %status = core.call @anthropic_error_type_to_status(%error_type)
+          %retryable = core.call @retry_status_listed(%retry, %status)
+          core.return %retryable
         }
       }
-      core.return %status
+      %openai_chat = core.call intrinsic.eq(%transport, "openai-chat")
+      core.if %openai_chat {
+        %status = core.call @openai_stream_error_status(%error)
+        %retryable = core.call @retry_status_listed(%retry, %status)
+        core.if %retryable {
+          core.call @openai_warn_stream_error(%error)
+          core.return true
+        }
+      }
+      core.return false
     }
   }
 

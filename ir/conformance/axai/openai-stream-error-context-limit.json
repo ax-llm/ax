@@ -1,0 +1,40 @@
+{
+  "description": "A 400 with token-limit wording surfaces the token-limit error. TS request count and delays from src/ax/util/apicall.ts.",
+  "expected_error_contains": "Input tokens exceed the configured limit",
+  "expected_error_response_body": {
+    "error": {
+      "code": "string_above_max_length",
+      "message": "Input tokens exceed the configured limit of 272000 tokens.",
+      "type": "invalid_request_error"
+    }
+  },
+  "expected_error_type": "AxTokenLimitError",
+  "expected_retry_delays_ms": [],
+  "expected_status": 400,
+  "expected_transport_request_count": 1,
+  "kind": "ai_error",
+  "method": "stream",
+  "model": "gpt-5.4-mini",
+  "name": "openai-stream-error-context-limit",
+  "provider": "openai",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "hi",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": true
+    }
+  },
+  "retry_now_ms": 1800000000000,
+  "retry_random": 0.5,
+  "service_options": {},
+  "transport_responses": [
+    {
+      "body": "data: {\"error\":{\"type\":\"invalid_request_error\",\"code\":\"string_above_max_length\",\"message\":\"Input tokens exceed the configured limit of 272000 tokens.\"}}\n\ndata: [DONE]\n\n",
+      "status": 200
+    }
+  ]
+}

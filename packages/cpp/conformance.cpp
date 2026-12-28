@@ -3508,6 +3508,8 @@ static void assert_transport(Value fixture, const ScriptedTransport& transport, 
 // An AI error's message, type, status, the strings it must never carry, and the
 // request it keeps (TypeScript's url and body, AxError::url and request_body).
 static void assert_ai_error_attributes(const AxError& error, Value fixture) {
+  Value expected_body = Core::get(fixture, "expected_error_response_body");
+  if (!expected_body.is_null()) assert_equal(error.response_body, expected_body, "error response body");
   Value expected = Core::get(fixture, "expected_error_contains");
   if (!expected.is_null() && std::string(error.what()).find(display(expected)) == std::string::npos) {
     throw AxError("fixture", "expected error containing " + display(expected) + ", got " + error.what());

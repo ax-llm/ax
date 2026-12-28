@@ -1,0 +1,38 @@
+{
+  "description": "A 403 error frame surfaces an authentication error. TS request count and delays from src/ax/util/apicall.ts.",
+  "expected_error_contains": "Authentication failed",
+  "expected_error_response_body": {
+    "error": {
+      "code": 403,
+      "message": "Permission denied."
+    }
+  },
+  "expected_error_type": "AxAIServiceAuthenticationError",
+  "expected_retry_delays_ms": [],
+  "expected_transport_request_count": 1,
+  "kind": "ai_error",
+  "method": "stream",
+  "model": "gpt-5.4-mini",
+  "name": "openai-stream-error-authentication",
+  "provider": "openai",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "hi",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": true
+    }
+  },
+  "retry_now_ms": 1800000000000,
+  "retry_random": 0.5,
+  "service_options": {},
+  "transport_responses": [
+    {
+      "body": "data: {\"error\":{\"code\":403,\"message\":\"Permission denied.\"}}\n\ndata: [DONE]\n\n",
+      "status": 200
+    }
+  ]
+}

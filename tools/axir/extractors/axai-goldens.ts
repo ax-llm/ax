@@ -11679,8 +11679,25 @@ type RetryCase = {
   random?: number;
   serviceOptions?: Record<string, Json>;
   options?: Record<string, Json>;
-  error?: { type: string; status?: number; contains?: string };
+  error?: { type: string; status?: number; contains?: string; body?: Json };
+  output?: Json;
 };
+const openAIStreamReply = (...frames: Json[]): RetryReply => ({
+  status: 200,
+  body: `${frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('')}data: [DONE]\n\n`,
+});
+const openAIStreamGatewayError = {
+  type: 'server_error',
+  code: '5.04e2',
+  message: 'Upstream disconnected.',
+};
+const openAIStreamTokenError = {
+  type: 'invalid_request_error',
+  code: 'string_above_max_length',
+  message: 'Input tokens exceed the configured limit of 272000 tokens.',
+};
+const openAIStreamAuthError = { code: 403, message: 'Permission denied.' };
+
 const retryCases: RetryCase[] = [
   {
     name: 'request-retry-statuses-then-success',
@@ -11834,6 +11851,96 @@ const retryCases: RetryCase[] = [
     method: 'stream',
     replies: [retryNetwork, retryStreamOk],
   },
+
+  {
+    name: 'openai-stream-error-retry-first-frame',
+    description:
+      'A named code overrides the type on the first SSE frame and retries a 503 without jitter.',
+    method: 'stream',
+    options: { retry: { maxRetries: 1, initialDelayMs: 10 } },
+    replies: [
+      openAIStreamReply({
+        error: {
+          type: 'invalid_request_error',
+          code: 'server_is_overloaded',
+          message: 'Overloaded.',
+        },
+      }),
+      retryStreamOk,
+    ],
+    output: [
+      {
+        remote_id: 'chatcmpl_retry',
+        model_usage: null,
+        results: [
+          {
+            index: 0,
+            id: '0',
+            content: 'ok',
+            function_calls: [],
+            finish_reason: 'stop',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'openai-stream-error-after-content',
+    description:
+      'A numeric gateway code overrides the type after content and keeps HTTP 504 as a status error.',
+    method: 'stream',
+    replies: [
+      openAIStreamReply(
+        {
+          id: 'chatcmpl_retry',
+          choices: [{ index: 0, delta: { content: 'partial' } }],
+        },
+        { choices: [], error: openAIStreamGatewayError }
+      ),
+    ],
+    error: {
+      type: 'AxAIServiceStatusError',
+      status: 504,
+      contains: 'HTTP 504 - server_error: Upstream disconnected.',
+      body: { error: openAIStreamGatewayError },
+    },
+  },
+  {
+    name: 'openai-stream-error-context-limit',
+    description:
+      'A 400 with token-limit wording surfaces the token-limit error.',
+    method: 'stream',
+    replies: [openAIStreamReply({ error: openAIStreamTokenError })],
+    error: {
+      type: 'AxTokenLimitError',
+      status: 400,
+      contains: 'Input tokens exceed the configured limit',
+      body: { error: openAIStreamTokenError },
+    },
+  },
+  {
+    name: 'openai-stream-error-authentication',
+    description: 'A 403 error frame surfaces an authentication error.',
+    method: 'stream',
+    replies: [openAIStreamReply({ error: openAIStreamAuthError })],
+    error: {
+      type: 'AxAIServiceAuthenticationError',
+      contains: 'Authentication failed',
+      body: { error: openAIStreamAuthError },
+    },
+  },
+  {
+    name: 'openai-stream-error-unknown',
+    description:
+      'An unrecognized string error preserves its message and surfaces after one request.',
+    method: 'stream',
+    replies: [openAIStreamReply({ error: 'Gateway closed the request.' })],
+    error: {
+      type: 'AxAIServiceResponseError',
+      contains: 'Gateway closed the request.',
+      body: { error: 'Gateway closed the request.' },
+    },
+  },
 ];
 for (const {
   name,
@@ -11844,6 +11951,7 @@ for (const {
   serviceOptions = {},
   options,
   error,
+  output,
 } of retryCases) {
   const {
     requests,
@@ -11922,6 +12030,7 @@ for (const {
     retry_now_ms: retryNow,
     expected_transport_request_count: requests,
     expected_retry_delays_ms: delays,
+    ...(output === undefined ? {} : { expected_output: output }),
     ...(error === undefined
       ? {}
       : {
@@ -11932,6 +12041,9 @@ for (const {
           ...(error.contains === undefined
             ? {}
             : { expected_error_contains: error.contains }),
+          ...(error.body === undefined
+            ? {}
+            : { expected_error_response_body: error.body }),
         }),
   });
 }

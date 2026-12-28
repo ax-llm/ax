@@ -172,6 +172,9 @@ var javaAxAIServiceError string
 //go:embed templates/java/javaAxAIServiceAbortedError.java
 var javaAxAIServiceAbortedError string
 
+//go:embed templates/java/javaAxTokenLimitError.java
+var javaAxTokenLimitError string
+
 //go:embed templates/java/javaAxCancellationToken.java
 var javaAxCancellationToken string
 

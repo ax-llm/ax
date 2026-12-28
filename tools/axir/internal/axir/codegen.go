@@ -256,6 +256,7 @@ func EmitJava(model AxRuntimeModel, outDir string) error {
 		"dev/axllm/ax/AxGenerateError.java":                           javaAxGenerateError,
 		"dev/axllm/ax/AxAIServiceError.java":                          javaAxAIServiceError,
 		"dev/axllm/ax/AxAIServiceAbortedError.java":                   javaAxAIServiceAbortedError,
+		"dev/axllm/ax/AxTokenLimitError.java":                         javaAxTokenLimitError,
 		"dev/axllm/ax/AxCancellationToken.java":                       javaAxCancellationToken,
 		"dev/axllm/ax/AxMemory.java":                                  javaAxMemory,
 		"dev/axllm/ax/AxAgent.java":                                   javaAxAgent,

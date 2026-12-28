@@ -1,0 +1,35 @@
+{
+  "description": "An unrecognized string error preserves its message and surfaces after one request. TS request count and delays from src/ax/util/apicall.ts.",
+  "expected_error_contains": "Gateway closed the request.",
+  "expected_error_response_body": {
+    "error": "Gateway closed the request."
+  },
+  "expected_error_type": "AxAIServiceResponseError",
+  "expected_retry_delays_ms": [],
+  "expected_transport_request_count": 1,
+  "kind": "ai_error",
+  "method": "stream",
+  "model": "gpt-5.4-mini",
+  "name": "openai-stream-error-unknown",
+  "provider": "openai",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "hi",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": true
+    }
+  },
+  "retry_now_ms": 1800000000000,
+  "retry_random": 0.5,
+  "service_options": {},
+  "transport_responses": [
+    {
+      "body": "data: {\"error\":\"Gateway closed the request.\"}\n\ndata: [DONE]\n\n",
+      "status": 200
+    }
+  ]
+}

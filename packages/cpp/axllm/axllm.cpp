@@ -2038,6 +2038,9 @@ Value Core::ai_error_unsupported(Value message) { return ai_error_object("AxUnsu
 Value Core::ai_error_auth(Value message, Value status, Value code, Value response_body, Value request) { return ai_error_object("AxAIServiceAuthenticationError", message, status, code, response_body, request); }
 Value Core::ai_error_timeout(Value message, Value status, Value code, Value response_body, Value request, Value retryable) { return ai_error_object("AxAIServiceTimeoutError", message, status, code, response_body, request, retryable); }
 Value Core::ai_error_status(Value message, Value status, Value code, Value response_body, Value request, Value retryable) { return ai_error_object("AxAIServiceStatusError", message, status, code, response_body, request, retryable); }
+Value Core::ai_error_token_limit(Value message, Value status, Value code, Value response_body) {
+  return ai_error_object("AxTokenLimitError", message, status, code, response_body);
+}
 Value Core::exception_value(const std::exception& error) {
   if (const auto* ax = dynamic_cast<const AxError*>(&error)) {
     Object out{{"__error", ax->category}, {"message", std::string(ax->what())}};
@@ -15023,10 +15026,31 @@ Value Core::openai_normalize_embed_response(Value raw, Value ai_name, Value mode
   return out;
 }
 
-Value Core::openai_normalize_stream_delta(Value raw, Value state, Value ai_name, Value model) {
-  axir_coverage_mark("openai_normalize_stream_delta");
-  Value response = Core::_openai_normalize_stream_delta_impl(raw, state, ai_name, model, Value("none"), Value("none"));
-  return response;
+Value Core::_openai_stream_error_status(Value error) {
+  axir_coverage_mark("_openai_stream_error_status");
+  Value code = Core::get(error, Value("code"), Value());
+  Value numeric = Core::_openai_stream_error_numeric_code(code);
+  Value has_numeric = Core::type_is(numeric, Value("number"));
+  if (Core::truthy(has_numeric)) {
+    Value lower = Core::gte(numeric, Value(400));
+    Value upper = Core::lte(numeric, Value(599));
+    Value in_range = Core::and_(lower, upper);
+    if (Core::truthy(in_range)) {
+      Value floor = Core::math_floor(numeric);
+      Value integer = Core::eq(numeric, floor);
+      if (Core::truthy(integer)) {
+        return numeric;
+      }
+    }
+  }
+  Value by_code = Core::json_parse_constant_get(Value("{\"context_length_exceeded\":400,\"model_not_found\":404,\"rate_limit_exceeded\":429,\"slow_down\":429,\"insufficient_quota\":429,\"server_error\":500,\"server_is_overloaded\":503}"), code, Value());
+  Value has_code = Core::is_not_none(by_code);
+  if (Core::truthy(has_code)) {
+    return by_code;
+  }
+  Value type = Core::get(error, Value("type"), Value());
+  Value by_type = Core::json_parse_constant_get(Value("{\"invalid_request_error\":400,\"authentication_error\":401,\"permission_error\":403,\"not_found_error\":404,\"rate_limit_error\":429,\"insufficient_quota\":429,\"server_error\":500,\"service_unavailable_error\":503,\"overloaded_error\":529}"), type, Value());
+  return by_type;
 }
 
 Value Core::ai_context_cache_recovery(Value current_entry, Value cache_name, Value external_registry) {
@@ -15051,53 +15075,6 @@ Value Core::ai_context_cache_recovery(Value current_entry, Value cache_name, Val
       }
     }
   }
-  return out;
-}
-
-Value Core::_openai_normalize_stream_delta_impl(Value raw, Value state, Value ai_name, Value model, Value reasoning_content_mode, Value reasoning_details_mode) {
-  axir_coverage_mark("_openai_normalize_stream_delta_impl");
-  Value raw_is_object = Core::type_is(raw, Value("object"));
-  Value raw_not_object = Core::not_(raw_is_object);
-  if (Core::truthy(raw_not_object)) {
-    Value error = Core::ai_error_stream(Value("provider stream event must be a JSON object"), raw, Value(true));
-    Core::raise_error(error);
-  }
-  Value provider_error = Core::get(raw, Value("error"), Value());
-  Value has_provider_error = Core::truthy_value(provider_error);
-  if (Core::truthy(has_provider_error)) {
-    Value message = Core::get(provider_error, Value("message"), Value("provider stream error"));
-    Value error = Core::ai_error_stream(message, raw, Value(true));
-    Core::raise_error(error);
-  }
-  Value index_ids = Core::get(state, Value("index_ids"), Value());
-  Value missing_index_ids = Core::is_none(index_ids);
-  if (Core::truthy(missing_index_ids)) {
-    Value new_index_ids = Value::object();
-    Core::set(state, Value("index_ids"), new_index_ids);
-    index_ids = new_index_ids;
-  }
-  Value raw_remote_id = Core::get(raw, Value("id"), Value());
-  Value has_raw_remote_id = Core::truthy_value(raw_remote_id);
-  if (Core::truthy(has_raw_remote_id)) {
-    Core::set(state, Value("remote_id"), raw_remote_id);
-  }
-  Value remote_id = Core::get(state, Value("remote_id"), raw_remote_id);
-  Value results = Value::array();
-  Value empty_choices = Value::array();
-  Value choices = Core::get(raw, Value("choices"), empty_choices);
-  for (auto choice : Core::iter(choices)) {
-    Value result = Core::_openai_stream_choice_impl(choice, index_ids, reasoning_content_mode, reasoning_details_mode);
-    Core::append(results, result);
-  }
-  Value raw_model = Core::get(raw, Value("model"), Value());
-  Value used_model = Core::coalesce(raw_model, model);
-  Value raw_usage = Core::get(raw, Value("usage"), Value());
-  Value usage = Core::_openai_usage_with_service_tier(raw, raw_usage);
-  Value model_usage = Core::_ai_model_usage_impl(ai_name, used_model, usage);
-  Value out = Value::object();
-  Core::set(out, Value("results"), results);
-  Core::set(out, Value("remote_id"), remote_id);
-  Core::set(out, Value("model_usage"), model_usage);
   return out;
 }
 
@@ -15162,90 +15139,64 @@ Value Core::ai_gemini_cache_ops(Value cache_name, Value ttl_seconds, Value api_k
   return out;
 }
 
-Value Core::_openai_stream_choice_impl(Value choice, Value index_ids, Value reasoning_content_mode, Value reasoning_details_mode) {
-  axir_coverage_mark("_openai_stream_choice_impl");
-  Value empty_delta = Value::object();
-  Value delta = Core::get(choice, Value("delta"), empty_delta);
-  Value calls = Value::array();
-  Value empty_tool_calls = Value::array();
-  Value tool_calls = Core::get(delta, Value("tool_calls"), empty_tool_calls);
-  for (auto call : Core::iter(tool_calls)) {
-    Value call_index = Core::get(call, Value("index"), Value(0));
-    Value call_id = Core::get(call, Value("id"), Value());
-    Value has_call_id = Core::truthy_value(call_id);
-    if (Core::truthy(has_call_id)) {
-      Core::set(index_ids, call_index, call_id);
+Value Core::_openai_stream_error_numeric_code(Value code) {
+  axir_coverage_mark("_openai_stream_error_numeric_code");
+  Value number = Core::type_is(code, Value("number"));
+  if (Core::truthy(number)) {
+    return code;
+  }
+  Value text = Core::type_is(code, Value("string"));
+  if (Core::truthy(text)) {
+    Value trimmed = Core::string_trim(code);
+    Value prefixed = Core::regex_match(Value("^0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+)$"), trimmed);
+    if (Core::truthy(prefixed)) {
+      Value value = Core::_openai_stream_error_radix_code(trimmed);
+      return value;
     }
-    Value stable_id = Core::get(index_ids, call_index, Value());
-    Value has_stable_id = Core::truthy_value(stable_id);
-    if (Core::truthy(has_stable_id)) {
-      Value fn = Core::get(call, Value("function"), Value());
-      Value name = Core::get(fn, Value("name"), Value());
-      Value arguments = Core::get(fn, Value("arguments"), Value());
-      Value function = Value::object();
-      Core::set(function, Value("name"), name);
-      Core::set(function, Value("params"), arguments);
-      Value normalized = Value::object();
-      Core::set(normalized, Value("id"), stable_id);
-      Core::set(normalized, Value("type"), Value("function"));
-      Core::set(normalized, Value("function"), function);
-      Core::append(calls, normalized);
+    Value value = Core::_retry_after_seconds(trimmed);
+    return value;
+  }
+  return Value();
+}
+
+Value Core::_openai_stream_error_radix_code(Value value) {
+  axir_coverage_mark("_openai_stream_error_radix_code");
+  Value text = Core::string_lower(value);
+  Value prefix = Core::string_slice(text, Value(1), Value(2));
+  Value base = Core::json_parse_constant_get(Value("{\"x\":16,\"o\":8,\"b\":2}"), prefix, Value());
+  Value digits = Core::json_parse_constant(Value("{\"0\":0,\"1\":1,\"2\":2,\"3\":3,\"4\":4,\"5\":5,\"6\":6,\"7\":7,\"8\":8,\"9\":9,\"a\":10,\"b\":11,\"c\":12,\"d\":13,\"e\":14,\"f\":15}"));
+  Value length = Core::len(text);
+  Value cursor = Value(2);
+  Value result = Value(0);
+  while (true) {
+    Value done = Core::gte(cursor, length);
+    if (Core::truthy(done)) {
+      break;
     }
-  }
-  Value index = Core::get(choice, Value("index"), Value(0));
-  Value id = Core::string_str(index);
-  Value content_raw = Core::get(delta, Value("content"), Value());
-  Value content = Core::_openai_read_chat_content_impl(content_raw);
-  Value reasoning_content = Core::get(delta, reasoning_content_mode, Value());
-  Value has_reasoning_content = Core::truthy_value(reasoning_content);
-  Value is_no_reasoning = Core::eq(reasoning_content_mode, Value("none"));
-  Value has_reasoning_mode = Core::not_(is_no_reasoning);
-  Value include_reasoning_content = Core::and_(has_reasoning_mode, has_reasoning_content);
-  Value finish_reason_raw = Core::get(choice, Value("finish_reason"), Value());
-  Value finish_reason = Core::_openai_finish_reason_impl(finish_reason_raw);
-  Value out = Value::object();
-  Core::set(out, Value("index"), index);
-  Core::set(out, Value("id"), id);
-  Core::set(out, Value("content"), content);
-  Value is_mistral = Core::eq(reasoning_content_mode, Value("mistral"));
-  if (Core::truthy(is_mistral)) {
-    Core::_mistral_apply_reasoning_chunks_impl(out, content_raw);
-  }
-  if (Core::truthy(include_reasoning_content)) {
-    Core::set(out, Value("thought"), reasoning_content);
-    Value thought_blocks = Value::array();
-    Value thought_block = Value::object();
-    Core::set(thought_block, Value("data"), reasoning_content);
-    Core::set(thought_block, Value("encrypted"), Value(false));
-    Core::append(thought_blocks, thought_block);
-    Core::set(out, Value("thought_blocks"), thought_blocks);
-  }
-  Value is_no_details = Core::eq(reasoning_details_mode, Value("none"));
-  Value has_details_mode = Core::not_(is_no_details);
-  Value reasoning_details = Core::get(delta, reasoning_details_mode, Value());
-  Value has_reasoning_details = Core::truthy_value(reasoning_details);
-  Value include_reasoning_details = Core::and_(has_details_mode, has_reasoning_details);
-  if (Core::truthy(include_reasoning_details)) {
-    Value detail_blocks = Value::array();
-    for (auto detail : Core::iter(reasoning_details)) {
-      Value detail_block = Value::object();
-      Value data = Core::json_stringify(detail);
-      Core::set(detail_block, Value("data"), data);
-      Value type = Core::get(detail, Value("type"), Value(""));
-      Value encrypted = Core::contains(type, Value("encrypted"));
-      Core::set(detail_block, Value("encrypted"), encrypted);
-      Value detail_id = Core::get(detail, Value("id"), Value());
-      Value has_detail_id = Core::truthy_value(detail_id);
-      if (Core::truthy(has_detail_id)) {
-        Core::set(detail_block, Value("signature"), detail_id);
-      }
-      Core::append(detail_blocks, detail_block);
+    Value next = Core::add(cursor, Value(1));
+    Value digit_text = Core::string_slice(text, cursor, next);
+    Value digit = Core::get(digits, digit_text, Value());
+    Value shifted = Core::mul(result, base);
+    result = Core::add(shifted, digit);
+    Value out_of_range = Core::gt(result, Value(599));
+    if (Core::truthy(out_of_range)) {
+      return Value();
     }
-    Core::set(out, Value("thought_blocks"), detail_blocks);
+    cursor = next;
   }
-  Core::set(out, Value("function_calls"), calls);
-  Core::set(out, Value("finish_reason"), finish_reason);
-  return out;
+  return result;
+}
+
+Value Core::_openai_stream_error_label(Value value) {
+  axir_coverage_mark("_openai_stream_error_label");
+  Value text = Core::type_is(value, Value("string"));
+  if (Core::truthy(text)) {
+    Value trimmed = Core::string_trim(value);
+    Value numeric = Core::regex_match(Value("^([+-]?(Infinity|([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?)|0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+))?$"), trimmed);
+    Value label = Core::not_(numeric);
+    return label;
+  }
+  return Value(false);
 }
 
 Value Core::fold_chat_response_stream(Value events) {
@@ -15300,53 +15251,47 @@ Value Core::fold_chat_response_stream(Value events) {
   return response;
 }
 
-Value Core::openai_normalize_error(Value status, Value body, Value request, Value options) {
-  axir_coverage_mark("openai_normalize_error");
-  Value error_request = Core::_ai_error_request(request, options);
-  Value message = body;
-  Value code = Core::none();
-  Value body_is_object = Core::type_is(body, Value("object"));
-  if (Core::truthy(body_is_object)) {
-    Value error_body = Core::get(body, Value("error"), body);
-    Value error_is_object = Core::type_is(error_body, Value("object"));
-    if (Core::truthy(error_is_object)) {
-      Value body_text = Core::string_str(body);
-      Value message_value = Core::get(error_body, Value("message"), body_text);
-      Value code_value = Core::get(error_body, Value("code"), Value());
-      message = message_value;
-      code = code_value;
+Value Core::_openai_stream_error_is_token_limit(Value error, Value body) {
+  axir_coverage_mark("_openai_stream_error_is_token_limit");
+  Value code = Core::get(error, Value("code"), Value());
+  Value context_code = Core::eq(code, Value("context_length_exceeded"));
+  if (Core::truthy(context_code)) {
+    return Value(true);
+  }
+  Value status = Core::get(error, Value("status"), Value());
+  Value invalid_argument = Core::eq(status, Value("INVALID_ARGUMENT"));
+  Value bad_request = Core::eq(code, Value(400));
+  Value gemini = Core::and_(invalid_argument, bad_request);
+  if (Core::truthy(gemini)) {
+    Value message = Core::get(error, Value("message"), Value());
+    Value text_message = Core::type_is(message, Value("string"));
+    if (Core::truthy(text_message)) {
+      Value mentions_token = Core::contains(message, Value("token"));
+      Value mentions_limit = Core::contains(message, Value("limit"));
+      Value mentioned = Core::or_(mentions_token, mentions_limit);
+      if (Core::truthy(mentioned)) {
+        return Value(true);
+      }
     }
-    if (!Core::truthy(error_is_object)) {
-      Value message_value = Core::string_str(error_body);
-      message = message_value;
-    }
   }
-  Value is_401 = Core::eq(status, Value(401));
-  Value is_403 = Core::eq(status, Value(403));
-  Value is_auth = Core::or_(is_401, is_403);
-  if (Core::truthy(is_auth)) {
-    Value error = Core::ai_error_auth(message, status, code, body, error_request);
-    return error;
-  }
-  Value is_408 = Core::eq(status, Value(408));
-  Value is_504 = Core::eq(status, Value(504));
-  Value is_timeout = Core::or_(is_408, is_504);
-  if (Core::truthy(is_timeout)) {
-    Value error = Core::ai_error_timeout(message, status, code, body, error_request, Value(true));
-    return error;
-  }
-  Value is_429 = Core::eq(status, Value(429));
-  Value is_500 = Core::eq(status, Value(500));
-  Value is_502 = Core::eq(status, Value(502));
-  Value is_503 = Core::eq(status, Value(503));
-  Value is_529 = Core::eq(status, Value(529));
-  Value retry_left = Core::or_(is_429, is_500);
-  Value retry_right = Core::or_(is_502, is_503);
-  Value retry_some = Core::or_(retry_left, retry_right);
-  Value retry_more = Core::or_(retry_some, is_504);
-  Value retryable = Core::or_(retry_more, is_529);
-  Value error = Core::ai_error_status(message, status, code, body, error_request, retryable);
-  return error;
+  Value serialized = Core::json_stringify(body);
+  Value lower = Core::string_lower(serialized);
+  Value token = Core::contains(lower, Value("token"));
+  Value limit = Core::contains(lower, Value("limit"));
+  Value token_limit = Core::and_(token, limit);
+  Value context_length = Core::contains(lower, Value("context length"));
+  Value long_prompt = Core::contains(lower, Value("prompt is too long"));
+  Value wording = Core::or_(context_length, long_prompt);
+  Value matches = Core::or_(token_limit, wording);
+  return matches;
+}
+
+Value Core::_openai_warn_stream_error(Value error) {
+  axir_coverage_mark("_openai_warn_stream_error");
+  Value serialized = Core::json_stringify(error);
+  Value warning = Core::string_format(Value("OpenAI-compatible stream sent an error: {}"), serialized);
+  Core::ai_warn_once(Value(), warning);
+  return Value();
 }
 
 Value Core::_ai_append_thought_deltas_impl(Value existing, Value incoming) {
@@ -15396,11 +15341,65 @@ Value Core::_ai_append_thought_deltas_impl(Value existing, Value incoming) {
   return Value();
 }
 
-Value Core::provider_normalize_profile(Value profile) {
-  axir_coverage_mark("provider_normalize_profile");
-  Value normalized = Core::string_lower(profile);
-  Value provider_id = Core::json_parse_constant_get(Value("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n"), normalized, Value(""));
-  return provider_id;
+Value Core::_openai_map_stream_error(Value error) {
+  axir_coverage_mark("_openai_map_stream_error");
+  Value body = Value::object();
+  Core::set(body, Value("error"), error);
+  Value message = Core::get(error, Value("message"), Value());
+  Value is_string = Core::type_is(error, Value("string"));
+  if (Core::truthy(is_string)) {
+    message = error;
+  }
+  Value is_text = Core::type_is(message, Value("string"));
+  Value nonempty = Core::truthy_value(message);
+  Value usable = Core::and_(is_text, nonempty);
+  Value use_json = Core::not_(usable);
+  if (Core::truthy(use_json)) {
+    message = Core::json_stringify(error);
+  }
+  Value code = Core::get(error, Value("code"), Value());
+  Value type = Core::get(error, Value("type"), Value());
+  Value label = code;
+  Value code_is_label = Core::_openai_stream_error_label(code);
+  if (Core::truthy(code_is_label)) {
+    // empty
+  }
+  if (!Core::truthy(code_is_label)) {
+    label = type;
+  }
+  Value has_label = Core::_openai_stream_error_label(label);
+  if (Core::truthy(has_label)) {
+    message = Core::string_format(Value("{}: {}"), label, message);
+  }
+  Value status = Core::_openai_stream_error_status(error);
+  Value unknown = Core::is_none(status);
+  if (Core::truthy(unknown)) {
+    Value response_error = Core::ai_error_response(message, body);
+    return response_error;
+  }
+  Value has_code = Core::is_not_none(code);
+  if (Core::truthy(has_code)) {
+    code = Core::string_str(code);
+  }
+  Value unauthorized = Core::eq(status, Value(401));
+  Value forbidden = Core::eq(status, Value(403));
+  Value auth = Core::or_(unauthorized, forbidden);
+  if (Core::truthy(auth)) {
+    Value auth_error = Core::ai_error_auth(Value("Authentication failed"), status, code, body, Value());
+    return auth_error;
+  }
+  message = Core::string_format(Value("HTTP {} - {}"), status, message);
+  Value bad_request = Core::eq(status, Value(400));
+  if (Core::truthy(bad_request)) {
+    Value token_limit = Core::_openai_stream_error_is_token_limit(error, body);
+    if (Core::truthy(token_limit)) {
+      Value limit_error = Core::ai_error_token_limit(message, status, code, body);
+      return limit_error;
+    }
+  }
+  Value retryable = Core::is_retryable_status(status);
+  Value status_error = Core::ai_error_status(message, status, code, body, Value(), retryable);
+  return status_error;
 }
 
 Value Core::_fold_chat_stream_chunk_impl(Value target, Value chunk) {
@@ -15509,10 +15508,327 @@ Value Core::_fold_chat_stream_chunk_impl(Value target, Value chunk) {
   return Value();
 }
 
+Value Core::openai_normalize_stream_delta(Value raw, Value state, Value ai_name, Value model) {
+  axir_coverage_mark("openai_normalize_stream_delta");
+  Value response = Core::_openai_normalize_stream_delta_impl(raw, state, ai_name, model, Value("none"), Value("none"));
+  return response;
+}
+
+Value Core::_openai_normalize_stream_delta_impl(Value raw, Value state, Value ai_name, Value model, Value reasoning_content_mode, Value reasoning_details_mode) {
+  axir_coverage_mark("_openai_normalize_stream_delta_impl");
+  Value raw_is_object = Core::type_is(raw, Value("object"));
+  Value raw_not_object = Core::not_(raw_is_object);
+  if (Core::truthy(raw_not_object)) {
+    Value error = Core::ai_error_stream(Value("provider stream event must be a JSON object"), raw, Value(true));
+    Core::raise_error(error);
+  }
+  Value provider_error = Core::get(raw, Value("error"), Value());
+  Value has_provider_error = Core::truthy_value(provider_error);
+  if (Core::truthy(has_provider_error)) {
+    Core::_openai_warn_stream_error(provider_error);
+    Value error = Core::_openai_map_stream_error(provider_error);
+    Core::raise_error(error);
+  }
+  Value index_ids = Core::get(state, Value("index_ids"), Value());
+  Value missing_index_ids = Core::is_none(index_ids);
+  if (Core::truthy(missing_index_ids)) {
+    Value new_index_ids = Value::object();
+    Core::set(state, Value("index_ids"), new_index_ids);
+    index_ids = new_index_ids;
+  }
+  Value raw_remote_id = Core::get(raw, Value("id"), Value());
+  Value has_raw_remote_id = Core::truthy_value(raw_remote_id);
+  if (Core::truthy(has_raw_remote_id)) {
+    Core::set(state, Value("remote_id"), raw_remote_id);
+  }
+  Value remote_id = Core::get(state, Value("remote_id"), raw_remote_id);
+  Value results = Value::array();
+  Value empty_choices = Value::array();
+  Value choices = Core::get(raw, Value("choices"), empty_choices);
+  for (auto choice : Core::iter(choices)) {
+    Value result = Core::_openai_stream_choice_impl(choice, index_ids, reasoning_content_mode, reasoning_details_mode);
+    Core::append(results, result);
+  }
+  Value raw_model = Core::get(raw, Value("model"), Value());
+  Value used_model = Core::coalesce(raw_model, model);
+  Value raw_usage = Core::get(raw, Value("usage"), Value());
+  Value usage = Core::_openai_usage_with_service_tier(raw, raw_usage);
+  Value model_usage = Core::_ai_model_usage_impl(ai_name, used_model, usage);
+  Value out = Value::object();
+  Core::set(out, Value("results"), results);
+  Core::set(out, Value("remote_id"), remote_id);
+  Core::set(out, Value("model_usage"), model_usage);
+  return out;
+}
+
+Value Core::_openai_stream_choice_impl(Value choice, Value index_ids, Value reasoning_content_mode, Value reasoning_details_mode) {
+  axir_coverage_mark("_openai_stream_choice_impl");
+  Value empty_delta = Value::object();
+  Value delta = Core::get(choice, Value("delta"), empty_delta);
+  Value calls = Value::array();
+  Value empty_tool_calls = Value::array();
+  Value tool_calls = Core::get(delta, Value("tool_calls"), empty_tool_calls);
+  for (auto call : Core::iter(tool_calls)) {
+    Value call_index = Core::get(call, Value("index"), Value(0));
+    Value call_id = Core::get(call, Value("id"), Value());
+    Value has_call_id = Core::truthy_value(call_id);
+    if (Core::truthy(has_call_id)) {
+      Core::set(index_ids, call_index, call_id);
+    }
+    Value stable_id = Core::get(index_ids, call_index, Value());
+    Value has_stable_id = Core::truthy_value(stable_id);
+    if (Core::truthy(has_stable_id)) {
+      Value fn = Core::get(call, Value("function"), Value());
+      Value name = Core::get(fn, Value("name"), Value());
+      Value arguments = Core::get(fn, Value("arguments"), Value());
+      Value function = Value::object();
+      Core::set(function, Value("name"), name);
+      Core::set(function, Value("params"), arguments);
+      Value normalized = Value::object();
+      Core::set(normalized, Value("id"), stable_id);
+      Core::set(normalized, Value("type"), Value("function"));
+      Core::set(normalized, Value("function"), function);
+      Core::append(calls, normalized);
+    }
+  }
+  Value index = Core::get(choice, Value("index"), Value(0));
+  Value id = Core::string_str(index);
+  Value content_raw = Core::get(delta, Value("content"), Value());
+  Value content = Core::_openai_read_chat_content_impl(content_raw);
+  Value reasoning_content = Core::get(delta, reasoning_content_mode, Value());
+  Value has_reasoning_content = Core::truthy_value(reasoning_content);
+  Value is_no_reasoning = Core::eq(reasoning_content_mode, Value("none"));
+  Value has_reasoning_mode = Core::not_(is_no_reasoning);
+  Value include_reasoning_content = Core::and_(has_reasoning_mode, has_reasoning_content);
+  Value finish_reason_raw = Core::get(choice, Value("finish_reason"), Value());
+  Value finish_reason = Core::_openai_finish_reason_impl(finish_reason_raw);
+  Value out = Value::object();
+  Core::set(out, Value("index"), index);
+  Core::set(out, Value("id"), id);
+  Core::set(out, Value("content"), content);
+  Value is_mistral = Core::eq(reasoning_content_mode, Value("mistral"));
+  if (Core::truthy(is_mistral)) {
+    Core::_mistral_apply_reasoning_chunks_impl(out, content_raw);
+  }
+  if (Core::truthy(include_reasoning_content)) {
+    Core::set(out, Value("thought"), reasoning_content);
+    Value thought_blocks = Value::array();
+    Value thought_block = Value::object();
+    Core::set(thought_block, Value("data"), reasoning_content);
+    Core::set(thought_block, Value("encrypted"), Value(false));
+    Core::append(thought_blocks, thought_block);
+    Core::set(out, Value("thought_blocks"), thought_blocks);
+  }
+  Value is_no_details = Core::eq(reasoning_details_mode, Value("none"));
+  Value has_details_mode = Core::not_(is_no_details);
+  Value reasoning_details = Core::get(delta, reasoning_details_mode, Value());
+  Value has_reasoning_details = Core::truthy_value(reasoning_details);
+  Value include_reasoning_details = Core::and_(has_details_mode, has_reasoning_details);
+  if (Core::truthy(include_reasoning_details)) {
+    Value detail_blocks = Value::array();
+    for (auto detail : Core::iter(reasoning_details)) {
+      Value detail_block = Value::object();
+      Value data = Core::json_stringify(detail);
+      Core::set(detail_block, Value("data"), data);
+      Value type = Core::get(detail, Value("type"), Value(""));
+      Value encrypted = Core::contains(type, Value("encrypted"));
+      Core::set(detail_block, Value("encrypted"), encrypted);
+      Value detail_id = Core::get(detail, Value("id"), Value());
+      Value has_detail_id = Core::truthy_value(detail_id);
+      if (Core::truthy(has_detail_id)) {
+        Core::set(detail_block, Value("signature"), detail_id);
+      }
+      Core::append(detail_blocks, detail_block);
+    }
+    Core::set(out, Value("thought_blocks"), detail_blocks);
+  }
+  Core::set(out, Value("function_calls"), calls);
+  Core::set(out, Value("finish_reason"), finish_reason);
+  return out;
+}
+
+Value Core::ai_custom_labels(Value service_options, Value call_options, Value sanitize) {
+  axir_coverage_mark("ai_custom_labels");
+  Value empty = Value::object();
+  Value labels = Value::object();
+  Value sources = Value::array();
+  Core::append(sources, service_options);
+  Core::append(sources, call_options);
+  for (auto source : Core::iter(sources)) {
+    Value source_map = Core::type_is(source, Value("object"));
+    if (Core::truthy(source_map)) {
+      Value snake = Core::get(source, Value("custom_labels"), empty);
+      Value camel = Core::get(source, Value("customLabels"), snake);
+      Value camel_map = Core::type_is(camel, Value("object"));
+      if (Core::truthy(camel_map)) {
+        labels = Core::map_merge(labels, camel);
+      }
+    }
+  }
+  if (Core::truthy(sanitize)) {
+    // empty
+  }
+  if (!Core::truthy(sanitize)) {
+    return labels;
+  }
+  Value sanitized = Value::object();
+  Value keys = Core::map_keys(labels);
+  for (auto key : Core::iter(keys)) {
+    Value value = Core::get(labels, key, Value());
+    Value missing = Core::is_none(value);
+    if (Core::truthy(missing)) {
+      // empty
+    }
+    if (!Core::truthy(missing)) {
+      Value text = Core::string_str(value);
+      Value length = Core::len(text);
+      Value over_limit = Core::gt(length, Value(100));
+      if (Core::truthy(over_limit)) {
+        text = Core::string_slice(text, Value(0), Value(100));
+      }
+      Core::set(sanitized, key, text);
+    }
+  }
+  return sanitized;
+}
+
+Value Core::ai_redact_headers(Value headers) {
+  axir_coverage_mark("ai_redact_headers");
+  Value sensitive = Value::array();
+  Core::append(sensitive, Value("authorization"));
+  Core::append(sensitive, Value("proxy-authorization"));
+  Core::append(sensitive, Value("x-api-key"));
+  Core::append(sensitive, Value("api-key"));
+  Core::append(sensitive, Value("apikey"));
+  Core::append(sensitive, Value("x-goog-api-key"));
+  Core::append(sensitive, Value("x-amz-security-token"));
+  Core::append(sensitive, Value("cookie"));
+  Core::append(sensitive, Value("set-cookie"));
+  Value redacted = Value::object();
+  Value headers_map = Core::type_is(headers, Value("object"));
+  if (Core::truthy(headers_map)) {
+    // empty
+  }
+  if (!Core::truthy(headers_map)) {
+    return redacted;
+  }
+  Value keys = Core::map_keys(headers);
+  for (auto key : Core::iter(keys)) {
+    Value value = Core::get(headers, key, Value());
+    Value lower = Core::string_lower(key);
+    Value masked = Core::contains(sensitive, lower);
+    if (Core::truthy(masked)) {
+      Core::set(redacted, key, Value("***"));
+    }
+    if (!Core::truthy(masked)) {
+      Core::set(redacted, key, value);
+    }
+  }
+  return redacted;
+}
+
+Value Core::openai_normalize_error(Value status, Value body, Value request, Value options) {
+  axir_coverage_mark("openai_normalize_error");
+  Value error_request = Core::_ai_error_request(request, options);
+  Value message = body;
+  Value code = Core::none();
+  Value body_is_object = Core::type_is(body, Value("object"));
+  if (Core::truthy(body_is_object)) {
+    Value error_body = Core::get(body, Value("error"), body);
+    Value error_is_object = Core::type_is(error_body, Value("object"));
+    if (Core::truthy(error_is_object)) {
+      Value body_text = Core::string_str(body);
+      Value message_value = Core::get(error_body, Value("message"), body_text);
+      Value code_value = Core::get(error_body, Value("code"), Value());
+      message = message_value;
+      code = code_value;
+    }
+    if (!Core::truthy(error_is_object)) {
+      Value message_value = Core::string_str(error_body);
+      message = message_value;
+    }
+  }
+  Value is_401 = Core::eq(status, Value(401));
+  Value is_403 = Core::eq(status, Value(403));
+  Value is_auth = Core::or_(is_401, is_403);
+  if (Core::truthy(is_auth)) {
+    Value error = Core::ai_error_auth(message, status, code, body, error_request);
+    return error;
+  }
+  Value is_408 = Core::eq(status, Value(408));
+  Value is_504 = Core::eq(status, Value(504));
+  Value is_timeout = Core::or_(is_408, is_504);
+  if (Core::truthy(is_timeout)) {
+    Value error = Core::ai_error_timeout(message, status, code, body, error_request, Value(true));
+    return error;
+  }
+  Value is_429 = Core::eq(status, Value(429));
+  Value is_500 = Core::eq(status, Value(500));
+  Value is_502 = Core::eq(status, Value(502));
+  Value is_503 = Core::eq(status, Value(503));
+  Value is_529 = Core::eq(status, Value(529));
+  Value retry_left = Core::or_(is_429, is_500);
+  Value retry_right = Core::or_(is_502, is_503);
+  Value retry_some = Core::or_(retry_left, retry_right);
+  Value retry_more = Core::or_(retry_some, is_504);
+  Value retryable = Core::or_(retry_more, is_529);
+  Value error = Core::ai_error_status(message, status, code, body, error_request, retryable);
+  return error;
+}
+
+Value Core::ai_http_status_text(Value status) {
+  axir_coverage_mark("ai_http_status_text");
+  Value texts = Value::object();
+  Core::set(texts, Value("200"), Value("OK"));
+  Core::set(texts, Value("201"), Value("Created"));
+  Core::set(texts, Value("202"), Value("Accepted"));
+  Core::set(texts, Value("204"), Value("No Content"));
+  Core::set(texts, Value("400"), Value("Bad Request"));
+  Core::set(texts, Value("401"), Value("Unauthorized"));
+  Core::set(texts, Value("403"), Value("Forbidden"));
+  Core::set(texts, Value("404"), Value("Not Found"));
+  Core::set(texts, Value("408"), Value("Request Timeout"));
+  Core::set(texts, Value("409"), Value("Conflict"));
+  Core::set(texts, Value("413"), Value("Payload Too Large"));
+  Core::set(texts, Value("422"), Value("Unprocessable Entity"));
+  Core::set(texts, Value("429"), Value("Too Many Requests"));
+  Core::set(texts, Value("500"), Value("Internal Server Error"));
+  Core::set(texts, Value("502"), Value("Bad Gateway"));
+  Core::set(texts, Value("503"), Value("Service Unavailable"));
+  Core::set(texts, Value("504"), Value("Gateway Timeout"));
+  Value key = Core::string_format(Value("{}"), status);
+  Value text = Core::get(texts, key, Value(""));
+  return text;
+}
+
+Value Core::ai_verbose_request_log(Value url, Value method, Value headers, Value body) {
+  axir_coverage_mark("ai_verbose_request_log");
+  Value redacted = Core::ai_redact_headers(headers);
+  Value headers_text = Core::json_pretty(redacted);
+  Value body_text = Core::json_pretty(body);
+  Value text = Core::string_format(Value("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n"), url, method, headers_text, body_text);
+  return text;
+}
+
+Value Core::provider_normalize_profile(Value profile) {
+  axir_coverage_mark("provider_normalize_profile");
+  Value normalized = Core::string_lower(profile);
+  Value provider_id = Core::json_parse_constant_get(Value("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n"), normalized, Value(""));
+  return provider_id;
+}
+
 Value Core::provider_profile_registry() {
   axir_coverage_mark("provider_profile_registry");
   Value registry = Core::json_parse_constant(Value("{\"registryVersion\":\"provider-profiles-v3\",\"supportedProfileIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"webllm\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"profiles\":{\"openai\":{\"id\":\"openai\",\"aliases\":[\"openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-compatible\":{\"id\":\"openai-compatible\",\"aliases\":[\"openai-compatible\",\"openai_compatible\",\"compatible\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-responses\":{\"id\":\"openai-responses\",\"aliases\":[\"openai-responses\",\"openai_responses\",\"responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"anthropic\":{\"id\":\"anthropic\",\"aliases\":[\"anthropic\",\"claude\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini\":{\"id\":\"google-gemini\",\"aliases\":[\"google-gemini\",\"google_gemini\",\"gemini\"],\"transport\":\"gemini-generate-content\",\"generatedClient\":\"GoogleGeminiClient\",\"catalogStatus\":\"descriptor-covered\"},\"webllm\":{\"id\":\"webllm\",\"aliases\":[\"webllm\"],\"transport\":\"webllm\",\"generatedClient\":null,\"catalogStatus\":\"typescript-only\"},\"azure-openai\":{\"id\":\"azure-openai\",\"aliases\":[\"azure-openai\",\"azure_openai\",\"azure\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek\":{\"id\":\"deepseek\",\"aliases\":[\"deepseek\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek-responses\":{\"id\":\"deepseek-responses\",\"aliases\":[\"deepseek-responses\",\"deepseek_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta\":{\"id\":\"meta\",\"aliases\":[\"meta\",\"meta-responses\",\"meta_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-chat\":{\"id\":\"meta-chat\",\"aliases\":[\"meta-chat\",\"meta_chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-messages\":{\"id\":\"meta-messages\",\"aliases\":[\"meta-messages\",\"meta_messages\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"mistral\":{\"id\":\"mistral\",\"aliases\":[\"mistral\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cohere\":{\"id\":\"cohere\",\"aliases\":[\"cohere\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok\":{\"id\":\"grok\",\"aliases\":[\"grok\",\"xai\",\"x-grok\",\"x_grok\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"reka\":{\"id\":\"reka\",\"aliases\":[\"reka\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"together\":{\"id\":\"together\",\"aliases\":[\"together\",\"together-ai\",\"together_ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openrouter\":{\"id\":\"openrouter\",\"aliases\":[\"openrouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"orcarouter\":{\"id\":\"orcarouter\",\"aliases\":[\"orcarouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"fireworks\":{\"id\":\"fireworks\",\"aliases\":[\"fireworks\",\"fireworks-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"huggingface-router\":{\"id\":\"huggingface-router\",\"aliases\":[\"huggingface-router\",\"huggingface\",\"hf-router\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock\":{\"id\":\"amazon-bedrock\",\"aliases\":[\"amazon-bedrock\",\"bedrock\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"azure-foundry\":{\"id\":\"azure-foundry\",\"aliases\":[\"azure-foundry\",\"azure-ai-foundry\",\"microsoft-foundry\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vertex-ai\":{\"id\":\"vertex-ai\",\"aliases\":[\"vertex-ai\",\"vertex-openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"databricks\":{\"id\":\"databricks\",\"aliases\":[\"databricks\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten\":{\"id\":\"baseten\",\"aliases\":[\"baseten\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"groq\":{\"id\":\"groq\",\"aliases\":[\"groq\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cerebras\":{\"id\":\"cerebras\",\"aliases\":[\"cerebras\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepinfra\":{\"id\":\"deepinfra\",\"aliases\":[\"deepinfra\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sambanova\":{\"id\":\"sambanova\",\"aliases\":[\"sambanova\",\"sambanova-cloud\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nebius\":{\"id\":\"nebius\",\"aliases\":[\"nebius\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"novita\":{\"id\":\"novita\",\"aliases\":[\"novita\",\"novita-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"hyperbolic\":{\"id\":\"hyperbolic\",\"aliases\":[\"hyperbolic\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"siliconflow\":{\"id\":\"siliconflow\",\"aliases\":[\"siliconflow\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"friendli\":{\"id\":\"friendli\",\"aliases\":[\"friendli\",\"friendli-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cloudflare-workers-ai\":{\"id\":\"cloudflare-workers-ai\",\"aliases\":[\"cloudflare-workers-ai\",\"workers-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"featherless\":{\"id\":\"featherless\",\"aliases\":[\"featherless\",\"featherless-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nscale\":{\"id\":\"nscale\",\"aliases\":[\"nscale\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ovhcloud\":{\"id\":\"ovhcloud\",\"aliases\":[\"ovhcloud\",\"ovh\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"scaleway\":{\"id\":\"scaleway\",\"aliases\":[\"scaleway\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nvidia-nim\":{\"id\":\"nvidia-nim\",\"aliases\":[\"nvidia-nim\",\"nim\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"runpod-vllm\":{\"id\":\"runpod-vllm\",\"aliases\":[\"runpod-vllm\",\"runpod\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sagemaker-vllm\":{\"id\":\"sagemaker-vllm\",\"aliases\":[\"sagemaker-vllm\",\"sagemaker\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vllm\":{\"id\":\"vllm\",\"aliases\":[\"vllm\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ollama\":{\"id\":\"ollama\",\"aliases\":[\"ollama\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"lm-studio\":{\"id\":\"lm-studio\",\"aliases\":[\"lm-studio\",\"lmstudio\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"llama-cpp\":{\"id\":\"llama-cpp\",\"aliases\":[\"llama-cpp\",\"llama.cpp\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"localai\":{\"id\":\"localai\",\"aliases\":[\"localai\",\"local-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten-engine\":{\"id\":\"baseten-engine\",\"aliases\":[\"baseten-engine\",\"truss\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"typesafe\":{\"id\":\"typesafe\",\"aliases\":[\"typesafe\"],\"transport\":\"typesafe-system-one\",\"generatedClient\":\"AxAITypesafeClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-decisions\":{\"id\":\"openai-decisions\",\"aliases\":[\"openai-decisions\"],\"transport\":\"openai-decisions\",\"generatedClient\":\"AxAIOpenAIDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini-decisions\":{\"id\":\"google-gemini-decisions\",\"aliases\":[\"google-gemini-decisions\"],\"transport\":\"google-gemini-decisions\",\"generatedClient\":\"AxAIGoogleGeminiDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock-responses\":{\"id\":\"amazon-bedrock-responses\",\"aliases\":[\"amazon-bedrock-responses\",\"bedrock-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-chat\":{\"id\":\"grok-chat\",\"aliases\":[\"grok-chat\",\"xai-chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-responses\":{\"id\":\"grok-responses\",\"aliases\":[\"grok-responses\",\"xai-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"}},\"deferredCatalogProviderIds\":[]}\n"));
   return registry;
+}
+
+Value Core::ai_verbose_response_log(Value status, Value body) {
+  axir_coverage_mark("ai_verbose_response_log");
+  Value status_text = Core::ai_http_status_text(status);
+  Value body_text = Core::json_pretty(body);
+  Value text = Core::string_format(Value("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n"), status, status_text, body_text);
+  return text;
 }
 
 Value Core::provider_resolve_profile(Value profile) {
@@ -15528,10 +15844,198 @@ Value Core::provider_resolve_profile(Value profile) {
   return resolved;
 }
 
+Value Core::ai_verbose_stream_log(Value status) {
+  axir_coverage_mark("ai_verbose_stream_log");
+  Value status_text = Core::ai_http_status_text(status);
+  Value text = Core::string_format(Value("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n"), status, status_text);
+  return text;
+}
+
 Value Core::provider_model_catalog_summary() {
   axir_coverage_mark("provider_model_catalog_summary");
   Value summary = Core::json_parse_constant(Value("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":55,\"providerNames\":[\"cohere\",\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"reka\",\"mistral\",\"baseten\",\"meta\",\"meta-chat\",\"meta-messages\",\"openai-responses\",\"anthropic\",\"grok\",\"grok-chat\",\"deepseek\",\"deepseek-responses\",\"grok-responses\",\"amazon-bedrock\",\"amazon-bedrock-responses\",\"openai-compatible\",\"azure-openai\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}"));
   return summary;
+}
+
+Value Core::_chat_result_function_call_problems(Value result, Value result_index) {
+  axir_coverage_mark("_chat_result_function_call_problems");
+  Value empty = Value::array();
+  Value calls = Core::get(result, Value("function_calls"), empty);
+  Value calls_is_list = Core::type_is(calls, Value("list"));
+  if (Core::truthy(calls_is_list)) {
+    // empty
+  }
+  if (!Core::truthy(calls_is_list)) {
+    calls = empty;
+  }
+  Value first = Core::none();
+  Value unnamed = Core::none();
+  Value call_problem = Core::none();
+  Value call_index = Value(0);
+  for (auto call : Core::iter(calls)) {
+    Value problem = Value("");
+    Value kind = Value("");
+    Value is_map = Core::type_is(call, Value("object"));
+    if (Core::truthy(is_map)) {
+      Value has_function = Core::map_contains(call, Value("function"));
+      Value has_type = Core::map_contains(call, Value("type"));
+      Value nested = Core::or_(has_function, has_type);
+      Value has_id = Core::map_contains(call, Value("id"));
+      Value id = Core::get(call, Value("id"), Value());
+      Value id_ok = Value(false);
+      Value id_is_text = Core::type_is(id, Value("string"));
+      if (Core::truthy(id_is_text)) {
+        Value id_trimmed = Core::string_trim(id);
+        id_ok = Core::ne(id_trimmed, Value(""));
+      }
+      Value id_bad = Core::not_(id_ok);
+      if (Core::truthy(id_bad)) {
+        Value id_received = Value("undefined");
+        if (Core::truthy(has_id)) {
+          id_received = Core::json_pretty(id);
+        }
+        problem = Core::string_format(Value("Function call at index {} in result {} must have a non-empty string id, received: {}"), call_index, result_index, id_received);
+        kind = Value("call");
+      }
+      Value fn = Core::get(call, Value("function"), Value());
+      Value fn_is_map = Core::type_is(fn, Value("object"));
+      Value check_nested = Core::eq(problem, Value(""));
+      check_nested = Core::and_(check_nested, nested);
+      if (Core::truthy(check_nested)) {
+        Value type = Core::get(call, Value("type"), Value());
+        Value type_ok = Core::eq(type, Value("function"));
+        Value type_bad = Core::not_(type_ok);
+        if (Core::truthy(type_bad)) {
+          Value type_received = Value("undefined");
+          if (Core::truthy(has_type)) {
+            type_received = Core::json_pretty(type);
+          }
+          problem = Core::string_format(Value("Function call at index {} in result {} must have type 'function', received: {}"), call_index, result_index, type_received);
+          kind = Value("call");
+        }
+        if (!Core::truthy(type_bad)) {
+          Value fn_falsy = Core::is_none(fn);
+          Value fn_false = Core::eq(fn, Value(false));
+          Value fn_zero = Core::eq(fn, Value(0));
+          Value fn_empty = Core::eq(fn, Value(""));
+          fn_falsy = Core::or_(fn_falsy, fn_false);
+          fn_falsy = Core::or_(fn_falsy, fn_zero);
+          fn_falsy = Core::or_(fn_falsy, fn_empty);
+          if (Core::truthy(fn_falsy)) {
+            Value fn_received = Value("undefined");
+            if (Core::truthy(has_function)) {
+              fn_received = Core::json_pretty(fn);
+            }
+            problem = Core::string_format(Value("Function call at index {} in result {} must have a function object, received: {}"), call_index, result_index, fn_received);
+            kind = Value("unnamed");
+          }
+        }
+      }
+      Value check_name = Core::eq(problem, Value(""));
+      if (Core::truthy(check_name)) {
+        Value has_name = Value(false);
+        Value name = Core::none();
+        if (Core::truthy(nested)) {
+          if (Core::truthy(fn_is_map)) {
+            has_name = Core::map_contains(fn, Value("name"));
+            name = Core::get(fn, Value("name"), Value());
+          }
+        }
+        if (!Core::truthy(nested)) {
+          has_name = Core::map_contains(call, Value("name"));
+          name = Core::get(call, Value("name"), Value());
+        }
+        Value named = Value(false);
+        Value name_is_text = Core::type_is(name, Value("string"));
+        if (Core::truthy(name_is_text)) {
+          Value name_trimmed = Core::string_trim(name);
+          named = Core::ne(name_trimmed, Value(""));
+        }
+        Value unnamed_call = Core::not_(named);
+        if (Core::truthy(unnamed_call)) {
+          Value name_received = Value("undefined");
+          if (Core::truthy(has_name)) {
+            name_received = Core::json_pretty(name);
+          }
+          problem = Core::string_format(Value("Function call at index {} in result {} must have a non-empty function name, received: {}"), call_index, result_index, name_received);
+          kind = Value("unnamed");
+        }
+      }
+      Value check_params = Core::eq(problem, Value(""));
+      if (Core::truthy(check_params)) {
+        Value has_params = Value(false);
+        Value params = Core::none();
+        if (Core::truthy(nested)) {
+          if (Core::truthy(fn_is_map)) {
+            has_params = Core::map_contains(fn, Value("params"));
+            params = Core::get(fn, Value("params"), Value());
+          }
+        }
+        if (!Core::truthy(nested)) {
+          has_params = Core::map_contains(call, Value("params"));
+          params = Core::get(call, Value("params"), Value());
+        }
+        Value params_number = Core::type_is(params, Value("number"));
+        Value params_bool = Core::type_is(params, Value("boolean"));
+        Value params_bad = Core::or_(params_number, params_bool);
+        params_bad = Core::and_(params_bad, has_params);
+        if (Core::truthy(params_bad)) {
+          Value params_received = Core::json_pretty(params);
+          problem = Core::string_format(Value("Function call params at index {} in result {} must be a string or object, received: {}"), call_index, result_index, params_received);
+          kind = Value("call");
+        }
+      }
+    }
+    if (!Core::truthy(is_map)) {
+      Value call_null = Core::is_none(call);
+      Value call_false = Core::eq(call, Value(false));
+      Value call_zero = Core::eq(call, Value(0));
+      Value call_empty = Core::eq(call, Value(""));
+      Value call_falsy = Core::or_(call_null, call_false);
+      call_falsy = Core::or_(call_falsy, call_zero);
+      call_falsy = Core::or_(call_falsy, call_empty);
+      if (Core::truthy(call_falsy)) {
+        Value call_received = Core::json_pretty(call);
+        problem = Core::string_format(Value("Function call at index {} in result {} cannot be null or undefined, received: {}"), call_index, result_index, call_received);
+      }
+      if (!Core::truthy(call_falsy)) {
+        problem = Core::string_format(Value("Function call at index {} in result {} must have a non-empty string id, received: undefined"), call_index, result_index);
+      }
+      kind = Value("unnamed");
+    }
+    Value failed = Core::ne(problem, Value(""));
+    if (Core::truthy(failed)) {
+      Value first_unset = Core::is_none(first);
+      if (Core::truthy(first_unset)) {
+        first = problem;
+      }
+      Value is_unnamed = Core::eq(kind, Value("unnamed"));
+      if (Core::truthy(is_unnamed)) {
+        Value unnamed_unset = Core::is_none(unnamed);
+        if (Core::truthy(unnamed_unset)) {
+          unnamed = problem;
+        }
+      }
+      if (!Core::truthy(is_unnamed)) {
+        Value call_unset = Core::is_none(call_problem);
+        if (Core::truthy(call_unset)) {
+          call_problem = problem;
+        }
+      }
+    }
+    Value next_call_index = Core::add(call_index, Value(1));
+    call_index = next_call_index;
+  }
+  Value none_failed = Core::is_none(first);
+  if (Core::truthy(none_failed)) {
+    Value nothing = Core::none();
+    return nothing;
+  }
+  Value out = Value::object();
+  Core::set(out, Value("first"), first);
+  Core::set(out, Value("unnamed"), unnamed);
+  Core::set(out, Value("call"), call_problem);
+  return out;
 }
 
 Value Core::_provider_model_catalog_registry() {
@@ -15753,133 +16257,69 @@ Value Core::provider_estimate_cost(Value model_usage, Value model_info_overrides
   return total_cost;
 }
 
-Value Core::ai_custom_labels(Value service_options, Value call_options, Value sanitize) {
-  axir_coverage_mark("ai_custom_labels");
+Value Core::router_embed_request(Value request, Value model, Value embed_model) {
+  axir_coverage_mark("router_embed_request");
   Value empty = Value::object();
-  Value labels = Value::object();
-  Value sources = Value::array();
-  Core::append(sources, service_options);
-  Core::append(sources, call_options);
-  for (auto source : Core::iter(sources)) {
-    Value source_map = Core::type_is(source, Value("object"));
-    if (Core::truthy(source_map)) {
-      Value snake = Core::get(source, Value("custom_labels"), empty);
-      Value camel = Core::get(source, Value("customLabels"), snake);
-      Value camel_map = Core::type_is(camel, Value("object"));
-      if (Core::truthy(camel_map)) {
-        labels = Core::map_merge(labels, camel);
+  Value out = Core::map_merge(empty, request);
+  Value chat_key = Core::truthy_value(model);
+  Value embed_key = Core::truthy_value(embed_model);
+  Value service_key = Core::or_(chat_key, embed_key);
+  if (Core::truthy(service_key)) {
+    // empty
+  }
+  if (!Core::truthy(service_key)) {
+    Core::map_delete(out, Value("embedModel"));
+    Core::map_delete(out, Value("embed_model"));
+  }
+  return out;
+}
+
+Value Core::router_embed_route(Value request, Value entries) {
+  axir_coverage_mark("router_embed_route");
+  Value snake = Core::get(request, Value("embed_model"), Value());
+  Value key = Core::get(request, Value("embedModel"), snake);
+  Value has_key = Core::truthy_value(key);
+  if (Core::truthy(has_key)) {
+    // empty
+  }
+  if (!Core::truthy(has_key)) {
+    Value error = Core::runtime_error(Value("Embed model key must be specified for multi-service"));
+    Core::raise_error(error);
+  }
+  Value empty = Value::array();
+  for (auto entry : Core::iter(entries)) {
+    Value service_key = Core::get(entry, Value("key"), Value());
+    Value models = Core::get(entry, Value("models"), empty);
+    for (auto model : Core::iter(models)) {
+      Value model_key = Core::get(model, Value("key"), Value());
+      Value matches = Core::eq(model_key, key);
+      if (Core::truthy(matches)) {
+        Value chat_model = Core::get(model, Value("model"), Value());
+        Value embed_snake = Core::get(model, Value("embed_model"), Value());
+        Value embed_model = Core::get(model, Value("embedModel"), embed_snake);
+        Value forwarded = Core::router_embed_request(request, chat_model, embed_model);
+        Value out = Value::object();
+        Core::set(out, Value("key"), service_key);
+        Core::set(out, Value("request"), forwarded);
+        return out;
       }
     }
   }
-  if (Core::truthy(sanitize)) {
-    // empty
-  }
-  if (!Core::truthy(sanitize)) {
-    return labels;
-  }
-  Value sanitized = Value::object();
-  Value keys = Core::map_keys(labels);
-  for (auto key : Core::iter(keys)) {
-    Value value = Core::get(labels, key, Value());
-    Value missing = Core::is_none(value);
-    if (Core::truthy(missing)) {
-      // empty
-    }
-    if (!Core::truthy(missing)) {
-      Value text = Core::string_str(value);
-      Value length = Core::len(text);
-      Value over_limit = Core::gt(length, Value(100));
-      if (Core::truthy(over_limit)) {
-        text = Core::string_slice(text, Value(0), Value(100));
-      }
-      Core::set(sanitized, key, text);
+  for (auto entry : Core::iter(entries)) {
+    Value service_key = Core::get(entry, Value("key"), Value());
+    Value matches = Core::eq(service_key, key);
+    if (Core::truthy(matches)) {
+      Value none = Core::none();
+      Value forwarded = Core::router_embed_request(request, none, none);
+      Value out = Value::object();
+      Core::set(out, Value("key"), service_key);
+      Core::set(out, Value("request"), forwarded);
+      return out;
     }
   }
-  return sanitized;
-}
-
-Value Core::ai_redact_headers(Value headers) {
-  axir_coverage_mark("ai_redact_headers");
-  Value sensitive = Value::array();
-  Core::append(sensitive, Value("authorization"));
-  Core::append(sensitive, Value("proxy-authorization"));
-  Core::append(sensitive, Value("x-api-key"));
-  Core::append(sensitive, Value("api-key"));
-  Core::append(sensitive, Value("apikey"));
-  Core::append(sensitive, Value("x-goog-api-key"));
-  Core::append(sensitive, Value("x-amz-security-token"));
-  Core::append(sensitive, Value("cookie"));
-  Core::append(sensitive, Value("set-cookie"));
-  Value redacted = Value::object();
-  Value headers_map = Core::type_is(headers, Value("object"));
-  if (Core::truthy(headers_map)) {
-    // empty
-  }
-  if (!Core::truthy(headers_map)) {
-    return redacted;
-  }
-  Value keys = Core::map_keys(headers);
-  for (auto key : Core::iter(keys)) {
-    Value value = Core::get(headers, key, Value());
-    Value lower = Core::string_lower(key);
-    Value masked = Core::contains(sensitive, lower);
-    if (Core::truthy(masked)) {
-      Core::set(redacted, key, Value("***"));
-    }
-    if (!Core::truthy(masked)) {
-      Core::set(redacted, key, value);
-    }
-  }
-  return redacted;
-}
-
-Value Core::ai_http_status_text(Value status) {
-  axir_coverage_mark("ai_http_status_text");
-  Value texts = Value::object();
-  Core::set(texts, Value("200"), Value("OK"));
-  Core::set(texts, Value("201"), Value("Created"));
-  Core::set(texts, Value("202"), Value("Accepted"));
-  Core::set(texts, Value("204"), Value("No Content"));
-  Core::set(texts, Value("400"), Value("Bad Request"));
-  Core::set(texts, Value("401"), Value("Unauthorized"));
-  Core::set(texts, Value("403"), Value("Forbidden"));
-  Core::set(texts, Value("404"), Value("Not Found"));
-  Core::set(texts, Value("408"), Value("Request Timeout"));
-  Core::set(texts, Value("409"), Value("Conflict"));
-  Core::set(texts, Value("413"), Value("Payload Too Large"));
-  Core::set(texts, Value("422"), Value("Unprocessable Entity"));
-  Core::set(texts, Value("429"), Value("Too Many Requests"));
-  Core::set(texts, Value("500"), Value("Internal Server Error"));
-  Core::set(texts, Value("502"), Value("Bad Gateway"));
-  Core::set(texts, Value("503"), Value("Service Unavailable"));
-  Core::set(texts, Value("504"), Value("Gateway Timeout"));
-  Value key = Core::string_format(Value("{}"), status);
-  Value text = Core::get(texts, key, Value(""));
-  return text;
-}
-
-Value Core::ai_verbose_request_log(Value url, Value method, Value headers, Value body) {
-  axir_coverage_mark("ai_verbose_request_log");
-  Value redacted = Core::ai_redact_headers(headers);
-  Value headers_text = Core::json_pretty(redacted);
-  Value body_text = Core::json_pretty(body);
-  Value text = Core::string_format(Value("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n"), url, method, headers_text, body_text);
-  return text;
-}
-
-Value Core::ai_verbose_response_log(Value status, Value body) {
-  axir_coverage_mark("ai_verbose_response_log");
-  Value status_text = Core::ai_http_status_text(status);
-  Value body_text = Core::json_pretty(body);
-  Value text = Core::string_format(Value("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n"), status, status_text, body_text);
-  return text;
-}
-
-Value Core::ai_verbose_stream_log(Value status) {
-  axir_coverage_mark("ai_verbose_stream_log");
-  Value status_text = Core::ai_http_status_text(status);
-  Value text = Core::string_format(Value("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n"), status, status_text);
-  return text;
+  Value message = Core::string_format(Value("No service found for embed model key: {}"), key);
+  Value error = Core::runtime_error(message);
+  Core::raise_error(error);
 }
 
 Value Core::provider_route_request_requirements(Value request) {
@@ -16004,185 +16444,105 @@ Value Core::provider_route_request_requirements(Value request) {
   return requirements;
 }
 
-Value Core::_chat_result_function_call_problems(Value result, Value result_index) {
-  axir_coverage_mark("_chat_result_function_call_problems");
+Value Core::_ai_merge_citation_metadata(Value target, Value incoming) {
+  axir_coverage_mark("_ai_merge_citation_metadata");
   Value empty = Value::array();
-  Value calls = Core::get(result, Value("function_calls"), empty);
-  Value calls_is_list = Core::type_is(calls, Value("list"));
-  if (Core::truthy(calls_is_list)) {
-    // empty
+  Value snake = Core::get(incoming, Value("text_blocks"), Value());
+  Value updates = Core::get(incoming, Value("textBlocks"), snake);
+  Value has_blocks = Core::type_is(updates, Value("list"));
+  if (Core::truthy(has_blocks)) {
+    Value blocks = Core::get(target, Value("text_blocks"), empty);
+    for (auto update : Core::iter(updates)) {
+      Value index = Core::get(update, Value("index"), Value(0));
+      Value next = Value::array();
+      Value found = Value(false);
+      for (auto block : Core::iter(blocks)) {
+        Value old_index = Core::get(block, Value("index"), Value(0));
+        Value same = Core::eq(index, old_index);
+        if (Core::truthy(same)) {
+          Core::append(next, update);
+          found = Value(true);
+        }
+        if (!Core::truthy(same)) {
+          Core::append(next, block);
+        }
+      }
+      if (Core::truthy(found)) {
+        // empty
+      }
+      if (!Core::truthy(found)) {
+        Core::append(next, update);
+      }
+      blocks = next;
+    }
+    Core::set(target, Value("text_blocks"), blocks);
   }
-  if (!Core::truthy(calls_is_list)) {
-    calls = empty;
-  }
-  Value first = Core::none();
-  Value unnamed = Core::none();
-  Value call_problem = Core::none();
-  Value call_index = Value(0);
-  for (auto call : Core::iter(calls)) {
-    Value problem = Value("");
-    Value kind = Value("");
-    Value is_map = Core::type_is(call, Value("object"));
-    if (Core::truthy(is_map)) {
-      Value has_function = Core::map_contains(call, Value("function"));
-      Value has_type = Core::map_contains(call, Value("type"));
-      Value nested = Core::or_(has_function, has_type);
-      Value has_id = Core::map_contains(call, Value("id"));
-      Value id = Core::get(call, Value("id"), Value());
-      Value id_ok = Value(false);
-      Value id_is_text = Core::type_is(id, Value("string"));
-      if (Core::truthy(id_is_text)) {
-        Value id_trimmed = Core::string_trim(id);
-        id_ok = Core::ne(id_trimmed, Value(""));
-      }
-      Value id_bad = Core::not_(id_ok);
-      if (Core::truthy(id_bad)) {
-        Value id_received = Value("undefined");
-        if (Core::truthy(has_id)) {
-          id_received = Core::json_pretty(id);
-        }
-        problem = Core::string_format(Value("Function call at index {} in result {} must have a non-empty string id, received: {}"), call_index, result_index, id_received);
-        kind = Value("call");
-      }
-      Value fn = Core::get(call, Value("function"), Value());
-      Value fn_is_map = Core::type_is(fn, Value("object"));
-      Value check_nested = Core::eq(problem, Value(""));
-      check_nested = Core::and_(check_nested, nested);
-      if (Core::truthy(check_nested)) {
-        Value type = Core::get(call, Value("type"), Value());
-        Value type_ok = Core::eq(type, Value("function"));
-        Value type_bad = Core::not_(type_ok);
-        if (Core::truthy(type_bad)) {
-          Value type_received = Value("undefined");
-          if (Core::truthy(has_type)) {
-            type_received = Core::json_pretty(type);
-          }
-          problem = Core::string_format(Value("Function call at index {} in result {} must have type 'function', received: {}"), call_index, result_index, type_received);
-          kind = Value("call");
-        }
-        if (!Core::truthy(type_bad)) {
-          Value fn_falsy = Core::is_none(fn);
-          Value fn_false = Core::eq(fn, Value(false));
-          Value fn_zero = Core::eq(fn, Value(0));
-          Value fn_empty = Core::eq(fn, Value(""));
-          fn_falsy = Core::or_(fn_falsy, fn_false);
-          fn_falsy = Core::or_(fn_falsy, fn_zero);
-          fn_falsy = Core::or_(fn_falsy, fn_empty);
-          if (Core::truthy(fn_falsy)) {
-            Value fn_received = Value("undefined");
-            if (Core::truthy(has_function)) {
-              fn_received = Core::json_pretty(fn);
-            }
-            problem = Core::string_format(Value("Function call at index {} in result {} must have a function object, received: {}"), call_index, result_index, fn_received);
-            kind = Value("unnamed");
-          }
+  updates = Core::get(incoming, Value("citations"), Value());
+  Value has_citations = Core::type_is(updates, Value("list"));
+  if (Core::truthy(has_citations)) {
+    Value citations = Value::array();
+    Value previous = Core::get(target, Value("citations"), empty);
+    for (auto citation : Core::iter(previous)) {
+      Core::append(citations, citation);
+    }
+    for (auto citation : Core::iter(updates)) {
+      Value found = Value(false);
+      for (auto existing : Core::iter(citations)) {
+        Value same = Core::eq(citation, existing);
+        if (Core::truthy(same)) {
+          found = Value(true);
         }
       }
-      Value check_name = Core::eq(problem, Value(""));
-      if (Core::truthy(check_name)) {
-        Value has_name = Value(false);
-        Value name = Core::none();
-        if (Core::truthy(nested)) {
-          if (Core::truthy(fn_is_map)) {
-            has_name = Core::map_contains(fn, Value("name"));
-            name = Core::get(fn, Value("name"), Value());
-          }
-        }
-        if (!Core::truthy(nested)) {
-          has_name = Core::map_contains(call, Value("name"));
-          name = Core::get(call, Value("name"), Value());
-        }
-        Value named = Value(false);
-        Value name_is_text = Core::type_is(name, Value("string"));
-        if (Core::truthy(name_is_text)) {
-          Value name_trimmed = Core::string_trim(name);
-          named = Core::ne(name_trimmed, Value(""));
-        }
-        Value unnamed_call = Core::not_(named);
-        if (Core::truthy(unnamed_call)) {
-          Value name_received = Value("undefined");
-          if (Core::truthy(has_name)) {
-            name_received = Core::json_pretty(name);
-          }
-          problem = Core::string_format(Value("Function call at index {} in result {} must have a non-empty function name, received: {}"), call_index, result_index, name_received);
-          kind = Value("unnamed");
-        }
+      if (Core::truthy(found)) {
+        // empty
       }
-      Value check_params = Core::eq(problem, Value(""));
-      if (Core::truthy(check_params)) {
-        Value has_params = Value(false);
-        Value params = Core::none();
-        if (Core::truthy(nested)) {
-          if (Core::truthy(fn_is_map)) {
-            has_params = Core::map_contains(fn, Value("params"));
-            params = Core::get(fn, Value("params"), Value());
-          }
-        }
-        if (!Core::truthy(nested)) {
-          has_params = Core::map_contains(call, Value("params"));
-          params = Core::get(call, Value("params"), Value());
-        }
-        Value params_number = Core::type_is(params, Value("number"));
-        Value params_bool = Core::type_is(params, Value("boolean"));
-        Value params_bad = Core::or_(params_number, params_bool);
-        params_bad = Core::and_(params_bad, has_params);
-        if (Core::truthy(params_bad)) {
-          Value params_received = Core::json_pretty(params);
-          problem = Core::string_format(Value("Function call params at index {} in result {} must be a string or object, received: {}"), call_index, result_index, params_received);
-          kind = Value("call");
-        }
+      if (!Core::truthy(found)) {
+        Core::append(citations, citation);
       }
     }
-    if (!Core::truthy(is_map)) {
-      Value call_null = Core::is_none(call);
-      Value call_false = Core::eq(call, Value(false));
-      Value call_zero = Core::eq(call, Value(0));
-      Value call_empty = Core::eq(call, Value(""));
-      Value call_falsy = Core::or_(call_null, call_false);
-      call_falsy = Core::or_(call_falsy, call_zero);
-      call_falsy = Core::or_(call_falsy, call_empty);
-      if (Core::truthy(call_falsy)) {
-        Value call_received = Core::json_pretty(call);
-        problem = Core::string_format(Value("Function call at index {} in result {} cannot be null or undefined, received: {}"), call_index, result_index, call_received);
-      }
-      if (!Core::truthy(call_falsy)) {
-        problem = Core::string_format(Value("Function call at index {} in result {} must have a non-empty string id, received: undefined"), call_index, result_index);
-      }
-      kind = Value("unnamed");
-    }
-    Value failed = Core::ne(problem, Value(""));
-    if (Core::truthy(failed)) {
-      Value first_unset = Core::is_none(first);
-      if (Core::truthy(first_unset)) {
-        first = problem;
-      }
-      Value is_unnamed = Core::eq(kind, Value("unnamed"));
-      if (Core::truthy(is_unnamed)) {
-        Value unnamed_unset = Core::is_none(unnamed);
-        if (Core::truthy(unnamed_unset)) {
-          unnamed = problem;
-        }
-      }
-      if (!Core::truthy(is_unnamed)) {
-        Value call_unset = Core::is_none(call_problem);
-        if (Core::truthy(call_unset)) {
-          call_problem = problem;
-        }
-      }
-    }
-    Value next_call_index = Core::add(call_index, Value(1));
-    call_index = next_call_index;
+    Core::set(target, Value("citations"), citations);
   }
-  Value none_failed = Core::is_none(first);
-  if (Core::truthy(none_failed)) {
-    Value nothing = Core::none();
-    return nothing;
+  return Value();
+}
+
+Value Core::_ai_stream_text_or_empty(Value fields, Value key) {
+  axir_coverage_mark("_ai_stream_text_or_empty");
+  Value value = Core::get(fields, key, Value());
+  Value out = Value("");
+  Value is_text = Core::type_is(value, Value("string"));
+  if (Core::truthy(is_text)) {
+    out = value;
   }
-  Value out = Value::object();
-  Core::set(out, Value("first"), first);
-  Core::set(out, Value("unnamed"), unnamed);
-  Core::set(out, Value("call"), call_problem);
   return out;
+}
+
+Value Core::model_options_for_service(Value parent) {
+  axir_coverage_mark("model_options_for_service");
+  Value empty = Value::object();
+  Value scoped = Core::map_merge(empty, parent);
+  Value controls = Value::array();
+  Core::append(controls, Value("model"));
+  Core::append(controls, Value("modelConfig"));
+  Core::append(controls, Value("model_config"));
+  Core::append(controls, Value("thinkingTokenBudget"));
+  Core::append(controls, Value("thinking_token_budget"));
+  Core::append(controls, Value("showThoughts"));
+  Core::append(controls, Value("show_thoughts"));
+  Core::append(controls, Value("serviceTier"));
+  Core::append(controls, Value("service_tier"));
+  Core::append(controls, Value("useExpensiveModel"));
+  Core::append(controls, Value("use_expensive_model"));
+  Core::append(controls, Value("temperature"));
+  Core::append(controls, Value("top_p"));
+  Core::append(controls, Value("max_tokens"));
+  Core::append(controls, Value("reasoning_effort"));
+  Core::append(controls, Value("reasoningEffort"));
+  Core::append(controls, Value("maxTokens"));
+  Core::append(controls, Value("topP"));
+  for (auto key : Core::iter(controls)) {
+    Core::map_delete(scoped, key);
+  }
+  return scoped;
 }
 
 Value Core::_provider_features_support(Value features, Value path) {
@@ -16336,132 +16696,6 @@ Value Core::provider_route_preprocess_request(Value features, Value request, Val
   return out;
 }
 
-Value Core::router_embed_request(Value request, Value model, Value embed_model) {
-  axir_coverage_mark("router_embed_request");
-  Value empty = Value::object();
-  Value out = Core::map_merge(empty, request);
-  Value chat_key = Core::truthy_value(model);
-  Value embed_key = Core::truthy_value(embed_model);
-  Value service_key = Core::or_(chat_key, embed_key);
-  if (Core::truthy(service_key)) {
-    // empty
-  }
-  if (!Core::truthy(service_key)) {
-    Core::map_delete(out, Value("embedModel"));
-    Core::map_delete(out, Value("embed_model"));
-  }
-  return out;
-}
-
-Value Core::router_embed_route(Value request, Value entries) {
-  axir_coverage_mark("router_embed_route");
-  Value snake = Core::get(request, Value("embed_model"), Value());
-  Value key = Core::get(request, Value("embedModel"), snake);
-  Value has_key = Core::truthy_value(key);
-  if (Core::truthy(has_key)) {
-    // empty
-  }
-  if (!Core::truthy(has_key)) {
-    Value error = Core::runtime_error(Value("Embed model key must be specified for multi-service"));
-    Core::raise_error(error);
-  }
-  Value empty = Value::array();
-  for (auto entry : Core::iter(entries)) {
-    Value service_key = Core::get(entry, Value("key"), Value());
-    Value models = Core::get(entry, Value("models"), empty);
-    for (auto model : Core::iter(models)) {
-      Value model_key = Core::get(model, Value("key"), Value());
-      Value matches = Core::eq(model_key, key);
-      if (Core::truthy(matches)) {
-        Value chat_model = Core::get(model, Value("model"), Value());
-        Value embed_snake = Core::get(model, Value("embed_model"), Value());
-        Value embed_model = Core::get(model, Value("embedModel"), embed_snake);
-        Value forwarded = Core::router_embed_request(request, chat_model, embed_model);
-        Value out = Value::object();
-        Core::set(out, Value("key"), service_key);
-        Core::set(out, Value("request"), forwarded);
-        return out;
-      }
-    }
-  }
-  for (auto entry : Core::iter(entries)) {
-    Value service_key = Core::get(entry, Value("key"), Value());
-    Value matches = Core::eq(service_key, key);
-    if (Core::truthy(matches)) {
-      Value none = Core::none();
-      Value forwarded = Core::router_embed_request(request, none, none);
-      Value out = Value::object();
-      Core::set(out, Value("key"), service_key);
-      Core::set(out, Value("request"), forwarded);
-      return out;
-    }
-  }
-  Value message = Core::string_format(Value("No service found for embed model key: {}"), key);
-  Value error = Core::runtime_error(message);
-  Core::raise_error(error);
-}
-
-Value Core::_ai_merge_citation_metadata(Value target, Value incoming) {
-  axir_coverage_mark("_ai_merge_citation_metadata");
-  Value empty = Value::array();
-  Value snake = Core::get(incoming, Value("text_blocks"), Value());
-  Value updates = Core::get(incoming, Value("textBlocks"), snake);
-  Value has_blocks = Core::type_is(updates, Value("list"));
-  if (Core::truthy(has_blocks)) {
-    Value blocks = Core::get(target, Value("text_blocks"), empty);
-    for (auto update : Core::iter(updates)) {
-      Value index = Core::get(update, Value("index"), Value(0));
-      Value next = Value::array();
-      Value found = Value(false);
-      for (auto block : Core::iter(blocks)) {
-        Value old_index = Core::get(block, Value("index"), Value(0));
-        Value same = Core::eq(index, old_index);
-        if (Core::truthy(same)) {
-          Core::append(next, update);
-          found = Value(true);
-        }
-        if (!Core::truthy(same)) {
-          Core::append(next, block);
-        }
-      }
-      if (Core::truthy(found)) {
-        // empty
-      }
-      if (!Core::truthy(found)) {
-        Core::append(next, update);
-      }
-      blocks = next;
-    }
-    Core::set(target, Value("text_blocks"), blocks);
-  }
-  updates = Core::get(incoming, Value("citations"), Value());
-  Value has_citations = Core::type_is(updates, Value("list"));
-  if (Core::truthy(has_citations)) {
-    Value citations = Value::array();
-    Value previous = Core::get(target, Value("citations"), empty);
-    for (auto citation : Core::iter(previous)) {
-      Core::append(citations, citation);
-    }
-    for (auto citation : Core::iter(updates)) {
-      Value found = Value(false);
-      for (auto existing : Core::iter(citations)) {
-        Value same = Core::eq(citation, existing);
-        if (Core::truthy(same)) {
-          found = Value(true);
-        }
-      }
-      if (Core::truthy(found)) {
-        // empty
-      }
-      if (!Core::truthy(found)) {
-        Core::append(citations, citation);
-      }
-    }
-    Core::set(target, Value("citations"), citations);
-  }
-  return Value();
-}
-
 Value Core::_provider_route_file_content(Value features, Value part, Value processing, Value slot) {
   axir_coverage_mark("_provider_route_file_content");
   Value citation_config = Core::get(part, Value("citations"), Value());
@@ -16505,17 +16739,6 @@ Value Core::_provider_route_file_content(Value features, Value part, Value proce
   Value out = Value::object();
   Core::set(out, Value("type"), Value("text"));
   Core::set(out, Value("text"), text);
-  return out;
-}
-
-Value Core::_ai_stream_text_or_empty(Value fields, Value key) {
-  axir_coverage_mark("_ai_stream_text_or_empty");
-  Value value = Core::get(fields, key, Value());
-  Value out = Value("");
-  Value is_text = Core::type_is(value, Value("string"));
-  if (Core::truthy(is_text)) {
-    out = value;
-  }
   return out;
 }
 
@@ -16563,35 +16786,6 @@ Value Core::provider_route_file_extractions(Value features, Value request) {
     message_index = Core::add(message_index, Value(1));
   }
   return tasks;
-}
-
-Value Core::model_options_for_service(Value parent) {
-  axir_coverage_mark("model_options_for_service");
-  Value empty = Value::object();
-  Value scoped = Core::map_merge(empty, parent);
-  Value controls = Value::array();
-  Core::append(controls, Value("model"));
-  Core::append(controls, Value("modelConfig"));
-  Core::append(controls, Value("model_config"));
-  Core::append(controls, Value("thinkingTokenBudget"));
-  Core::append(controls, Value("thinking_token_budget"));
-  Core::append(controls, Value("showThoughts"));
-  Core::append(controls, Value("show_thoughts"));
-  Core::append(controls, Value("serviceTier"));
-  Core::append(controls, Value("service_tier"));
-  Core::append(controls, Value("useExpensiveModel"));
-  Core::append(controls, Value("use_expensive_model"));
-  Core::append(controls, Value("temperature"));
-  Core::append(controls, Value("top_p"));
-  Core::append(controls, Value("max_tokens"));
-  Core::append(controls, Value("reasoning_effort"));
-  Core::append(controls, Value("reasoningEffort"));
-  Core::append(controls, Value("maxTokens"));
-  Core::append(controls, Value("topP"));
-  for (auto key : Core::iter(controls)) {
-    Core::map_delete(scoped, key);
-  }
-  return scoped;
 }
 
 Value Core::_provider_route_score(Value provider, Value requirements) {
@@ -20450,28 +20644,45 @@ Value Core::_provider_normalize_image_outputs(Value response, Value context, Val
   return response;
 }
 
-Value Core::provider_classify_stream_error_status(Value profile, Value event) {
-  axir_coverage_mark("provider_classify_stream_error_status");
-  Value provider_id = Core::provider_normalize_profile(profile);
+Value Core::provider_should_retry_stream_start(Value profile, Value event, Value model, Value context, Value retry, Value attempt) {
+  axir_coverage_mark("provider_should_retry_stream_start");
+  Value max = Core::get(retry, Value("max_retries"), Value(3));
+  Value exhausted = Core::gte(attempt, max);
+  if (Core::truthy(exhausted)) {
+    return Value(false);
+  }
+  Value error = Core::get(event, Value("error"), Value());
+  Value has_error = Core::truthy_value(error);
+  if (Core::truthy(has_error)) {
+    // empty
+  }
+  if (!Core::truthy(has_error)) {
+    return Value(false);
+  }
+  Value provider_id = Core::_provider_chat_wire_profile(profile, model, context);
   Value descriptor = Core::provider_descriptor(provider_id);
   Value transport = Core::get(descriptor, Value("transport"), Value("openai-chat"));
-  Value none = Core::none();
-  Value status = none;
-  Value is_anthropic = Core::eq(transport, Value("anthropic-messages"));
-  if (Core::truthy(is_anthropic)) {
-    Value event_is_object = Core::type_is(event, Value("object"));
-    if (Core::truthy(event_is_object)) {
-      Value type = Core::get(event, Value("type"), Value(""));
-      Value is_error = Core::eq(type, Value("error"));
-      if (Core::truthy(is_error)) {
-        Value error_body = Core::get(event, Value("error"), Value());
-        Value error_type = Core::get(error_body, Value("type"), Value(""));
-        Value mapped = Core::_anthropic_error_type_to_status(error_type);
-        status = mapped;
-      }
+  Value anthropic = Core::eq(transport, Value("anthropic-messages"));
+  if (Core::truthy(anthropic)) {
+    Value type = Core::get(event, Value("type"), Value());
+    Value is_error = Core::eq(type, Value("error"));
+    if (Core::truthy(is_error)) {
+      Value error_type = Core::get(error, Value("type"), Value(""));
+      Value status = Core::_anthropic_error_type_to_status(error_type);
+      Value retryable = Core::retry_status_listed(retry, status);
+      return retryable;
     }
   }
-  return status;
+  Value openai_chat = Core::eq(transport, Value("openai-chat"));
+  if (Core::truthy(openai_chat)) {
+    Value status = Core::_openai_stream_error_status(error);
+    Value retryable = Core::retry_status_listed(retry, status);
+    if (Core::truthy(retryable)) {
+      Core::_openai_warn_stream_error(error);
+      return Value(true);
+    }
+  }
+  return Value(false);
 }
 
 Value Core::is_retryable_status(Value status) {
@@ -63775,12 +63986,12 @@ static std::function<void(const std::string&)>& ai_warning_sink() {
 }
 
 // TS console.warn, once per key per process: a setting Ax could not send,
-// such as a sampling parameter the selected model rejects.
+// such as a sampling parameter the selected model rejects. A null key emits a per-event warning.
 Value Core::ai_warn_once(Value key, Value message) {
   std::function<void(const std::string&)> sink;
   {
     std::lock_guard<std::mutex> lock(ai_warnings_mutex());
-    if (!ai_warnings_shown().insert(str(key)).second) return Value();
+    if (!key.is_null() && !ai_warnings_shown().insert(str(key)).second) return Value();
     sink = ai_warning_sink();
   }
   if (sink) {
@@ -64510,7 +64721,6 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
   if (stream) {
     Value model = Core::coalesce(Core::get(request, "model"), Core::coalesce(Core::get(payload, "model"), model_));
     Value retry_cfg = Core::resolve_stream_retry(options);
-    int max_retries = static_cast<int>(num(Core::get(retry_cfg, "max_retries", 3)));
     double initial_delay = num(Core::get(retry_cfg, "initial_delay_ms", 1000));
     double max_delay = num(Core::get(retry_cfg, "max_delay_ms", 60000));
     double backoff = num(Core::get(retry_cfg, "backoff_factor", 2));
@@ -64518,13 +64728,10 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
     while (true) {
       Value raw = request_json_retried(operation_path("stream_chat", model, payload), payload, operation_method("stream_chat"), options, true);
       std::vector<Value> events = iter_sse_json(raw);
-      if (!events.empty()) {
-        Value status = Core::provider_classify_stream_error_status(profile_, events[0]);
-        if (!status.is_null() && Core::truthy(Core::retry_status_listed(retry_cfg, status)) && start_attempt < max_retries) {
-          ++start_attempt;
-          ax_request_retry_sleep(std::min(initial_delay * std::pow(backoff, start_attempt - 1), max_delay));
-          continue;
-        }
+      if (!events.empty() && Core::truthy(Core::provider_should_retry_stream_start(profile_, events[0], model, response_context, retry_cfg, start_attempt))) {
+        ++start_attempt;
+        ax_request_retry_sleep(std::min(initial_delay * std::pow(backoff, start_attempt - 1), max_delay));
+        continue;
       }
       Value state = Value::object();
       Value results = Value::array();
@@ -64687,7 +64894,6 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
       Value payload = Core::provider_build_chat_request(profile_, req, merged_options);
       Value response_context = Core::provider_response_context(payload, Core::get(req, "model_config", Value::object()), merged_options);
       Value retry_cfg = Core::resolve_stream_retry(merged_options);
-      int max_retries = static_cast<int>(num(Core::get(retry_cfg, "max_retries", 3)));
       double initial_delay = num(Core::get(retry_cfg, "initial_delay_ms", 1000));
       double max_delay = num(Core::get(retry_cfg, "max_delay_ms", 60000));
       double backoff = num(Core::get(retry_cfg, "backoff_factor", 2));
@@ -64713,8 +64919,7 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
             first_event = false;
             // TS retryTransientStreamStart: a first event with a listed
             // status goes out again, with its own budget and without jitter.
-            Value status = Core::provider_classify_stream_error_status(profile_, event);
-            if (!status.is_null() && Core::truthy(Core::retry_status_listed(retry_cfg, status)) && start_attempt < max_retries) {
+            if (Core::truthy(Core::provider_should_retry_stream_start(profile_, event, model, response_context, retry_cfg, start_attempt))) {
               retry_requested = true;
               return false;
             }

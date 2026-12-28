@@ -1,0 +1,40 @@
+{
+  "description": "A numeric gateway code overrides the type after content and keeps HTTP 504 as a status error. TS request count and delays from src/ax/util/apicall.ts.",
+  "expected_error_contains": "HTTP 504 - server_error: Upstream disconnected.",
+  "expected_error_response_body": {
+    "error": {
+      "code": "5.04e2",
+      "message": "Upstream disconnected.",
+      "type": "server_error"
+    }
+  },
+  "expected_error_type": "AxAIServiceStatusError",
+  "expected_retry_delays_ms": [],
+  "expected_status": 504,
+  "expected_transport_request_count": 1,
+  "kind": "ai_error",
+  "method": "stream",
+  "model": "gpt-5.4-mini",
+  "name": "openai-stream-error-after-content",
+  "provider": "openai",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "hi",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": true
+    }
+  },
+  "retry_now_ms": 1800000000000,
+  "retry_random": 0.5,
+  "service_options": {},
+  "transport_responses": [
+    {
+      "body": "data: {\"id\":\"chatcmpl_retry\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"choices\":[],\"error\":{\"type\":\"server_error\",\"code\":\"5.04e2\",\"message\":\"Upstream disconnected.\"}}\n\ndata: [DONE]\n\n",
+      "status": 200
+    }
+  ]
+}
