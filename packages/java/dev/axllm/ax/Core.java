@@ -230,6 +230,9 @@ final class Core {
     return (double) rules.getOffset(java.time.Instant.ofEpochSecond(seconds)).getTotalSeconds();
   }
   static Object mathIsFinite(Object value) { return Double.isFinite(asDouble(value)); }
+  static Object mathIsNegativeZero(Object value) {
+    return Double.doubleToLongBits(asDouble(value)) == Double.doubleToLongBits(-0.0);
+  }
   static Object mathFloor(Object value) { return Math.floor(asDouble(value)); }
   static Object mathLog(Object value) { return Math.log(asDouble(value)); }
   static Object mathExp(Object value) { return Math.exp(asDouble(value)); }
@@ -39992,6 +39995,71 @@ final class Core {
     return state;
   }
 
+  static Object _environment_validate_pair_data(Object value, Object ancestors) {
+    axirCoverageMark("_environment_validate_pair_data");
+    Object is_null = Core.typeIs(value, "null");
+    Object string = Core.typeIs(value, "string");
+    Object is_boolean = Core.typeIs(value, "boolean");
+    Object scalar = Core.or(is_null, string);
+    scalar = Core.or(scalar, is_boolean);
+    if (Core.truthy(scalar)) {
+      return null;
+    }
+    Object number = Core.typeIs(value, "number");
+    if (Core.truthy(number)) {
+      Object finite = Core.mathIsFinite(value);
+      Object negative_zero = Core.mathIsNegativeZero(value);
+      Object regular = Core.not(negative_zero);
+      Object valid_number = Core.and(finite, regular);
+      if (Core.truthy(valid_number)) {
+        return null;
+      }
+      Object error = Core.runtimeError("verifyPairs requires plain JSON data for input and reference");
+      throw Core.asRuntime(error);
+    }
+    Object list = Core.typeIs(value, "list");
+    Object object = Core.typeIs(value, "object");
+    Object container = Core.or(list, object);
+    if (Core.truthy(container)) {
+      // empty
+    }
+    if (!Core.truthy(container)) {
+      Object error = Core.runtimeError("verifyPairs requires plain JSON data for input and reference");
+      throw Core.asRuntime(error);
+    }
+    Object branch = new java.util.ArrayList<Object>();
+    for (Object ancestor : Core.iter(ancestors)) {
+      Object same = Core.sameReference(value, ancestor);
+      if (Core.truthy(same)) {
+        Object error = Core.runtimeError("verifyPairs requires plain JSON data for input and reference");
+        throw Core.asRuntime(error);
+      }
+      Core.append(branch, ancestor);
+    }
+    Core.append(branch, value);
+    if (Core.truthy(list)) {
+      for (Object item : Core.iter(value)) {
+        Core._environment_validate_pair_data(item, branch);
+      }
+    }
+    if (!Core.truthy(list)) {
+      Object keys = Core.mapKeys(value);
+      for (Object key : Core.iter(keys)) {
+        Object text_key = Core.typeIs(key, "string");
+        if (Core.truthy(text_key)) {
+          // empty
+        }
+        if (!Core.truthy(text_key)) {
+          Object error = Core.runtimeError("verifyPairs requires plain JSON data for input and reference");
+          throw Core.asRuntime(error);
+        }
+        Object field = Core.get(value, key, null);
+        Core._environment_validate_pair_data(field, branch);
+      }
+    }
+    return null;
+  }
+
   static Object _optimization_component(Object id, Object owner, Object kind, Object current, Object description, Object constraints, Object depends_on, Object preserve, Object format, Object validation) {
     axirCoverageMark("_optimization_component");
     Object out = new java.util.LinkedHashMap<String, Object>();
@@ -40027,6 +40095,189 @@ final class Core {
     Core.set(out, "provenance", provenance);
     Core.set(out, "evidence", evidence);
     return out;
+  }
+
+  static Object _environment_verify_pair(Object snapshots, Object scenario, Object input, Object reference) {
+    axirCoverageMark("_environment_verify_pair");
+    Object pair = new java.util.ArrayList<Object>();
+    Core.append(pair, input);
+    Core.append(pair, reference);
+    Object ancestors = new java.util.ArrayList<Object>();
+    Core._environment_validate_pair_data(pair, ancestors);
+    Object snapshot = Core.jsonStableStringify(pair);
+    Object seed = Core.get(scenario, "seed", null);
+    Object split = Core.get(scenario, "split", null);
+    Object key = Core.stringFormat("{}", seed);
+    Object previous = Core.get(snapshots, key, null);
+    Object first = Core.isNone(previous);
+    if (Core.truthy(first)) {
+      Core.set(snapshots, key, snapshot);
+    }
+    if (!Core.truthy(first)) {
+      Object changed = Core.ne(previous, snapshot);
+      if (Core.truthy(changed)) {
+        Object message = Core.stringFormat("Scenario did not reproduce its input and reference for {} seed {}", split, seed);
+        Object error = Core.runtimeError(message);
+        throw Core.asRuntime(error);
+      }
+    }
+    return null;
+  }
+
+  static Object _environment_compare_row(Object name, Object runs, Object baseline, Object verify) {
+    axirCoverageMark("_environment_compare_row");
+    Object count = Core.len(runs);
+    Object baseline_count = Core.len(baseline);
+    Object empty = Core.eq(count, 0);
+    Object unpaired = Core.ne(count, baseline_count);
+    Object invalid = Core.or(empty, unpaired);
+    if (Core.truthy(invalid)) {
+      Object error = Core.runtimeError("comparison requires matching runs and baseline cases");
+      throw Core.asRuntime(error);
+    }
+    Object changes = new java.util.LinkedHashMap<String, Object>();
+    Object passed = 0;
+    Object improvements = 0;
+    Object regressions = 0;
+    Object wins = 0;
+    Object losses = 0;
+    Object score = 0;
+    Object index = 0;
+    for (Object run : Core.iter(runs)) {
+      Object before = Core.get(baseline, index, null);
+      Object scenario = Core.get(run, "scenario", null);
+      Object seed = Core.get(scenario, "seed", null);
+      Object split = Core.get(scenario, "split", null);
+      Object checks = Core.get(run, "checks", null);
+      Object prior_checks = Core.get(before, "checks", null);
+      Object names = Core.mapKeys(checks);
+      Object n = Core.len(names);
+      Object prior_names = Core.mapKeys(prior_checks);
+      Object prior_n = Core.len(prior_names);
+      Object message = Core.stringFormat("Required checks changed for {} seed {}", split, seed);
+      Object different_count = Core.ne(n, prior_n);
+      Object reject_count = Core.and(verify, different_count);
+      if (Core.truthy(reject_count)) {
+        Object error = Core.runtimeError(message);
+        throw Core.asRuntime(error);
+      }
+      for (Object check : Core.iter(names)) {
+        Object present = Core.mapContains(prior_checks, check);
+        if (Core.truthy(present)) {
+          // empty
+        }
+        if (!Core.truthy(present)) {
+          if (Core.truthy(verify)) {
+            Object error = Core.runtimeError(message);
+            throw Core.asRuntime(error);
+          }
+          continue;
+        }
+        Object old = Core.get(prior_checks, check, null);
+        Object new_check = Core.get(checks, check, null);
+        Object changed = Core.ne(old, new_check);
+        if (Core.truthy(changed)) {
+          Object change = Core.get(changes, check, null);
+          Object first = Core.isNone(change);
+          if (Core.truthy(first)) {
+            change = new java.util.LinkedHashMap<String, Object>();
+            Object up = new java.util.ArrayList<Object>();
+            Object down = new java.util.ArrayList<Object>();
+            Core.set(change, "improvements", up);
+            Core.set(change, "regressions", down);
+            Core.set(changes, check, change);
+          }
+          Object direction = "regressions";
+          if (Core.truthy(new_check)) {
+            direction = "improvements";
+          }
+          Object seeds = Core.get(change, direction, null);
+          Core.append(seeds, seed);
+        }
+      }
+      Object was_pass = Core.get(before, "passed", null);
+      Object is_pass = Core.get(run, "passed", null);
+      Object flip = Core.ne(was_pass, is_pass);
+      if (Core.truthy(is_pass)) {
+        passed = Core.add(passed, 1);
+      }
+      if (Core.truthy(flip)) {
+        if (Core.truthy(is_pass)) {
+          improvements = Core.add(improvements, 1);
+        }
+        if (!Core.truthy(is_pass)) {
+          regressions = Core.add(regressions, 1);
+        }
+      }
+      Object old_score = Core.get(before, "score", null);
+      Object new_score = Core.get(run, "score", null);
+      Object win = Core.gt(new_score, old_score);
+      Object loss = Core.lt(new_score, old_score);
+      if (Core.truthy(win)) {
+        wins = Core.add(wins, 1);
+      }
+      if (Core.truthy(loss)) {
+        losses = Core.add(losses, 1);
+      }
+      score = Core.add(score, new_score);
+      index = Core.add(index, 1);
+    }
+    Object result = new java.util.LinkedHashMap<String, Object>();
+    Object pass_rate = Core.div(passed, index);
+    Object mean_score = Core.div(score, index);
+    Object ties_left = Core.mul(wins, -1);
+    ties_left = Core.add(index, ties_left);
+    Object loss_delta = Core.mul(losses, -1);
+    Object ties = Core.add(ties_left, loss_delta);
+    Object interval = Core._environment_wilson_interval(pass_rate, index);
+    Core.set(result, "name", name);
+    Core.set(result, "runs", runs);
+    Core.set(result, "passed", passed);
+    Core.set(result, "passRate", pass_rate);
+    Core.set(result, "meanScore", mean_score);
+    Core.set(result, "pairedCases", index);
+    Core.set(result, "interval", interval);
+    Core.set(result, "improvements", improvements);
+    Core.set(result, "regressions", regressions);
+    Core.set(result, "wins", wins);
+    Core.set(result, "losses", losses);
+    Core.set(result, "ties", ties);
+    Core.set(result, "checkChanges", changes);
+    return result;
+  }
+
+  static Object _environment_wilson_interval(Object rate, Object count) {
+    axirCoverageMark("_environment_wilson_interval");
+    Object z2 = Core.mul(1.96, 1.96);
+    Object adjustment = Core.div(z2, count);
+    Object denominator = Core.add(1, adjustment);
+    Object half = Core.mul(adjustment, 0.5);
+    Object centre_num = Core.add(rate, half);
+    Object centre = Core.div(centre_num, denominator);
+    Object neg_rate = Core.mul(rate, -1);
+    Object failure_rate = Core.add(1, neg_rate);
+    Object variance = Core.mul(rate, failure_rate);
+    Object quarter = Core.mul(adjustment, 0.25);
+    variance = Core.add(variance, quarter);
+    variance = Core.div(variance, count);
+    Object deviation = Core.mathSqrt(variance);
+    Object width = Core.mul(1.96, deviation);
+    Object margin = Core.div(width, denominator);
+    Object neg_margin = Core.mul(margin, -1);
+    Object lo = Core.add(centre, neg_margin);
+    Object hi = Core.add(centre, margin);
+    Object clamp_lo = Core.lt(lo, 0);
+    if (Core.truthy(clamp_lo)) {
+      lo = 0;
+    }
+    Object clamp_hi = Core.gt(hi, 1);
+    if (Core.truthy(clamp_hi)) {
+      hi = 1;
+    }
+    Object interval = new java.util.ArrayList<Object>();
+    Core.append(interval, lo);
+    Core.append(interval, hi);
+    return interval;
   }
 
   static Object _agent_reserved_runtime_names() {

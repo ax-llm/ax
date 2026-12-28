@@ -1,6 +1,7 @@
 package dev.axllm.ax;
 
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -38,6 +39,13 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
   }
 
   public record Task(Map<String,Object> input, Object expected) {}
+  @FunctionalInterface
+  public interface ComparisonPolicy<W> {
+    Map<String,Object> run(W world, Scenario scenario, Map<String,Object> input, Map<String,Object> forwardOptions);
+  }
+  public record ComparisonOptions(String split, boolean verifyPairs) {
+    public ComparisonOptions() { this("test", false); }
+  }
   public record Objective(String direction, double value, double scale) {
     public Objective {
       if (!("min".equals(direction) || "max".equals(direction)) || !Double.isFinite(value) ||
@@ -118,12 +126,56 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
   public AxStepServer.Result run(AiClient client, Map<String,Object> example, Map<String,Object> options) {
     return play(client,Scenario.parse(example),options,null,null);
   }
+  private <R> R withTask(Scenario scenario, BiFunction<W,Task,R> run) {
+    try (W world = setup.apply(scenario)) {
+      world.reset(scenario);
+      return run.apply(world, world.generateTask(scenario));
+    }
+  }
+
+  /** Compare policies in iteration order against the first. Use a LinkedHashMap to set the order. */
+  public List<Map<String,Object>> compare(Map<String,ComparisonPolicy<W>> policies) {
+    return compare(policies, new ComparisonOptions());
+  }
+
+  public List<Map<String,Object>> compare(Map<String,ComparisonPolicy<W>> policies, ComparisonOptions options) {
+    if (policies.isEmpty()) throw new IllegalArgumentException("Supply at least one policy");
+    var cases = examples(options.split());
+    var snapshots = new LinkedHashMap<String,Object>();
+    var rows = new ArrayList<Map<String,Object>>();
+    List<Map<String,Object>> baseline = null;
+    for (var entry : policies.entrySet()) {
+      var runs = new ArrayList<Map<String,Object>>();
+      for (var example : cases) {
+        var scenario = Scenario.parse(example);
+        runs.add(withTask(scenario, (world, task) -> {
+          if (options.verifyPairs()) Core._environment_verify_pair(snapshots, example, task.input(), task.expected());
+          var turns = new ArrayList<Map<String,Object>>();
+          Consumer<Map<String,Object>> record = turn -> turns.add(copyInput(turn));
+          var prediction = entry.getValue().run(world, scenario, copyInput(task.input()), Map.of("onTurnRecord", record));
+          var verification = new Task(copyInput(task.input()), Core.ownedCopy(task.expected()));
+          var result = world.verify(verification, prediction, turns).grade(prediction);
+          var run = new LinkedHashMap<String,Object>();
+          run.put("scenario", example);
+          run.put("prediction", result.prediction());
+          run.put("score", result.score());
+          run.put("checks", result.info().get("checks"));
+          run.put("passed", result.info().get("passed"));
+          run.put("info", result.info());
+          run.put("turns", turns);
+          return run;
+        }));
+      }
+      if (baseline == null) baseline = runs;
+      rows.add(Core.asMap(Core._environment_compare_row(entry.getKey(), runs, baseline, options.verifyPairs())));
+    }
+    return rows;
+  }
+
   @SuppressWarnings("unchecked")
   private AxStepServer.Result play(AiClient client, Scenario s, Map<String,Object> options,
                                    Map<String,Object> candidate, Map<Long,String> refs) {
-    try (W w = setup.apply(s)) {
-      w.reset(s);
-      Task task = w.generateTask(s);
+    return withTask(s, (w, task) -> {
       if (refs != null && !fingerprint(task).equals(refs.get(s.seed())))
         throw new IllegalStateException("non-reproducible environment task");
       AxAgent agent = w.program();
@@ -137,7 +189,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
       });
       var prediction = w.policy(agent,client,copyInput(task.input()),forward);
       return w.verify(task,prediction,turns).grade(prediction);
-    }
+    });
   }
   /** Configure routing, support and limits on these options before starting the server. */
   public AxStepServer.Options stepOptions(Supplier<AxAgent> program, long maxDifficulty) {

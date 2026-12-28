@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:15fda865b452c56726aa361ac88d6be84e0cdf177f5435ce5d5e8e00c6d3a549"
+      "digest": "sha256:50a97258ed5e49627e56e85330af3a442575e84085e9e8f4facd612350463e3a"
     },
     {
       "name": "ax-ai",
@@ -90,7 +90,7 @@
       "type": "archive",
       "description": "Fix a reported behavior in a TypeScript Ax agent, generator or flow and leave a small regression test.",
       "url": "ax-improve/skill.tar.gz",
-      "digest": "sha256:3d9fa81addbdbe2bd12d27f11d19fc6558b4355a97cca9a537979e1026fe78c7"
+      "digest": "sha256:f39e685d99ea8cdecae0baea95ab8376c64368e7f6e77f20f7add7d284d1001a"
     },
     {
       "name": "ax-agent-optimize",
@@ -139,7 +139,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct model-training code around @ax-llm/ax programs. Use when the user asks about training or fine-tuning the model behind an agent, AxGen or AxFlow, reinforcement learning (RL, GRPO), SFT datasets, onTurnRecord / AxTurnRecord, getReplyContract, AxStepServer / ax-step/1 step servers, promptLayout 'append', the Python axllm.train package, Tinker, Tinker Serving, Inkling, TRL, or verl.",
       "url": "ax-train/SKILL.md",
-      "digest": "sha256:4718bf895332df153159f2563697828576a4353d8d9767de8c832ae3c4c8fbe2"
+      "digest": "sha256:10cd3ae19780d23beae3593d090ec58890871b3c732f16469828411795a675a0"
     }
   ]
 }

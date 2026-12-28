@@ -514,6 +514,49 @@ public final class AxStepServerTest {
     }
   }
 
+  static void compareEnvironment() {
+    int[] opened = {0}, closed = {0}, ran = {0};
+    boolean[] drift = {false};
+    class ComparisonWorld implements AxEnvironment.World {
+      public AxEnvironment.Task generateTask(AxEnvironment.Scenario scenario) {
+        var input = Map.<String,Object>of("question", scenario.seed());
+        var reference = drift[0] && opened[0] > 2 ? List.of("b", "a") : List.of("a", "b");
+        return new AxEnvironment.Task(input, reference);
+      }
+      public AxAgent program() { throw new AssertionError("the comparison policy supplies its own prediction"); }
+      public AxEnvironment.Verdict verify(AxEnvironment.Task task, Map<String,Object> prediction, List<Map<String,Object>> turns) {
+        String name = prediction.containsKey("rename") ? "other" : "required";
+        return new AxEnvironment.Verdict(Map.of(name, Boolean.TRUE.equals(prediction.get("pass"))), Map.of());
+      }
+      public void close() { closed[0]++; }
+    }
+    var env = new AxEnvironment<>(0, 2, 1, s -> { opened[0]++; return new ComparisonWorld(); });
+    var policies = new LinkedHashMap<String,AxEnvironment.ComparisonPolicy<ComparisonWorld>>();
+    policies.put("base", (w,s,input,opts) -> { ran[0]++; return Map.of("pass", s.seed() == 4); });
+    policies.put("candidate", (w,s,input,opts) -> { ran[0]++; return Map.of("pass", s.seed() == 1); });
+    var options = new AxEnvironment.ComparisonOptions("validation", true);
+    var rows = env.compare(policies, options);
+    check(rows.get(1).get("checkChanges").equals(Map.of("required", Map.of("improvements", List.of(1L), "regressions", List.of(4L))))
+        && closed[0] == 4, "expected paired validation changes and four closed worlds");
+    opened[0] = closed[0] = ran[0] = 0;
+    drift[0] = true;
+    try {
+      env.compare(policies, options);
+      throw new AssertionError("accepted a different reference");
+    } catch (RuntimeException error) {
+      check(error.getMessage().equals("Scenario did not reproduce its input and reference for validation seed 1")
+          && ran[0] == 2 && closed[0] == 3, "reference verification and cleanup");
+    }
+    drift[0] = false;
+    policies.put("candidate", (w,s,input,opts) -> Map.of("rename", true));
+    try {
+      env.compare(policies, new AxEnvironment.ComparisonOptions("test", true));
+      throw new AssertionError("accepted a different set of checks");
+    } catch (RuntimeException error) {
+      check(error.getMessage().equals("Required checks changed for test seed 2"), "check name verification");
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     var env = new AxEnvironment<AxEnvironment.World>(0, 8, 1, s -> null, Map.of("train", 2));
     check(env.examples("train").size() == 2 && env.examples("validation").size() == 8
@@ -524,6 +567,7 @@ public final class AxStepServerTest {
     check(result.info().get("checks").equals(Map.of("valid", true)), "mutable grade");
     metricHoldsCapacity();
     environment();
+    compareEnvironment();
     infoCarriesTheReplyContracts();
     aRunIsParkedAnsweredAndScored();
     withoutSupportTheTrainerAnswersEveryStage();

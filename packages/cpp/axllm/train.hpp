@@ -136,6 +136,7 @@ class StepServer {
 #include <cmath>
 #include <optional>
 #include <cstdint>
+#include <set>
 #include <stdexcept>
 
 namespace axllm::train {
@@ -215,6 +216,8 @@ struct World {
   }
   virtual Verdict verify(const Task&, Value prediction, const Array& turns) = 0;
 };
+
+using ComparisonPolicy = std::function<Value(World&, const Scenario&, Value, Value)>;
 
 class Environment {
   using References = std::map<uint32_t,std::string>;
@@ -304,6 +307,45 @@ class Environment {
   StepResult run(AIClient& client,const Value& example,Value options=Value::object()) const {
     return play(client,Scenario::parse(example),options,Value(),nullptr);
   }
+
+  // Policy order is significant: the first policy is the baseline.
+  Array compare(const std::vector<std::pair<std::string, ComparisonPolicy>>& policies,
+                const std::string& split = "test", bool verify_pairs = false) const {
+    if (policies.empty()) throw std::invalid_argument("Supply at least one policy");
+    std::set<std::string> names;
+    for (const auto& [name, policy] : policies) {
+      if (!policy || !names.insert(name).second)
+        throw std::invalid_argument("expected distinct named comparison policies");
+    }
+    const auto cases = examples(split);
+    Value snapshots = Value::object();
+    Value baseline;
+    Array rows;
+    for (const auto& [name, policy] : policies) {
+      Array runs;
+      for (const auto& example : cases) {
+        const auto scenario = Scenario::parse(example);
+        auto world = fresh(scenario);
+        auto task = world->generate_task(scenario);
+        if (verify_pairs) Core::_environment_verify_pair(snapshots, example, task.input, task.expected);
+        auto copy_value = [](const Value& value) { return Core::json_parse(Value(stringify(value))); };
+        Recorder recorder(Value::object());
+        auto prediction = policy(*world, scenario, copy_value(task.input), object({{"onTurnRecord", Recorder::marker()}}));
+        Task verification{copy_value(task.input), copy_value(task.expected)};
+        auto result = world->verify(verification, prediction, recorder.turns).grade(prediction);
+        runs.push_back(object({
+            {"scenario", example}, {"prediction", result.prediction}, {"score", result.score},
+            {"checks", Core::get(result.info, "checks")}, {"passed", Core::get(result.info, "passed")},
+            {"info", result.info}, {"turns", recorder.turns},
+        }));
+      }
+      Value batch(std::move(runs));
+      if (baseline.is_null()) baseline = batch;
+      rows.push_back(Core::_environment_compare_row(Value(name), batch, baseline, Value(verify_pairs)));
+    }
+    return rows;
+  }
+
   StepServer step_server(StepOptions options,uint32_t max_difficulty,const std::string& split="train",
                          const std::map<std::string,Value>& artifacts={}) const {
     if (max_difficulty<difficulty_ || !options.candidates.empty()) throw std::invalid_argument("invalid environment options");

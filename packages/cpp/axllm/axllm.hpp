@@ -400,6 +400,7 @@ struct Core {
   static Value string_utf8_length(Value value);
   static Value date_zone_offset(Value name, Value epoch_ms);
   static Value math_is_finite(Value value);
+  static Value math_is_negative_zero(Value value);
   static Value math_floor(Value value);
   static Value math_log(Value value);
   static Value math_exp(Value value);
@@ -1418,8 +1419,12 @@ struct Core {
   static Value _stream_session_versioned_impl(Value ctx, Value delta);
   static Value _stream_session_add_turns_impl(Value messages, Value session);
   static Value _agent_factory(Value signature, Value options);
+  static Value _environment_validate_pair_data(Value value, Value ancestors);
   static Value _optimization_component(Value id, Value owner, Value kind, Value current, Value description, Value constraints, Value depends_on, Value preserve, Value format, Value validation);
   static Value _optimized_artifact(Value optimizer_name, Value optimizer_version, Value component_map, Value metadata);
+  static Value _environment_verify_pair(Value snapshots, Value scenario, Value input, Value reference);
+  static Value _environment_compare_row(Value name, Value runs, Value baseline, Value verify);
+  static Value _environment_wilson_interval(Value rate, Value count);
   static Value _agent_reserved_runtime_names();
   static Value _agent_runtime_reserved_names_for_state(Value state);
   static Value _agent_runtime_language_tokens(Value language);

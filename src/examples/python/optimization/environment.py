@@ -111,8 +111,9 @@ def offline_check():
     # GEPA baseline only. An actual instruction search needs a reflection model.
     artifact = sales.optimize(None, policy=accountant, numTrials=0)
     reports = sales.compare({"near miss": near_miss, "reference": accountant},
+                            split="validation", verify_pairs=True,
                             artifacts={"reference": artifact}, concurrency=2)
-    print("Offline check, paired improvements", reports["reference"]["improvements"])
+    print("Offline check, paired check changes", reports["reference"]["check_changes"])
 
 
 def benchmark():

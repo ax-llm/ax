@@ -102,6 +102,19 @@ pub struct Task {
     pub expected: Value,
 }
 
+pub type ComparisonPolicy<'a, W> = dyn Fn(&mut W, &Scenario, Value, Value) -> AxResult<Value> + 'a;
+
+pub struct ComparisonOptions<'a> {
+    pub split: &'a str,
+    pub verify_pairs: bool,
+}
+
+impl Default for ComparisonOptions<'_> {
+    fn default() -> Self {
+        Self { split: "test", verify_pairs: false }
+    }
+}
+
 /// Return a fresh world from setup. Release resources in Drop, including on errors.
 pub trait World {
     fn reset(&mut self, _: &Scenario) -> AxResult<()> { Ok(()) }
@@ -133,6 +146,30 @@ impl Drop for ScopedRecord {
     fn drop(&mut self) {
         crate::AGENT_TURN_RECORD_REGISTRY.with(|m| m.borrow_mut().remove(&self.0));
     }
+}
+
+fn recorded_policy(
+    mut options: Value, run: impl FnOnce(Value) -> AxResult<Value>,
+) -> AxResult<(Value, Vec<Value>)> {
+    let turns = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let records = turns.clone();
+    let opts = options.as_object_mut().ok_or_else(|| AxError::runtime("expected forward options"))?;
+    let original = opts.remove("on_turn_record").or_else(|| opts.remove("onTurnRecord")).unwrap_or_default();
+    let observer = original["__agent_turn_record_id"].as_str().and_then(|id| {
+        crate::AGENT_TURN_RECORD_REGISTRY.with(|r| r.borrow().get(id).cloned())
+    });
+    let marker = agent_turn_record_observer(move |record| {
+        records.borrow_mut().push(record.clone());
+        if let Some(cb) = &observer {
+            cb(record)?;
+        }
+        Ok(())
+    });
+    let guard = ScopedRecord(marker["__agent_turn_record_id"].as_str().unwrap().to_owned());
+    opts.insert("onTurnRecord".into(), marker);
+    let prediction = run(options)?;
+    drop(guard);
+    Ok((prediction, turns.take()))
 }
 
 impl<W: World + 'static> Environment<W> {
@@ -181,8 +218,59 @@ impl<W: World + 'static> Environment<W> {
         self.play(client, &Scenario::parse(example)?, options, cancel, None)
     }
 
+    /// Run policies in order against the first, with a fresh world for each case.
+    /// The policy receives task input and forward options with a turn recorder.
+    pub fn compare(
+        &self,
+        policies: &[(&str, &ComparisonPolicy<'_, W>)],
+        options: ComparisonOptions<'_>,
+    ) -> AxResult<Vec<Value>> {
+        if policies.is_empty() {
+            return Err(AxError::runtime("Supply at least one policy"));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for (name, _) in policies {
+            if !names.insert(*name) {
+                return Err(AxError::runtime("expected distinct named comparison policies"));
+            }
+        }
+        let cases = self.examples(options.split)?;
+        let snapshots = crate::CoreValue::new_map();
+        let mut baseline = None;
+        let mut rows = Vec::with_capacity(policies.len());
+        for (name, policy) in policies {
+            let mut runs = Vec::with_capacity(cases.len());
+            for example in &cases {
+                let scenario = Scenario::parse(example)?;
+                let (mut world, task) = self.fresh(&scenario)?;
+                if options.verify_pairs {
+                    crate::_environment_verify_pair(&[
+                        snapshots.clone(), crate::core_value_from_json(example),
+                        crate::core_value_from_json(&task.input), crate::core_value_from_json(&task.expected),
+                    ])?;
+                }
+                let (prediction, turns) = recorded_policy(json!({}), |forward| {
+                    policy(&mut world, &scenario, task.input.clone(), forward)
+                })?;
+                let grade = world.verify(&task, &prediction, &turns)?.grade(prediction)?;
+                runs.push(json!({
+                    "scenario": example, "prediction": grade.prediction, "score": grade.score,
+                    "checks": grade.info.get("checks"), "passed": grade.info.get("passed"),
+                    "info": grade.info, "turns": turns,
+                }));
+            }
+            let batch = crate::core_value_from_json(&Value::Array(runs));
+            let prior = baseline.get_or_insert_with(|| batch.clone());
+            let row = crate::_environment_compare_row(&[
+                crate::CoreValue::from(*name), batch, prior.clone(), crate::CoreValue::Bool(options.verify_pairs),
+            ])?;
+            rows.push(crate::core_value_to_json(&row));
+        }
+        Ok(rows)
+    }
+
     fn play<C: AxAIClient>(
-        &self, client: &mut C, s: &Scenario, mut options: Value, cancel: &AxCancellationToken,
+        &self, client: &mut C, s: &Scenario, options: Value, cancel: &AxCancellationToken,
         optimization: Option<(&Value, Option<&BTreeMap<u32, Task>>)>,
     ) -> AxResult<StepResult> {
         let (mut world, task) = self.fresh(s)?;
@@ -193,24 +281,10 @@ impl<W: World + 'static> Environment<W> {
             }
             agent.apply_optimized_components(candidate)?;
         }
-        let turns = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let records = turns.clone();
-        let opts = options.as_object_mut().ok_or_else(|| AxError::runtime("expected forward options"))?;
-        let original = opts.remove("on_turn_record").or_else(|| opts.remove("onTurnRecord")).unwrap_or_default();
-        let observer = original["__agent_turn_record_id"].as_str().and_then(|id| {
-            crate::AGENT_TURN_RECORD_REGISTRY.with(|r| r.borrow().get(id).cloned())
-        });
-        let marker = agent_turn_record_observer(move |record| {
-            records.borrow_mut().push(record.clone());
-            if let Some(cb) = &observer {
-                cb(record)?;
-            }
-            Ok(())
-        });
-        let _guard = ScopedRecord(marker["__agent_turn_record_id"].as_str().unwrap().to_owned());
-        opts.insert("onTurnRecord".into(), marker);
-        let p = world.policy(&mut agent, client, task.input.clone(), options, cancel)?;
-        let verdict = world.verify(&task, &p, &turns.borrow())?;
+        let (p, turns) = recorded_policy(options, |forward| {
+            world.policy(&mut agent, client, task.input.clone(), forward, cancel)
+        })?;
+        let verdict = world.verify(&task, &p, &turns)?;
         verdict.grade(p)
     }
 

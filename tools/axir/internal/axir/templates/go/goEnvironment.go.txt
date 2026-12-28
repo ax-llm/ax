@@ -165,6 +165,194 @@ type Environment[W any] struct {
 	Teardown     func(context.Context, W) error
 }
 
+// ComparisonPolicy receives a fresh world, task input, and forward options with
+// a scoped turn recorder. It may call the world's program or return a prediction.
+type ComparisonPolicy[W any] struct {
+	Name string
+	Run  func(context.Context, W, Scenario, map[string]ax.Value, map[string]ax.Value) (ax.Value, error)
+}
+
+type ComparisonOptions struct {
+	Split       string
+	VerifyPairs bool
+}
+
+type pairContainer struct {
+	pointer uintptr
+	kind    reflect.Kind
+	length  int
+}
+
+// Convert Go's typed maps and slices to the Core JSON shapes before verifying.
+func pairData(value reflect.Value, active map[pairContainer]bool) (ax.Value, error) {
+	invalid := errors.New("verifyPairs requires plain JSON data for input and reference")
+	if !value.IsValid() {
+		return nil, nil
+	}
+	if value.Kind() == reflect.Interface {
+		return pairData(value.Elem(), active)
+	}
+	if value.Type() == reflect.TypeFor[*ax.AxArray]() {
+		if value.IsNil() {
+			return nil, nil
+		}
+		return pairData(reflect.ValueOf(value.Interface().(*ax.AxArray).Items), active)
+	}
+	switch value.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Array:
+		if value.Kind() != reflect.Array {
+			if value.IsNil() {
+				return nil, nil
+			}
+			container := pairContainer{value.Pointer(), value.Kind(), value.Len()}
+			if active[container] {
+				return nil, invalid
+			}
+			active[container] = true
+			defer delete(active, container)
+		}
+		if value.Kind() == reflect.Map {
+			if value.Type().Key().Kind() != reflect.String {
+				return nil, invalid
+			}
+			items := make(map[string]ax.Value, value.Len())
+			for entry := value.MapRange(); entry.Next(); {
+				item, err := pairData(entry.Value(), active)
+				if err != nil {
+					return nil, err
+				}
+				items[entry.Key().String()] = item
+			}
+			return items, nil
+		}
+		items := make([]ax.Value, value.Len())
+		for index := range items {
+			item, err := pairData(value.Index(index), active)
+			if err != nil {
+				return nil, err
+			}
+			items[index] = item
+		}
+		return items, nil
+	case reflect.String:
+		return value.String(), nil
+	case reflect.Bool:
+		return value.Bool(), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return value.Int(), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		n := value.Uint()
+		if n > math.MaxInt64 {
+			return nil, invalid
+		}
+		return int64(n), nil
+	case reflect.Float32, reflect.Float64:
+		return value.Float(), nil
+	default:
+		return nil, invalid
+	}
+}
+
+// Compare evaluates named policies in order against the first, using the test
+// split by default. Task snapshots, including references, stay inside the run.
+func (e Environment[W]) Compare(ctx context.Context, policies []ComparisonPolicy[W], options ComparisonOptions) ([]map[string]ax.Value, error) {
+	if len(policies) == 0 {
+		return nil, errors.New("Supply at least one policy")
+	}
+	names := make(map[string]bool, len(policies))
+	for _, policy := range policies {
+		if names[policy.Name] || policy.Run == nil {
+			return nil, errors.New("expected distinct named comparison policies")
+		}
+		names[policy.Name] = true
+	}
+	split := options.Split
+	if split == "" {
+		split = "test"
+	}
+	examples, err := e.Examples(split)
+	if err != nil {
+		return nil, err
+	}
+	snapshots := map[string]ax.Value{}
+	rows := make([]map[string]ax.Value, 0, len(policies))
+	var baseline []ax.Value
+	for _, policy := range policies {
+		runs := make([]ax.Value, 0, len(examples))
+		for _, example := range examples {
+			scenario, err := ParseScenario(example)
+			if err != nil {
+				return nil, err
+			}
+			err = e.withTask(ctx, scenario, func(world W, task Task) error {
+				if options.VerifyPairs {
+					active := make(map[pairContainer]bool)
+					input, err := pairData(reflect.ValueOf(task.Input), active)
+					if err != nil {
+						return err
+					}
+					reference, err := pairData(reflect.ValueOf(task.Expected), active)
+					if err != nil {
+						return err
+					}
+					if err := ax.VerifyEnvironmentPair(snapshots, example, input, reference); err != nil {
+						return err
+					}
+				}
+				var mu sync.Mutex
+				turns := []map[string]ax.Value{}
+				forward := map[string]ax.Value{"onTurnRecord": ax.AxTurnRecordFn(func(turn map[string]ax.Value) error {
+					mu.Lock()
+					defer mu.Unlock()
+					turns = append(turns, snapshotInput(turn))
+					return nil
+				})}
+				prediction, err := policy.Run(ctx, world, scenario, snapshotInput(task.Input), forward)
+				if err != nil {
+					return err
+				}
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				mu.Lock()
+				records := slices.Clone(turns)
+				mu.Unlock()
+				verification := Task{Input: snapshotInput(task.Input), Expected: task.Expected}
+				if task.Expected != nil {
+					verification.Expected = snapshotValue(reflect.ValueOf(task.Expected)).Interface()
+				}
+				verdict, err := e.Verify(ctx, world, verification, prediction, records)
+				if err != nil {
+					return err
+				}
+				result, err := Grade(prediction, verdict)
+				if err != nil {
+					return err
+				}
+				checks := map[string]ax.Value{}
+				for name, passed := range verdict.Checks {
+					checks[name] = passed
+				}
+				runs = append(runs, map[string]ax.Value{"scenario": example, "score": result.Score,
+					"prediction": prediction, "checks": checks, "passed": result.Info["passed"], "info": result.Info, "turns": records})
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		if baseline == nil {
+			baseline = runs
+		}
+		row, err := ax.SummarizeEnvironmentComparison(policy.Name, runs, baseline, options.VerifyPairs)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
 func (e Environment[W]) bounds(split string) (uint32, uint32, uint32, error) {
 	off, err := offset(split)
 	count, d := e.Count, e.Difficulty

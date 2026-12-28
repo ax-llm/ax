@@ -1,11 +1,11 @@
 {
   "target": "rust",
   "enforced": true,
-  "emitted_functions": 1277,
+  "emitted_functions": 1281,
   "files": {
     "src/lib.rs": {
-      "emitted_lines": 127528,
-      "total_lines": 170540
+      "emitted_lines": 127952,
+      "total_lines": 170969
     }
   }
 }

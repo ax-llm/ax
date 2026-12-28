@@ -31618,6 +31618,11 @@ fn core_math_is_finite(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     Ok(CoreValue::Bool(core_number_arg(args, 0)?.is_finite()))
 }
 
+fn core_math_is_negative_zero(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    let value = core_number_arg(args, 0)?;
+    Ok(CoreValue::Bool(value == 0.0 && value.is_sign_negative()))
+}
+
 fn core_math_floor(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     Ok(CoreValue::Num(core_number_arg(args, 0)?.floor()))
 }
@@ -118858,6 +118863,107 @@ fn _agent_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _environment_validate_pair_data(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_validate_pair_data");
+    let mut v_value = core_arg(args, 0);
+    let mut v_ancestors = core_arg(args, 1);
+    let mut v_ancestor = CoreValue::Null;
+    let mut v_branch = CoreValue::Null;
+    let mut v_container = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_field = CoreValue::Null;
+    let mut v_finite = CoreValue::Null;
+    let mut v_is_boolean = CoreValue::Null;
+    let mut v_is_null = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_list = CoreValue::Null;
+    let mut v_negative_zero = CoreValue::Null;
+    let mut v_number = CoreValue::Null;
+    let mut v_object = CoreValue::Null;
+    let mut v_regular = CoreValue::Null;
+    let mut v_same = CoreValue::Null;
+    let mut v_scalar = CoreValue::Null;
+    let mut v_string = CoreValue::Null;
+    let mut v_text_key = CoreValue::Null;
+    let mut v_valid_number = CoreValue::Null;
+    v_is_null = core_type_is(&v_value, CoreValue::from("null"));
+    v_string = core_type_is(&v_value, CoreValue::from("string"));
+    v_is_boolean = core_type_is(&v_value, CoreValue::from("boolean"));
+    v_scalar = core_or(&[v_is_null.clone(), v_string.clone()])?;
+    v_scalar = core_or(&[v_scalar.clone(), v_is_boolean.clone()])?;
+    if core_truthy(&v_scalar) {
+        return Ok(CoreValue::Null);
+    }
+    v_number = core_type_is(&v_value, CoreValue::from("number"));
+    if core_truthy(&v_number) {
+        v_finite = core_math_is_finite(&[v_value.clone()])?;
+        v_negative_zero = core_math_is_negative_zero(&[v_value.clone()])?;
+        v_regular = core_not(&[v_negative_zero.clone()])?;
+        v_valid_number = core_and(&[v_finite.clone(), v_regular.clone()])?;
+        if core_truthy(&v_valid_number) {
+            return Ok(CoreValue::Null);
+        }
+        v_error = core_runtime_error(&[CoreValue::from(
+            "verifyPairs requires plain JSON data for input and reference",
+        )])?;
+        return Err(core_as_error(&v_error));
+    }
+    v_list = core_type_is(&v_value, CoreValue::from("list"));
+    v_object = core_type_is(&v_value, CoreValue::from("object"));
+    v_container = core_or(&[v_list.clone(), v_object.clone()])?;
+    if core_truthy(&v_container) {
+    } else {
+        v_error = core_runtime_error(&[CoreValue::from(
+            "verifyPairs requires plain JSON data for input and reference",
+        )])?;
+        return Err(core_as_error(&v_error));
+    }
+    v_branch = CoreValue::new_list();
+    for v_ancestor in core_iter(&v_ancestors)? {
+        let mut v_ancestor = v_ancestor;
+        v_same = core_same_reference(&[v_value.clone(), v_ancestor.clone()])?;
+        if core_truthy(&v_same) {
+            v_error = core_runtime_error(&[CoreValue::from(
+                "verifyPairs requires plain JSON data for input and reference",
+            )])?;
+            return Err(core_as_error(&v_error));
+        }
+        core_append(&v_branch, v_ancestor.clone())?;
+    }
+    core_append(&v_branch, v_value.clone())?;
+    if core_truthy(&v_list) {
+        for v_item in core_iter(&v_value)? {
+            let mut v_item = v_item;
+            _environment_validate_pair_data(&[v_item.clone(), v_branch.clone()])?;
+        }
+    } else {
+        v_keys = core_map_keys(&[v_value.clone()])?;
+        for v_key in core_iter(&v_keys)? {
+            let mut v_key = v_key;
+            v_text_key = core_type_is(&v_key, CoreValue::from("string"));
+            if core_truthy(&v_text_key) {
+            } else {
+                v_error = core_runtime_error(&[CoreValue::from(
+                    "verifyPairs requires plain JSON data for input and reference",
+                )])?;
+                return Err(core_as_error(&v_error));
+            }
+            v_field = core_get(&v_value, &v_key.clone(), CoreValue::Null);
+            _environment_validate_pair_data(&[v_field.clone(), v_branch.clone()])?;
+        }
+    }
+    return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _optimization_component(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_optimization_component");
     let mut v_id = core_arg(args, 0);
@@ -118945,6 +119051,329 @@ fn _optimized_artifact(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_out, CoreValue::from("provenance"), v_provenance.clone())?;
     core_set(&v_out, CoreValue::from("evidence"), v_evidence.clone())?;
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_verify_pair(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_verify_pair");
+    let mut v_snapshots = core_arg(args, 0);
+    let mut v_scenario = core_arg(args, 1);
+    let mut v_input = core_arg(args, 2);
+    let mut v_reference = core_arg(args, 3);
+    let mut v_ancestors = CoreValue::Null;
+    let mut v_changed = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_first = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_pair = CoreValue::Null;
+    let mut v_previous = CoreValue::Null;
+    let mut v_seed = CoreValue::Null;
+    let mut v_snapshot = CoreValue::Null;
+    let mut v_split = CoreValue::Null;
+    v_pair = CoreValue::new_list();
+    core_append(&v_pair, v_input.clone())?;
+    core_append(&v_pair, v_reference.clone())?;
+    v_ancestors = CoreValue::new_list();
+    _environment_validate_pair_data(&[v_pair.clone(), v_ancestors.clone()])?;
+    v_snapshot = core_json_stable_stringify(&[v_pair.clone()])?;
+    v_seed = core_get(&v_scenario, &CoreValue::from("seed"), CoreValue::Null);
+    v_split = core_get(&v_scenario, &CoreValue::from("split"), CoreValue::Null);
+    v_key = core_string_format(&[CoreValue::from("{}"), v_seed.clone()])?;
+    v_previous = core_get(&v_snapshots, &v_key.clone(), CoreValue::Null);
+    v_first = core_is_none(&[v_previous.clone()])?;
+    if core_truthy(&v_first) {
+        core_set(&v_snapshots, v_key.clone(), v_snapshot.clone())?;
+    } else {
+        v_changed = core_ne(&[v_previous.clone(), v_snapshot.clone()])?;
+        if core_truthy(&v_changed) {
+            v_message = core_string_format(&[
+                CoreValue::from(
+                    "Scenario did not reproduce its input and reference for {} seed {}",
+                ),
+                v_split.clone(),
+                v_seed.clone(),
+            ])?;
+            v_error = core_runtime_error(&[v_message.clone()])?;
+            return Err(core_as_error(&v_error));
+        }
+    }
+    return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_compare_row(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_compare_row");
+    let mut v_name = core_arg(args, 0);
+    let mut v_runs = core_arg(args, 1);
+    let mut v_baseline = core_arg(args, 2);
+    let mut v_verify = core_arg(args, 3);
+    let mut v_baseline_count = CoreValue::Null;
+    let mut v_before = CoreValue::Null;
+    let mut v_change = CoreValue::Null;
+    let mut v_changed = CoreValue::Null;
+    let mut v_changes = CoreValue::Null;
+    let mut v_check = CoreValue::Null;
+    let mut v_checks = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_different_count = CoreValue::Null;
+    let mut v_direction = CoreValue::Null;
+    let mut v_down = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_first = CoreValue::Null;
+    let mut v_flip = CoreValue::Null;
+    let mut v_improvements = CoreValue::Null;
+    let mut v_index = CoreValue::Null;
+    let mut v_interval = CoreValue::Null;
+    let mut v_invalid = CoreValue::Null;
+    let mut v_is_pass = CoreValue::Null;
+    let mut v_loss = CoreValue::Null;
+    let mut v_loss_delta = CoreValue::Null;
+    let mut v_losses = CoreValue::Null;
+    let mut v_mean_score = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_n = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_new_check = CoreValue::Null;
+    let mut v_new_score = CoreValue::Null;
+    let mut v_old = CoreValue::Null;
+    let mut v_old_score = CoreValue::Null;
+    let mut v_pass_rate = CoreValue::Null;
+    let mut v_passed = CoreValue::Null;
+    let mut v_present = CoreValue::Null;
+    let mut v_prior_checks = CoreValue::Null;
+    let mut v_prior_n = CoreValue::Null;
+    let mut v_prior_names = CoreValue::Null;
+    let mut v_regressions = CoreValue::Null;
+    let mut v_reject_count = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    let mut v_scenario = CoreValue::Null;
+    let mut v_score = CoreValue::Null;
+    let mut v_seed = CoreValue::Null;
+    let mut v_seeds = CoreValue::Null;
+    let mut v_split = CoreValue::Null;
+    let mut v_ties = CoreValue::Null;
+    let mut v_ties_left = CoreValue::Null;
+    let mut v_unpaired = CoreValue::Null;
+    let mut v_up = CoreValue::Null;
+    let mut v_was_pass = CoreValue::Null;
+    let mut v_win = CoreValue::Null;
+    let mut v_wins = CoreValue::Null;
+    v_count = core_len(&[v_runs.clone()])?;
+    v_baseline_count = core_len(&[v_baseline.clone()])?;
+    v_empty = core_eq(&[v_count.clone(), CoreValue::Num(0f64)])?;
+    v_unpaired = core_ne(&[v_count.clone(), v_baseline_count.clone()])?;
+    v_invalid = core_or(&[v_empty.clone(), v_unpaired.clone()])?;
+    if core_truthy(&v_invalid) {
+        v_error = core_runtime_error(&[CoreValue::from(
+            "comparison requires matching runs and baseline cases",
+        )])?;
+        return Err(core_as_error(&v_error));
+    }
+    v_changes = CoreValue::new_map();
+    v_passed = CoreValue::Num(0f64);
+    v_improvements = CoreValue::Num(0f64);
+    v_regressions = CoreValue::Num(0f64);
+    v_wins = CoreValue::Num(0f64);
+    v_losses = CoreValue::Num(0f64);
+    v_score = CoreValue::Num(0f64);
+    v_index = CoreValue::Num(0f64);
+    for v_run in core_iter(&v_runs)? {
+        let mut v_run = v_run;
+        v_before = core_get(&v_baseline, &v_index.clone(), CoreValue::Null);
+        v_scenario = core_get(&v_run, &CoreValue::from("scenario"), CoreValue::Null);
+        v_seed = core_get(&v_scenario, &CoreValue::from("seed"), CoreValue::Null);
+        v_split = core_get(&v_scenario, &CoreValue::from("split"), CoreValue::Null);
+        v_checks = core_get(&v_run, &CoreValue::from("checks"), CoreValue::Null);
+        v_prior_checks = core_get(&v_before, &CoreValue::from("checks"), CoreValue::Null);
+        v_names = core_map_keys(&[v_checks.clone()])?;
+        v_n = core_len(&[v_names.clone()])?;
+        v_prior_names = core_map_keys(&[v_prior_checks.clone()])?;
+        v_prior_n = core_len(&[v_prior_names.clone()])?;
+        v_message = core_string_format(&[
+            CoreValue::from("Required checks changed for {} seed {}"),
+            v_split.clone(),
+            v_seed.clone(),
+        ])?;
+        v_different_count = core_ne(&[v_n.clone(), v_prior_n.clone()])?;
+        v_reject_count = core_and(&[v_verify.clone(), v_different_count.clone()])?;
+        if core_truthy(&v_reject_count) {
+            v_error = core_runtime_error(&[v_message.clone()])?;
+            return Err(core_as_error(&v_error));
+        }
+        for v_check in core_iter(&v_names)? {
+            let mut v_check = v_check;
+            v_present = core_map_contains(&[v_prior_checks.clone(), v_check.clone()])?;
+            if core_truthy(&v_present) {
+            } else {
+                if core_truthy(&v_verify) {
+                    v_error = core_runtime_error(&[v_message.clone()])?;
+                    return Err(core_as_error(&v_error));
+                }
+                continue;
+            }
+            v_old = core_get(&v_prior_checks, &v_check.clone(), CoreValue::Null);
+            v_new_check = core_get(&v_checks, &v_check.clone(), CoreValue::Null);
+            v_changed = core_ne(&[v_old.clone(), v_new_check.clone()])?;
+            if core_truthy(&v_changed) {
+                v_change = core_get(&v_changes, &v_check.clone(), CoreValue::Null);
+                v_first = core_is_none(&[v_change.clone()])?;
+                if core_truthy(&v_first) {
+                    v_change = CoreValue::new_map();
+                    v_up = CoreValue::new_list();
+                    v_down = CoreValue::new_list();
+                    core_set(&v_change, CoreValue::from("improvements"), v_up.clone())?;
+                    core_set(&v_change, CoreValue::from("regressions"), v_down.clone())?;
+                    core_set(&v_changes, v_check.clone(), v_change.clone())?;
+                }
+                v_direction = CoreValue::from("regressions");
+                if core_truthy(&v_new_check) {
+                    v_direction = CoreValue::from("improvements");
+                }
+                v_seeds = core_get(&v_change, &v_direction.clone(), CoreValue::Null);
+                core_append(&v_seeds, v_seed.clone())?;
+            }
+        }
+        v_was_pass = core_get(&v_before, &CoreValue::from("passed"), CoreValue::Null);
+        v_is_pass = core_get(&v_run, &CoreValue::from("passed"), CoreValue::Null);
+        v_flip = core_ne(&[v_was_pass.clone(), v_is_pass.clone()])?;
+        if core_truthy(&v_is_pass) {
+            v_passed = core_add(&[v_passed.clone(), CoreValue::Num(1f64)])?;
+        }
+        if core_truthy(&v_flip) {
+            if core_truthy(&v_is_pass) {
+                v_improvements = core_add(&[v_improvements.clone(), CoreValue::Num(1f64)])?;
+            } else {
+                v_regressions = core_add(&[v_regressions.clone(), CoreValue::Num(1f64)])?;
+            }
+        }
+        v_old_score = core_get(&v_before, &CoreValue::from("score"), CoreValue::Null);
+        v_new_score = core_get(&v_run, &CoreValue::from("score"), CoreValue::Null);
+        v_win = core_gt(&[v_new_score.clone(), v_old_score.clone()])?;
+        v_loss = core_lt(&[v_new_score.clone(), v_old_score.clone()])?;
+        if core_truthy(&v_win) {
+            v_wins = core_add(&[v_wins.clone(), CoreValue::Num(1f64)])?;
+        }
+        if core_truthy(&v_loss) {
+            v_losses = core_add(&[v_losses.clone(), CoreValue::Num(1f64)])?;
+        }
+        v_score = core_add(&[v_score.clone(), v_new_score.clone()])?;
+        v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
+    }
+    v_result = CoreValue::new_map();
+    v_pass_rate = core_div(&[v_passed.clone(), v_index.clone()])?;
+    v_mean_score = core_div(&[v_score.clone(), v_index.clone()])?;
+    v_ties_left = core_mul(&[v_wins.clone(), CoreValue::Num(-1f64)])?;
+    v_ties_left = core_add(&[v_index.clone(), v_ties_left.clone()])?;
+    v_loss_delta = core_mul(&[v_losses.clone(), CoreValue::Num(-1f64)])?;
+    v_ties = core_add(&[v_ties_left.clone(), v_loss_delta.clone()])?;
+    v_interval = _environment_wilson_interval(&[v_pass_rate.clone(), v_index.clone()])?;
+    core_set(&v_result, CoreValue::from("name"), v_name.clone())?;
+    core_set(&v_result, CoreValue::from("runs"), v_runs.clone())?;
+    core_set(&v_result, CoreValue::from("passed"), v_passed.clone())?;
+    core_set(&v_result, CoreValue::from("passRate"), v_pass_rate.clone())?;
+    core_set(
+        &v_result,
+        CoreValue::from("meanScore"),
+        v_mean_score.clone(),
+    )?;
+    core_set(&v_result, CoreValue::from("pairedCases"), v_index.clone())?;
+    core_set(&v_result, CoreValue::from("interval"), v_interval.clone())?;
+    core_set(
+        &v_result,
+        CoreValue::from("improvements"),
+        v_improvements.clone(),
+    )?;
+    core_set(
+        &v_result,
+        CoreValue::from("regressions"),
+        v_regressions.clone(),
+    )?;
+    core_set(&v_result, CoreValue::from("wins"), v_wins.clone())?;
+    core_set(&v_result, CoreValue::from("losses"), v_losses.clone())?;
+    core_set(&v_result, CoreValue::from("ties"), v_ties.clone())?;
+    core_set(
+        &v_result,
+        CoreValue::from("checkChanges"),
+        v_changes.clone(),
+    )?;
+    return Ok(v_result.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _environment_wilson_interval(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_environment_wilson_interval");
+    let mut v_rate = core_arg(args, 0);
+    let mut v_count = core_arg(args, 1);
+    let mut v_adjustment = CoreValue::Null;
+    let mut v_centre = CoreValue::Null;
+    let mut v_centre_num = CoreValue::Null;
+    let mut v_clamp_hi = CoreValue::Null;
+    let mut v_clamp_lo = CoreValue::Null;
+    let mut v_denominator = CoreValue::Null;
+    let mut v_deviation = CoreValue::Null;
+    let mut v_failure_rate = CoreValue::Null;
+    let mut v_half = CoreValue::Null;
+    let mut v_hi = CoreValue::Null;
+    let mut v_interval = CoreValue::Null;
+    let mut v_lo = CoreValue::Null;
+    let mut v_margin = CoreValue::Null;
+    let mut v_neg_margin = CoreValue::Null;
+    let mut v_neg_rate = CoreValue::Null;
+    let mut v_quarter = CoreValue::Null;
+    let mut v_variance = CoreValue::Null;
+    let mut v_width = CoreValue::Null;
+    let mut v_z2 = CoreValue::Null;
+    v_z2 = core_mul(&[CoreValue::Num(1.96f64), CoreValue::Num(1.96f64)])?;
+    v_adjustment = core_div(&[v_z2.clone(), v_count.clone()])?;
+    v_denominator = core_add(&[CoreValue::Num(1f64), v_adjustment.clone()])?;
+    v_half = core_mul(&[v_adjustment.clone(), CoreValue::Num(0.5f64)])?;
+    v_centre_num = core_add(&[v_rate.clone(), v_half.clone()])?;
+    v_centre = core_div(&[v_centre_num.clone(), v_denominator.clone()])?;
+    v_neg_rate = core_mul(&[v_rate.clone(), CoreValue::Num(-1f64)])?;
+    v_failure_rate = core_add(&[CoreValue::Num(1f64), v_neg_rate.clone()])?;
+    v_variance = core_mul(&[v_rate.clone(), v_failure_rate.clone()])?;
+    v_quarter = core_mul(&[v_adjustment.clone(), CoreValue::Num(0.25f64)])?;
+    v_variance = core_add(&[v_variance.clone(), v_quarter.clone()])?;
+    v_variance = core_div(&[v_variance.clone(), v_count.clone()])?;
+    v_deviation = core_math_sqrt(&[v_variance.clone()])?;
+    v_width = core_mul(&[CoreValue::Num(1.96f64), v_deviation.clone()])?;
+    v_margin = core_div(&[v_width.clone(), v_denominator.clone()])?;
+    v_neg_margin = core_mul(&[v_margin.clone(), CoreValue::Num(-1f64)])?;
+    v_lo = core_add(&[v_centre.clone(), v_neg_margin.clone()])?;
+    v_hi = core_add(&[v_centre.clone(), v_margin.clone()])?;
+    v_clamp_lo = core_lt(&[v_lo.clone(), CoreValue::Num(0f64)])?;
+    if core_truthy(&v_clamp_lo) {
+        v_lo = CoreValue::Num(0f64);
+    }
+    v_clamp_hi = core_gt(&[v_hi.clone(), CoreValue::Num(1f64)])?;
+    if core_truthy(&v_clamp_hi) {
+        v_hi = CoreValue::Num(1f64);
+    }
+    v_interval = CoreValue::new_list();
+    core_append(&v_interval, v_lo.clone())?;
+    core_append(&v_interval, v_hi.clone())?;
+    return Ok(v_interval.clone());
 }
 
 #[allow(
@@ -167534,7 +167963,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1277 of 1277 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1281 of 1281 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

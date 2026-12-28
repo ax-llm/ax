@@ -311,6 +311,7 @@ var coreIntrinsicJava = map[CoreIntrinsic]string{
 	IntrinsicStringUTF16Units:          "Core.stringUTF16Units",
 	IntrinsicStringUTF8Length:          "Core.stringUTF8Length",
 	IntrinsicMathIsFinite:              "Core.mathIsFinite",
+	IntrinsicMathIsNegativeZero:        "Core.mathIsNegativeZero",
 	IntrinsicMathFloor:                 "Core.mathFloor",
 	IntrinsicMathLog:                   "Core.mathLog",
 	IntrinsicMathExp:                   "Core.mathExp",

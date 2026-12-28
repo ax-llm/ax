@@ -853,9 +853,29 @@ class EnvironmentTest(unittest.TestCase):
         env = self.make(count=1, teardown=closed.append,
                         generate_task=lambda *_: ({"question": "Two plus three?"}, next(answers)))
         answer = lambda _: "Answer: 5"
-        with self.assertRaisesRegex(ValueError, "^task changed between checkpoints$"):
+        with self.assertRaisesRegex(ValueError, "^Scenario did not reproduce its input and reference for test seed 2$"):
             env.compare({"base": answer, "same": answer}, verify_pairs=True)
         self.assertEqual(len(closed), 2)
+
+    def test_verified_environment_comparison_reports_check_changes(self):
+        def verify(prediction, expected, **_):
+            amount = prediction["answer"]
+            return {"amount": amount == expected, **({"stable": True} if amount != 0 else {})}
+
+        env = self.make(verify=verify, generate_task=lambda _, case: (
+            {"question": "How many?"}, 5 if case["seed"] == 1 else 4))
+        # The model policy chooses from each run's turn, without seeing the private total.
+        baseline = iter(["Answer: 4", "Answer: 4", "Answer: 4"])
+        candidate = iter(["Answer: 5", "Answer: 5", "Answer: 4"])
+        report = env.compare({"base": lambda _: next(baseline), "candidate": lambda _: next(candidate)},
+                             split="validation", verify_pairs=True)["candidate"]
+        self.assertEqual([run.example["seed"] for run in report["runs"]], [1, 4, 7])
+        self.assertEqual(report["check_changes"], {"amount": {"improvements": [1], "regressions": [4]}})
+        with self.assertRaisesRegex(ValueError, "^Required checks changed for test seed 2$"):
+            env.compare({"base": lambda _: "Answer: 4", "candidate": lambda _: "Answer: 0"}, verify_pairs=True)
+        env.generate_task = lambda *_: ({"question": "How many?"}, {"private": -0.0})
+        with self.assertRaisesRegex(ValueError, "^verifyPairs requires plain JSON data for input and reference$"):
+            env.compare({"base": lambda _: self.fail("policy ran on invalid data")}, verify_pairs=True)
 
     def test_named_comparison_requires_unique_held_out_cases_and_stable_ids(self):
         from axllm.train import compare_checkpoints

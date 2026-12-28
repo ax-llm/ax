@@ -194,7 +194,7 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
                         *, concurrency: int = 1, artifacts: Mapping | None = None,
                         metrics: Mapping[str, Callable] | None = None,
                         case_key: Callable[[Mapping], str] | None = None, held_out: bool = False,
-                        verify_pairs: bool = False, **kwargs) -> dict:
+                        verify_pairs: bool = False, split: str = "test", **kwargs) -> dict:
     """Fail fast on incomplete pairs. Use distinct test seeds per independent comparison.
 
     Artifacts are local optimization results or names registered by the remote host.
@@ -202,16 +202,22 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
     For named cases without seeds, supply a unique string case_key and held_out=True.
     With verify_pairs, compare local inputs and references privately, or require the
     same opaque metadata.task_id from the host on every attempt at a case.
+    Local environments may explicitly select a different split.
     """
-    from . import pass_rate_interval, rollout, _is_remote
+    from . import rollout, _is_remote
+    from ..agent import _environment_compare_row, _environment_verify_pair
 
     cases = [copy.deepcopy(dict(ex)) for ex in examples]
     if not cases or not policies:
         raise ValueError("checkpoint comparison requires policies and held-out test scenarios")
+    if split != "test" and (not isinstance(program, Environment) or case_key is not None):
+        raise ValueError("explicit splits require a local seeded environment")
     if case_key is None:
         keys = [validate_scenario(case)["seed"] for case in cases]
-        if any(case["split"] != "test" for case in cases):
-            raise ValueError("checkpoint comparison requires held-out test scenarios")
+        if any(case["split"] != split for case in cases):
+            if split == "test":
+                raise ValueError("checkpoint comparison requires held-out test scenarios")
+            raise ValueError("checkpoint comparison scenarios must match the requested split")
         if len(set(keys)) != len(keys):
             raise ValueError("use distinct test seeds")
     else:
@@ -227,12 +233,13 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
     candidates = {name: program.with_optimization(artifacts[name]) if artifacts and name in artifacts
                   else program for name in policies}
     results = {}
-    baseline = None
+    baseline_rows = None
     identities = {}
+    snapshots = {}
 
     def check_pair(key, identity):
         # Cases have distinct keys and each checkpoint finishes before the next starts.
-        if baseline is None:
+        if baseline_rows is None:
             identities[key] = identity
         elif identities[key] != identity:
             raise ValueError("task changed between checkpoints")
@@ -243,7 +250,10 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
 
         def generate(world, case):
             inputs, expected = env.generate_task(world, case)
-            check_pair(case["seed"], copy.deepcopy((inputs, expected)))
+            try:
+                _environment_verify_pair(snapshots, case, inputs, expected)
+            except RuntimeError as error:
+                raise ValueError(str(error)) from None
             return inputs, expected
 
         checked.generate_task = generate
@@ -271,18 +281,29 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
 
         pairs = _parallel(evaluate, indexed, concurrency)
         runs = [r for r, _ in pairs]
-        if baseline is None:
-            baseline = runs
-        passed = sum(map(_passed, runs))
-        changes = [a.score - b.score for a, b in zip(runs, baseline)]
-        flips = [int(_passed(a)) - int(_passed(b)) for a, b in zip(runs, baseline)]
+        rows = [
+            {
+                "scenario": {"seed": key, "split": split},
+                "checks": run.info.get("checks") or {},
+                "passed": _passed(run),
+                "score": run.score,
+            }
+            for key, run in zip(keys, runs)
+        ]
+        if baseline_rows is None:
+            baseline_rows = rows
+        try:
+            comparisons = _environment_compare_row(name, rows, baseline_rows, verify_pairs and local)
+        except RuntimeError as error:
+            raise ValueError(str(error)) from None
         completions = [t.completion for r in runs for t in r.turns if t.completion is not None]
         results[name] = {
-            "passed": passed, "total": len(runs), "paired_cases": len(runs),
-            "pass_rate": passed / len(runs), "interval": pass_rate_interval(passed, len(runs)),
+            "passed": comparisons["passed"], "total": len(runs), "paired_cases": comparisons["pairedCases"],
+            "pass_rate": comparisons["passRate"], "interval": tuple(comparisons["interval"]),
             "mean_score": math.fsum(r.score / len(runs) for r in runs),
-            "wins": sum(d > 0 for d in changes), "losses": sum(d < 0 for d in changes),
-            "ties": changes.count(0), "improvements": flips.count(1), "regressions": flips.count(-1),
+            "wins": comparisons["wins"], "losses": comparisons["losses"], "ties": comparisons["ties"],
+            "improvements": comparisons["improvements"], "regressions": comparisons["regressions"],
+            "check_changes": comparisons["checkChanges"],
             "prompt_tokens": _stage_tokens(completions, "prompt_tokens"),
             "completion_tokens": _stage_tokens(completions, "completion_tokens"),
             **usage.totals(),
@@ -376,8 +397,8 @@ class Environment:
         return _parallel(lambda case: rollout(self, case, policy=policy, **kwargs),
                          self.examples(split), concurrency)
 
-    def compare(self, policies, **kwargs):
-        return compare_checkpoints(self, policies, self.examples("test"), **kwargs)
+    def compare(self, policies, *, split="test", **kwargs):
+        return compare_checkpoints(self, policies, self.examples(split), split=split, **kwargs)
 
     def collect(self, policy, **kwargs):
         from . import sft_records

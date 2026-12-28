@@ -230,6 +230,9 @@ final class Core {
     return (double) rules.getOffset(java.time.Instant.ofEpochSecond(seconds)).getTotalSeconds();
   }
   static Object mathIsFinite(Object value) { return Double.isFinite(asDouble(value)); }
+  static Object mathIsNegativeZero(Object value) {
+    return Double.doubleToLongBits(asDouble(value)) == Double.doubleToLongBits(-0.0);
+  }
   static Object mathFloor(Object value) { return Math.floor(asDouble(value)); }
   static Object mathLog(Object value) { return Math.log(asDouble(value)); }
   static Object mathExp(Object value) { return Math.exp(asDouble(value)); }

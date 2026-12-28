@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -367,6 +369,63 @@ func TestAStepWaitingWhenItsEpisodeIsAbandonedGets410(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the waiting step never answered")
+	}
+}
+
+func TestVerifiedEnvironmentComparison(t *testing.T) {
+	opened, closed, ran := 0, 0, 0
+	drift := false
+	env := Environment[struct{}]{
+		Count: 2,
+		Setup: func(context.Context, Scenario) (struct{}, error) { opened++; return struct{}{}, nil },
+		GenerateTask: func(_ context.Context, _ struct{}, scenario Scenario) (Task, error) {
+			private := []string{"private", fmt.Sprint(scenario.Seed)}
+			if drift && opened > 2 {
+				slices.Reverse(private)
+			}
+			return Task{Input: map[string]any{"items": []map[string]int{{"id": 7}}}, Expected: private}, nil
+		},
+		Verify: func(_ context.Context, _ struct{}, task Task, prediction any, _ []map[string]any) (Verdict, error) {
+			if task.Input["items"].([]map[string]int)[0]["id"] != 7 {
+				t.Fatal("policy changed verifier input")
+			}
+			task.Expected.([]string)[0] = "verifier consumed it"
+			if prediction == "renamed" {
+				return Verdict{Checks: map[string]bool{"other": true}}, nil
+			}
+			return Verdict{Checks: map[string]bool{"required": prediction == true}}, nil
+		},
+		Teardown: func(context.Context, struct{}) error { closed++; return nil },
+	}
+	policy := func(name string, passingSeed uint32) ComparisonPolicy[struct{}] {
+		return ComparisonPolicy[struct{}]{Name: name, Run: func(_ context.Context, _ struct{}, scenario Scenario, input, _ map[string]any) (any, error) {
+			ran++
+			input["items"].([]map[string]int)[0]["id"] = 9
+			return scenario.Seed == passingSeed, nil
+		}}
+	}
+	policies := []ComparisonPolicy[struct{}]{policy("base", 4), policy("candidate", 1)}
+	options := ComparisonOptions{Split: "validation", VerifyPairs: true}
+	rows, err := env.Compare(context.Background(), policies, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes, _ := json.Marshal(rows[1]["checkChanges"])
+	if !strings.Contains(string(changes), `"improvements":[1]`) || !strings.Contains(string(changes), `"regressions":[4]`) || closed != 4 {
+		t.Fatalf("expected paired validation changes and four closed worlds, got %s, closed %d", changes, closed)
+	}
+	opened, closed, ran, drift = 0, 0, 0, true
+	_, err = env.Compare(context.Background(), policies, options)
+	if err == nil || !strings.Contains(err.Error(), "did not reproduce its input and reference for validation seed 1") || ran != 2 || closed != 3 {
+		t.Fatalf("drift was not rejected before running the candidate: %v, ran %d, closed %d", err, ran, closed)
+	}
+	drift = false
+	policies[1].Run = func(context.Context, struct{}, Scenario, map[string]any, map[string]any) (any, error) {
+		return "renamed", nil
+	}
+	_, err = env.Compare(context.Background(), policies, ComparisonOptions{VerifyPairs: true})
+	if err == nil || !strings.Contains(err.Error(), "Required checks changed for test seed 2") {
+		t.Fatal(err)
 	}
 }
 
