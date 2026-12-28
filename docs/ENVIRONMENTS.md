@@ -29,7 +29,7 @@ Each policy sees the same test seeds. Check the pass rate, Wilson interval, fail
 
 Give a coding agent the [ax-improve guide](../src/ax/skills/ax-improve.md) and a failing case. In an installed project Codex can read `node_modules/@ax-llm/ax/skills/ax-improve.md` directly. Claude's default `ax-llm` skill bundles it at `.claude/skills/ax-llm/references/ax-improve.md`. For a separate Claude skill, run `npx @ax-llm/ax setup-claude --skill ax-improve`.
 
-For a reproducible bug in code, fix it through the existing entry point and add a small regression test with local fakes. Use the paired comparison below when you need to measure behavior across more cases or compare model-dependent changes.
+For a reproducible bug in code, fix it through the existing entry point and add a small regression test with simulated services. Use the paired comparison below when you need to measure behavior across more cases or compare model-dependent changes.
 
 Try the [offline regression](../src/examples/ax-improve-offline.ts) from the repository root after building Ax.
 
