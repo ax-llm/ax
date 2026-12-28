@@ -1,0 +1,155 @@
+{
+  "expected_deltas": [
+    {
+      "delta": {
+        "thought": "Earlier thought. "
+      },
+      "index": 0,
+      "version": 0
+    },
+    {
+      "delta": {
+        "thought": "Cut off. "
+      },
+      "index": 0,
+      "version": 0
+    },
+    {
+      "delta": {
+        "answer": "par"
+      },
+      "index": 0,
+      "version": 0
+    },
+    {
+      "delta": {
+        "answer": "wh",
+        "thought": "Earlier thought. "
+      },
+      "index": 0,
+      "version": 1
+    },
+    {
+      "delta": {
+        "answer": "ole"
+      },
+      "index": 0,
+      "version": 1
+    }
+  ],
+  "expected_last_request_tail": [
+    {
+      "role": "function"
+    }
+  ],
+  "expected_output": {
+    "answer": "whole",
+    "thought": "Earlier thought. "
+  },
+  "expected_request_count": 3,
+  "expected_tool_calls": [
+    {
+      "args": {
+        "key": "a"
+      },
+      "name": "lookup"
+    }
+  ],
+  "input": {
+    "question": "Status?"
+  },
+  "kind": "streaming_forward",
+  "name": "streaming-forward-infra-retry-diverges",
+  "responses": [
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "index": 0,
+              "thought": "Earlier thought. "
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "finish_reason": "function_call",
+              "function_calls": [
+                {
+                  "function": {
+                    "name": "lookup",
+                    "params": "{\"key\":\"a\"}"
+                  },
+                  "id": "call_1",
+                  "type": "function"
+                }
+              ],
+              "index": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "index": 0,
+              "thought": "Cut off. "
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "content": "Answer: par",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "error": {
+            "message": "socket hang up",
+            "type": "network"
+          }
+        }
+      ]
+    },
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "content": "Answer: wh",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "content": "ole",
+              "finish_reason": "stop",
+              "index": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "signature": "question:string -> answer:string",
+  "tools": [
+    {
+      "args": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "description": "Look up a key",
+      "name": "lookup",
+      "result": "status is green"
+    }
+  ]
+}

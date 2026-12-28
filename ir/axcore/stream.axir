@@ -3055,17 +3055,43 @@ module @ax.stream version "0.1" {
     }
   }
 
+  op ax.stream.semantic @stream_lists_share_prefix_impl {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/response/structuredDelta.ts"
+    type signature = "(list<json>, list<json>) -> bool"
+    body @entry(%left: list<json>, %right: list<json>) {
+      %end = core.call intrinsic.len(%right)
+      %index = core.let 0
+      core.for %item in %left {
+        %at_end = core.call intrinsic.gte(%index, %end)
+        core.if %at_end {
+          core.break
+        }
+        %other = core.call intrinsic.list.get(%right, %index, null)
+        %different = core.call intrinsic.ne(%item, %other)
+        core.if %different {
+          core.return false
+        }
+        %index = core.call intrinsic.add(%index, 1)
+      }
+      core.return true
+    }
+  }
+
   op ax.stream.semantic @stream_commit_delta_impl {
     attr core_kind = "func"
     attr emit_module = "gen"
     attr private = true
     tag "src/ax/dsp/generate.ts"
-    type signature = "(json, json, json) -> json"
-    body @entry(%committed: json, %current: json, %delta: json) {
+    type signature = "(json, json, json, json) -> json"
+    body @entry(%committed: json, %current: json, %delta: json, %replayed: json) {
       // The attempt's values accumulate the delta; what a consumer has not
-      // seen yet (committed) is yielded. A string that is a prefix of what
-      // was committed is a replay and yields nothing.
+      // seen yet (committed) is yielded. While replaying a dead attempt,
+      // incompatible text or list items require a fresh version.
       %effective = core.map
+      %diverged = core.let false
       %keys = core.call intrinsic.map.keys(%delta)
       core.for %key in %keys {
         %value = core.get %delta[%key]
@@ -3094,17 +3120,22 @@ module @ax.stream version "0.1" {
           core.if %replay {
             core.continue
           }
-          %changed_text = core.call intrinsic.ne(%merged, %committed_value)
-          core.if %changed_text {
-            core.set %effective[%key] = %merged
-            core.set %committed[%key] = %merged
-          }
+          %was_replayed = core.call intrinsic.map.contains(%replayed, %key)
+          %diverged = core.call intrinsic.or(%diverged, %was_replayed)
+          core.set %effective[%key] = %merged
+          core.set %committed[%key] = %merged
           core.continue
         }
         %merged_is_list = core.type_is %merged type "list"
         %committed_is_list = core.type_is %committed_value type "list"
         %both_lists = core.call intrinsic.and(%merged_is_list, %committed_is_list)
         core.if %both_lists {
+          %was_replayed = core.call intrinsic.map.contains(%replayed, %key)
+          core.if %was_replayed {
+            %same_prefix = core.call @stream_lists_share_prefix_impl(%merged, %committed_value)
+            %different_prefix = core.call intrinsic.not(%same_prefix)
+            %diverged = core.call intrinsic.or(%diverged, %different_prefix)
+          }
           %merged_count = core.call intrinsic.len(%merged)
           %committed_count = core.call intrinsic.len(%committed_value)
           %grew = core.call intrinsic.gt(%merged_count, %committed_count)
@@ -3131,7 +3162,10 @@ module @ax.stream version "0.1" {
           core.set %committed[%key] = %merged
         }
       }
-      core.return %effective
+      %result = core.map
+      core.set %result["effective"] = %effective
+      core.set %result["diverged"] = %diverged
+      core.return %result
     }
   }
 
@@ -3524,6 +3558,130 @@ module @ax.stream version "0.1" {
     }
   }
 
+  op ax.stream.semantic @stream_restart_retry_version_impl {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/generate.ts"
+    type signature = "(json) -> void throws"
+    body @entry(%ctx: json) {
+      %run = core.get %ctx["run"]
+      %control_version = core.get %ctx["control_version"]
+      %held_version = core.get %run["current_version"] default 0
+      %behind = core.call intrinsic.lt(%control_version, %held_version)
+      core.if %behind {
+        %control_version = core.let %held_version
+      }
+      %version = core.call intrinsic.add(%control_version, 1)
+      core.set %ctx["control_version"] = %version
+      %attempt = core.get %ctx["attempt"] default 0
+      %attempt_version = core.call intrinsic.add(%version, %attempt)
+      core.set %ctx["version"] = %attempt_version
+      core.set %ctx["replaying"] = false
+      %retry = core.get %ctx["retry"]
+      %yielded = core.map
+      core.set %retry["yielded"] = %yielded
+      %earlier_thought = core.get %retry["earlier_thought"]
+      %thought_field = core.get %run["thought_field"]
+      %current = core.get %ctx["current"]
+      %committed = core.get %ctx["committed"]
+      %sample_count = core.call intrinsic.len(%current)
+      %index = core.let 0
+      core.loop {
+        %done = core.call intrinsic.gte(%index, %sample_count)
+        core.if %done {
+          core.break
+        }
+        %index_key = core.call intrinsic.string.format("{}", %index)
+        %values = core.get %current[%index_key]
+        %empty = core.map
+        %committed_values = core.call intrinsic.map.merge(%empty, %values)
+        core.set %committed[%index_key] = %committed_values
+        %yielded_values = core.call intrinsic.map.merge(%empty, %values)
+        core.set %yielded[%index_key] = %yielded_values
+        %delta = core.call intrinsic.map.merge(%empty, %values)
+        %earlier = core.get %earlier_thought[%index_key] default ""
+        %carry = core.call intrinsic.ne(%earlier, "")
+        core.if %carry {
+          %thought = core.get %values[%thought_field] default ""
+          %joined = core.call intrinsic.add(%earlier, %thought)
+          core.set %delta[%thought_field] = %joined
+        }
+        core.call @stream_yield_impl(%run, %version, %index, %delta)
+        %index = core.call intrinsic.add(%index, 1)
+      }
+      core.return
+    }
+  }
+
+  op ax.stream.semantic @stream_retry_covers_values_impl {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/response/structuredDelta.ts"
+    type signature = "(json, json) -> bool"
+    body @entry(%current: json, %yielded: json) {
+      // Present fields already agree on their shared prefix. A retry that
+      // ends before replaying a field must also replace the old version.
+      %indices = core.call intrinsic.map.keys(%yielded)
+      core.for %index in %indices {
+        %earlier = core.get %yielded[%index]
+        %values = core.get %current[%index]
+        %keys = core.call intrinsic.map.keys(%earlier)
+        core.for %key in %keys {
+          %present = core.call intrinsic.map.contains(%values, %key)
+          %missing = core.call intrinsic.not(%present)
+          core.if %missing {
+            core.return false
+          }
+          %held = core.get %earlier[%key]
+          %value = core.get %values[%key]
+          %held_text = core.type_is %held type "string"
+          %held_list = core.type_is %held type "list"
+          %held_appendable = core.call intrinsic.or(%held_text, %held_list)
+          %value_text = core.type_is %value type "string"
+          %value_list = core.type_is %value type "list"
+          %value_appendable = core.call intrinsic.or(%value_text, %value_list)
+          %appendable = core.call intrinsic.and(%held_appendable, %value_appendable)
+          core.if %appendable {
+            %held_length = core.call intrinsic.len(%held)
+            %value_length = core.call intrinsic.len(%value)
+            %too_short = core.call intrinsic.lt(%value_length, %held_length)
+            core.if %too_short {
+              core.return false
+            }
+          }
+        }
+      }
+      core.return true
+    }
+  }
+
+  op ax.stream.semantic @stream_finish_retry_replay_impl {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/generate.ts"
+    type signature = "(json) -> void throws"
+    body @entry(%ctx: json) {
+      %replaying = core.get %ctx["replaying"] default false
+      core.if %replaying {
+        core.set %ctx["replaying"] = false
+        %retry = core.get %ctx["retry"]
+        %yielded = core.get %retry["yielded"]
+        %current = core.get %ctx["current"]
+        %covered = core.call @stream_retry_covers_values_impl(%current, %yielded)
+        %incomplete = core.call intrinsic.not(%covered)
+        core.if %incomplete {
+          core.call @stream_restart_retry_version_impl(%ctx)
+        }
+      }
+      core.return
+    }
+  }
+
   op ax.stream.semantic @stream_emit_deltas_impl {
     attr core_kind = "func"
     attr effect = "throws"
@@ -3564,11 +3722,32 @@ module @ax.stream version "0.1" {
         %empty_current = core.map
         %current = core.get %current_all[%index_key] default %empty_current
         core.set %current_all[%index_key] = %current
-        %version = core.get %ctx["version"] default 0
-        %effective = core.call @stream_commit_delta_impl(%committed, %current, %out_delta)
+        %retry = core.get %ctx["retry"]
+        %yielded_all = core.get %retry["yielded"]
+        %empty_yielded = core.map
+        %yielded = core.get %yielded_all[%index_key] default %empty_yielded
+        %replayed = core.map
+        %replaying = core.get %ctx["replaying"] default false
+        core.if %replaying {
+          %replayed = core.let %yielded
+        }
+        %result = core.call @stream_commit_delta_impl(%committed, %current, %out_delta, %replayed)
+        %diverged = core.get %result["diverged"] default false
+        core.if %diverged {
+          core.call @stream_restart_retry_version_impl(%ctx)
+          core.continue
+        }
+        %effective = core.get %result["effective"]
         %count = core.call intrinsic.len(%effective)
         %has_effective = core.call intrinsic.gt(%count, 0)
         core.if %has_effective {
+          %keys = core.call intrinsic.map.keys(%effective)
+          core.for %key in %keys {
+            %value = core.get %committed[%key]
+            core.set %yielded[%key] = %value
+          }
+          core.set %yielded_all[%index_key] = %yielded
+          %version = core.get %ctx["version"] default 0
           core.call @stream_yield_impl(%run, %version, %index, %effective)
         }
       }

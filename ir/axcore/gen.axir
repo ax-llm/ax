@@ -2516,10 +2516,9 @@ module @ax.gen version "0.1" {
     body @entry(%gen: AxGen, %client: AIClient, %values: json, %options: json, %sink: json) {
       // TS streamingForward: sends {version, index, delta} to the sink as the
       // model streams, and returns the merged output of the picked sample.
-      // Retries, steps and tools follow forward; a validation or refusal retry
-      // starts a new version, an infrastructure retry resumes the current one,
-      // and a step after emitted output fields starts a new version that
-      // carries the thought so far.
+      // Validation and refusal retries start a new version. An infrastructure
+      // retry keeps the current version while it replays the failed attempt.
+      // Divergence replaces that attempt and carries thought from earlier steps.
       %base_options = core.get %gen["options"]
       %runtime_options = core.call @merge_attributed_options(%base_options, %options)
       %model_calls = core.call @model_call_recorder_impl(%runtime_options)
@@ -2733,14 +2732,37 @@ module @ax.gen version "0.1" {
           %control_version = core.call intrinsic.add(%control_version, 1)
           %committed = core.map
         }
+        %retry = core.map
+        %yielded = core.map
+        core.set %retry["yielded"] = %yielded
+        %earlier_thought = core.map
+        %current_version = core.get %run["current_version"] default 0
+        %pending_version = core.call intrinsic.gt(%control_version, %current_version)
+        %carry_thought = core.call intrinsic.not(%pending_version)
+        core.if %carry_thought {
+          %thought_entries = core.get %run["emitted_thought"]
+          core.for %thought_entry in %thought_entries {
+            %thought_index = core.get %thought_entry["index"]
+            %thought_key = core.call intrinsic.string.format("{}", %thought_index)
+            %thought_text = core.get %thought_entry["text"]
+            core.set %earlier_thought[%thought_key] = %thought_text
+          }
+        }
+        core.set %retry["earlier_thought"] = %earlier_thought
+        %validation_version = core.let 0
         %infra_attempt = core.let 0
         %infra_error = core.call intrinsic.none()
         core.loop {
-          // errCount starts over: resume from the version consumers hold.
+          // The validation counter starts over after an infrastructure error.
+          // Keep its version even when that attempt died before emitting.
           %resume_version = core.get %run["current_version"] default 0
           %stale = core.call intrinsic.lt(%control_version, %resume_version)
           core.if %stale {
             %control_version = core.let %resume_version
+          }
+          %before_validation = core.call intrinsic.lt(%control_version, %validation_version)
+          core.if %before_validation {
+            %control_version = core.let %validation_version
           }
           %attempt = core.let 0
           %infra_retry = core.let false
@@ -2748,6 +2770,7 @@ module @ax.gen version "0.1" {
           core.loop {
             %version = core.call intrinsic.add(%control_version, %attempt)
             %states = core.list
+            %current = core.map
             %state_index = core.let 0
             core.loop {
               %enough = core.call intrinsic.gte(%state_index, %sample_count)
@@ -2756,17 +2779,29 @@ module @ax.gen version "0.1" {
               }
               %state = core.call @stream_state_impl(%state_index)
               core.append %states, %state
+              %state_key = core.call intrinsic.string.format("{}", %state_index)
+              %attempt_values = core.map
+              core.set %current[%state_key] = %attempt_values
               %state_index = core.call intrinsic.add(%state_index, 1)
             }
             %retrying = core.call intrinsic.gt(%attempt, 0)
             core.if %retrying {
               %committed = core.map
+              %validation_version = core.let %version
+              %empty_yielded = core.map
+              core.set %retry["yielded"] = %empty_yielded
+              %empty_thought = core.map
+              core.set %retry["earlier_thought"] = %empty_thought
             }
-            %current = core.map
             %ctx = core.map
             core.set %ctx["run"] = %run
             core.set %ctx["committed"] = %committed
             core.set %ctx["current"] = %current
+            core.set %ctx["retry"] = %retry
+            %step_yielded = core.get %retry["yielded"]
+            %yielded_count = core.call intrinsic.len(%step_yielded)
+            %replaying = core.call intrinsic.gt(%yielded_count, 0)
+            core.set %ctx["replaying"] = %replaying
             core.set %ctx["version"] = %version
             core.set %ctx["control_version"] = %control_version
             core.set %ctx["attempt"] = %attempt
@@ -2962,6 +2997,7 @@ module @ax.gen version "0.1" {
                   }
                   %structured_public = core.call @strip_internal_fields(%output_fields, %structured_processed)
                   %stage = core.let "fatal"
+                  core.call @stream_finish_retry_replay_impl(%ctx)
                   core.for %structured_state in %states {
                     %structured_index = core.get %structured_state["index"] default 0
                     %structured_delta = core.map
@@ -3018,6 +3054,10 @@ module @ax.gen version "0.1" {
                   core.set %outcome["kind"] = "done"
                 }
               }
+              %stage_before_replay = core.let %stage
+              %stage = core.let "fatal"
+              core.call @stream_finish_retry_replay_impl(%ctx)
+              %stage = core.let %stage_before_replay
               %open_handle = core.call intrinsic.is_not_none(%handle)
               core.if %open_handle {
                 core.call intrinsic.ai.stream_close(%handle)
@@ -3049,6 +3089,8 @@ module @ax.gen version "0.1" {
                 // retried.
                 %infrastructure = core.call intrinsic.exception.is_infrastructure(%attempt_error)
                 core.if %infrastructure {
+                  // Stream events stay local until the response is complete.
+                  // The retry prompt and memory therefore keep no cut-off turn.
                   %infra_retry = core.let true
                   %infra_error = core.let %attempt_error
                   core.break

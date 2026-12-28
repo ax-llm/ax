@@ -2156,6 +2156,50 @@ const cases: Record<string, Case> = {
       streamed(text('Answer: second\nScore: 4'), done()),
     ],
   },
+  'streaming-forward-infra-after-silent-validation-retry': {
+    signature: 'question:string -> answer:string, score:number',
+    responses: [
+      streamed(text('Answer: first\nScore: bad'), done()),
+      streamed({ error: { type: 'network', message: 'socket hang up' } }),
+      streamed(text('Answer: second\nScore: 4'), done()),
+    ],
+  },
+  'streaming-forward-infra-retry-diverges': {
+    signature: 'question:string -> answer:string',
+    tools: [lookupTool],
+    request_tail: 1,
+    responses: [
+      streamed(
+        thought('Earlier thought. '),
+        chunk({
+          function_calls: [call('call_1', 'lookup', '{"key":"a"}')],
+          finish_reason: 'function_call',
+        })
+      ),
+      streamed(thought('Cut off. '), text('Answer: par'), {
+        error: { type: 'network', message: 'socket hang up' },
+      }),
+      streamed(text('Answer: wh'), done('ole')),
+    ],
+  },
+  'streaming-forward-infra-retry-finishes-shorter': {
+    signature: 'question:string -> answer:string, note?:string',
+    responses: [
+      streamed(text('Answer: Pariss\nNote: draft'), {
+        error: { type: 'network', message: 'socket hang up' },
+      }),
+      streamed(text('Answer: Paris'), done()),
+    ],
+  },
+  'streaming-forward-infra-retry-replaces-array-items': {
+    signature: 'question:string -> items:string[], summary:string',
+    responses: [
+      streamed(text('Items:\n- apple\n- banana\nSummary: two fruits'), {
+        error: { type: 'network', message: 'socket hang up' },
+      }),
+      streamed(text('Items:\n- apple\n- pear\nSummary: two fruits'), done()),
+    ],
+  },
   'streaming-forward-max-tokens': {
     signature: 'question:string -> answer:string',
     responses: [
