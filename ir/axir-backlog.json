@@ -4689,7 +4689,7 @@
     },
     {
       "id": "axir-2026-12-14-start-a-new-version-when-an-axgen-infrastructure-retry-diverges-",
-      "status": "open",
+      "status": "done",
       "title": "Start a new version when an AxGen infrastructure retry diverges from the output its dead attempt emitted",
       "createdAt": "2026-12-14",
       "sourcePR": 1026,
@@ -4708,9 +4708,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-28",
+      "completedByCommit": "f731871cbc3e02706ad99ca8f6c7ed9db3f90a33",
+      "verification": "Four TypeScript-derived retry regressions and the existing prefix replay fixtures passed in Python, Go, Java, Rust and C++. All 17 TypeScript retry regression tests passed."
     },
     {
       "id": "axir-2026-12-14-use-recorded-calls-and-surviving-bindings-for-agent-replay",
