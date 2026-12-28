@@ -77,6 +77,20 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/gpt6.test.ts`, `src/ax/ai/openai/responses_types.ts`
   - Impact: The TypeScript OpenAI enums expose hosted API shutdown dates through deprecation annotations. The generated model catalogs do not expose these dates. The TypeScript fast preset now uses Luna with reasoning disabled. The generated OpenAI default already uses Luna.
   - Suggested AxIR work: Add hosted OpenAI lifecycle metadata to generated model catalogs without removing model IDs.; Scope published dates to OpenAI-hosted endpoints and verify the generated metadata against the TypeScript catalog.
+- `axir-2026-12-20-verify-paired-environment-comparisons-and-report-check-changes` [axagent] Verify paired environment comparisons and report check changes
+  - Status: open
+  - Source PR: #1069
+  - Source commit: `21205f98be12ed598c68c00337fcf92cf984c93a`
+  - TS paths: `src/ax/train/environment.ts`
+  - Impact: Support explicit comparison splits, matching generated inputs and private references, identical check names per paired case and per-check lists of improved and regressed seeds across native environments. Preserve test as the default split.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-21-environment-trials-and-diagnostics` [axagent] Capture scoped usage and tool outcomes in repeated environment comparisons
+  - Status: open
+  - Source PR: #1069
+  - Source commit: `21205f98be12ed598c68c00337fcf92cf984c93a`
+  - TS paths: `src/ax/ai/base.ts`, `src/ax/ai/usage.ts`, `src/ax/ai/usage.test.ts`, `src/ax/agent/agentInternal/runtimeGlobals.ts`, `src/ax/dsp/functions.ts`, `src/ax/train/environment.ts`, `src/ax/util/runDiagnostics.ts`
+  - Impact: Compare fresh policy attempts in alternating order. Summarize paired outcomes per trial and count scoped AI usage, HTTP retries, tool dispatches, failures, interruptions and rejected calls without exporting trace contents.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 

@@ -97,22 +97,23 @@ if (!process.argv.includes('--audit-only')) {
   });
   console.log('Training scenarios', training.body.examples);
   const candidate = make();
-  const result = await candidate.optimize(sales, { maxMetricCalls: 32 });
+  const result = await candidate.optimize(sales, {
+    maxMetricCalls: 32,
+    apply: false,
+  });
   const artifact = result.optimizedProgram;
   if (!artifact) throw new Error('No optimized program');
-  const comparison = await sales.compare({
-    baseline: ({ input, onTurnRecord }) =>
-      make().forward(llm, input, { onTurnRecord }),
-    gepa: ({ input, onTurnRecord }) => {
-      const program = make();
-      program.applyOptimization(artifact);
-      return program.forward(llm, input, { onTurnRecord });
+  const comparison = await sales.compare(
+    {
+      baseline: ({ input, runOptions }) =>
+        make().forward(llm, input, runOptions),
+      gepa: ({ input, runOptions }) => {
+        const program = make();
+        program.applyOptimization(artifact);
+        return program.forward(llm, input, runOptions);
+      },
     },
-  });
-  console.table(
-    comparison.map(({ runs, ...metrics }) => ({
-      ...metrics,
-      total: runs.length,
-    }))
+    { split: 'test', verifyPairs: true, diagnostics: true }
   );
+  console.log(JSON.stringify(comparison.summary()));
 }

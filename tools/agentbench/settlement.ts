@@ -14,6 +14,16 @@ export function settlement(
   decisionOptions?: { ai: Readonly<AxAIService> },
   trace = false
 ) {
+  const ledger = settlementLedger(kind, seed, decisionOptions, trace);
+  return { ...ledger, program: ledger.makeProgram('inspect') };
+}
+
+export function settlementLedger(
+  kind: string,
+  seed: number,
+  decisionOptions?: { ai: Readonly<AxAIService> },
+  trace = false
+) {
   const selections: AxAgentContextEvent[] = [];
   const steps: string[] = [];
   const skills: string[] = [];
@@ -38,7 +48,6 @@ export function settlement(
     .arg('ref', f.string())
     .returnsField('units', f.number())
     .returnsField('nextRef', f.string())
-    .resultPolicy('inspect')
     .handler(({ ref }) => {
       if (read >= count || refs[read] !== ref) {
         invalid++;
@@ -119,42 +128,45 @@ export function settlement(
     },
   ];
   let retries = 0;
-  const program = agent(
-    'task:string -> answer:number "Only the requested numeric result."',
-    {
-      decisionOptions,
-      skillsCatalog: seed ? skillsCatalog.reverse() : skillsCatalog,
-      memoriesCatalog: seed ? memoriesCatalog.reverse() : memoriesCatalog,
-      functions: seed
-        ? [directory, archive, estimate, fetchRow]
-        : [fetchRow, estimate, archive, directory],
-      functionDiscovery: true,
-      maxTurns: 16,
-      maxSubAgentCalls: 6,
-      onLoadedSkills: (items) => {
-        skills.push(...items.map((x) => x.id ?? x.name));
-      },
-      onLoadedMemories: (items) => {
-        memories.push(...items.map((x) => x.id));
-      },
-      onContextEvent: (e) => {
-        if (e.kind === 'context_selection') selections.push(e);
-      },
-      onFunctionCall: (e) => {
-        steps.push(e.qualifiedName);
-      },
-      actorTurnCallback: (e) => {
-        if (e.isError) retries++;
-        turns.push(e.stage ?? 'unknown');
-        if (trace)
-          debug.push({
-            stage: e.stage,
-            code: e.code?.slice(0, 1800),
-            error: e.isError,
-          });
-      },
-    }
-  );
+  function makeProgram(resultPolicy: 'inspect' | 'data') {
+    const readTool = { ...fetchRow, resultPolicy };
+    return agent(
+      'task:string -> answer:number "Only the requested numeric result."',
+      {
+        decisionOptions,
+        skillsCatalog: seed ? skillsCatalog.toReversed() : skillsCatalog,
+        memoriesCatalog: seed ? memoriesCatalog.toReversed() : memoriesCatalog,
+        functions: seed
+          ? [directory, archive, estimate, readTool]
+          : [readTool, estimate, archive, directory],
+        functionDiscovery: true,
+        maxTurns: 16,
+        maxSubAgentCalls: 6,
+        onLoadedSkills: (items) => {
+          skills.push(...items.map((x) => x.id ?? x.name));
+        },
+        onLoadedMemories: (items) => {
+          memories.push(...items.map((x) => x.id));
+        },
+        onContextEvent: (e) => {
+          if (e.kind === 'context_selection') selections.push(e);
+        },
+        onFunctionCall: (e) => {
+          steps.push(e.qualifiedName);
+        },
+        actorTurnCallback: (e) => {
+          if (e.isError) retries++;
+          turns.push(e.stage ?? 'unknown');
+          if (trace)
+            debug.push({
+              stage: e.stage,
+              code: e.code?.slice(0, 1800),
+              error: e.isError,
+            });
+        },
+      }
+    );
+  }
   const task =
     count === 0
       ? 'Compute 28 plus 13. All information is here.'
@@ -165,7 +177,10 @@ export function settlement(
       : units.slice(0, count).reduce((a, b) => a + b, 0) * multiplier - credit;
 
   return {
-    program,
+    makeProgram,
+    // Trusted grader probes can exercise the same single-use handler offline.
+    fetchRow,
+    firstRef: refs[0]!,
     task,
     expected,
     count,

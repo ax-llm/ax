@@ -129,9 +129,9 @@ description: "Build AI features and agents in your app with typed model calls, w
   </div>
 </div>
 </div>
-<div class="home-agent-strip">
-  <h3>Using Claude Code, Cursor, or another coding assistant?</h3>
-  <p>Give your coding assistant the Ax API guide and examples for your language.</p>
+<div class="home-agent-strip" id="coding-agent-skills">
+  <h3>Using Codex, Claude Code, Cursor, or another coding assistant?</h3>
+  <p>Give it the Ax guides and examples for your language. In TypeScript, <a href="#ax-improve">see how it can fix bugs in your AI agent</a> with <code>ax-improve</code>.</p>
 {{< home-install field="skillsCommand" class="home-install-skills" label="Install Ax agent skills" >}}
   <a class="home-agent-strip-link" href="/typescript/skills/" data-home-lang-href="skills/">Browse agent skills</a>
 </div>
@@ -421,6 +421,33 @@ description: "Build AI features and agents in your app with typed model calls, w
     <p>Give the program feedback. Ax can save a tip in its playbook and use it on the next order, even when the deadline changes to Monday.</p>
     <a href="/building-blocks/playbooks/">Try a lesson on a new order →</a>
   </div>
+</div>
+</section>
+
+<section class="home-section home-chapter-start" id="ax-improve" aria-labelledby="improve-title">
+<div class="home-section-heading">
+  <p class="home-section-label">TypeScript · ax-improve</p>
+  <h2 id="improve-title">Fix bugs in your AI agent</h2>
+  <p>Show Codex or Claude Code a mistake your AI agent made. With <code>ax-improve</code>, it can check what happened, fix the code, and add a test that catches the same mistake if it comes back.</p>
+  <div class="world-actions"><a href="/typescript/agents/improve/">Try the walkthrough →</a></div>
+</div>
+<div class="home-resource-row home-resource-row-tight">
+  <div>
+{{< ax-improve-demo >}}
+  </div>
+  <div>
+    <h3>Did the skill help?</h3>
+{{< ax-improve-results >}}
+  </div>
+</div>
+<div class="ax-improve-prompt-list">
+  <h3>Prompts to try in your project</h3>
+  <ul class="improve-prompts">
+{{< improve-prompt "My agent keeps picking the wrong tool. Fix it." >}}
+{{< improve-prompt "Make this agent 30% cheaper without sacrificing accuracy." >}}
+{{< improve-prompt "Can we switch to a smaller model? Test it." >}}
+{{< improve-prompt "This customer reported a failure. Make sure it doesn't happen again." >}}
+  </ul>
 </div>
 </section>
 

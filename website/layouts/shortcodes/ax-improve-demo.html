@@ -1,0 +1,28 @@
+<fieldset class="ax-improve-demo" data-pagefind-ignore>
+  <legend>Try a bug fix</legend>
+  <blockquote>“Where’s my parcel? My order is ORD-391 and my tracking number is PAR-498.”</blockquote>
+  <div class="ax-improve-stages">
+    <label><input type="radio" name="ax-improve-stage" value="bug" checked> Before the fix</label>
+    <label><input type="radio" name="ax-improve-stage" value="fix"> Apply the fix</label>
+    <label><input type="radio" name="ax-improve-stage" value="revert"> Bring back the bug</label>
+  </div>
+  {{ range slice "bug" "fix" "revert" }}
+    {{ $fixed := eq . "fix" }}
+    <div class="ax-improve-demo-result" data-stage="{{ . }}">
+      <p class="ax-improve-test-status" data-passed="{{ $fixed }}">
+        {{ if $fixed }}✓ 2 of 2 tests pass{{ else }}× 1 of 2 tests passes{{ end }}
+      </p>
+      <dl>
+        <div>
+          <dt>“Where’s my parcel?”</dt>
+          <dd data-passed="{{ $fixed }}">{{ if $fixed }}Carrier · Delayed{{ else }}Orders · Packed{{ end }}</dd>
+        </div>
+        <div>
+          <dt>“What’s my order status?”</dt>
+          <dd data-passed="true">Orders · Packed</dd>
+        </div>
+      </dl>
+      <p>{{ if $fixed }}Parcel questions go to the carrier. Order questions still go to the order system.{{ else if eq . "revert" }}The bug is back. The test shows what went wrong before you ship the change.{{ else }}The app checks the order, but the carrier knows where the parcel is.{{ end }}</p>
+    </div>
+  {{ end }}
+</fieldset>

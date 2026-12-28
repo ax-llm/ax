@@ -48,4 +48,6 @@ guide:
 ---
 A **metric** is the function that gives each answer a score. Start with a rule you can check in code. You can also ask a reviewer or another model to judge qualities like clarity.
 
+In a TypeScript project, try asking Codex or Claude Code “Our agent promised Friday delivery to someone leaving Friday morning. Fix the mistake and leave a test that still accepts ‘by Friday’.” See how the skill reproduces the bug, fixes it and keeps a test. [Try the ax-improve walkthrough](/typescript/agents/improve/).
+
 Try [comparing two routing rules](/building-blocks/workflows/examples/#replay) with the same recorded predictions. You can see which tickets change queues without paying for new model calls.

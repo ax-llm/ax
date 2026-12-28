@@ -46,6 +46,7 @@ const typeScriptSkillNames = [
   'ax-agent-rlm',
   'ax-agent-memory-skills',
   'ax-agent-observability',
+  'ax-improve',
   'ax-agent-optimize',
   'ax-agent-context',
   'ax-flow',

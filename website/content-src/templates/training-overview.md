@@ -150,7 +150,8 @@ records turns and uses disjoint seeds for training, validation and testing.
 Audit the verifier with deliberately wrong answers before spending compute
 on a training run.
 
-- [TypeScript sales example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/environment.ts) runs agent GEPA and compares instructions on held-out invoices.
+- [TypeScript invoice example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/improve.ts) uses `compare` with `verifyPairs: true` to catch regressions hidden by equal pass rates. The [offline runner](https://github.com/ax-llm/ax/blob/main/src/examples/ax-improve-offline.ts) exercises the same handlers without a provider key. For a reported bug, start with a fix and a small test. [Try the ax-improve walkthrough](/typescript/agents/improve/).
+- [TypeScript sales example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/environment.ts) runs agent GEPA and compares instructions on held-out invoices. Use [repeated trials and diagnostics](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#repeated-trials-and-diagnostics-in-typescript) to see failed checks, model usage and tool outcomes in `report.summary()`.
 - [Python sales example](https://github.com/ax-llm/ax/blob/main/src/examples/python/optimization/environment.py) collects verified demonstrations and compares baseline, GEPA, SFT, GRPO and a combined run. Use `--audit-only` to exercise the checks offline. Hosted updates require `--train`.
 - [Environment guide](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md) explains scoring, curriculum and how to attach agents written in other languages.
 

@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:42ae9bf350cbc17039707468c57b97b0de85aa38e7ced6aa39d96b064048f6f7"
+      "digest": "sha256:15fda865b452c56726aa361ac88d6be84e0cdf177f5435ce5d5e8e00c6d3a549"
     },
     {
       "name": "ax-ai",
@@ -86,6 +86,13 @@
       "digest": "sha256:8e96bcb98be77c2fc3dec912a1cd1e1827225b2790173fc390184350ac8e5a39"
     },
     {
+      "name": "ax-improve",
+      "type": "archive",
+      "description": "Fix a reported behavior in a TypeScript Ax agent, generator or flow and leave a small regression test.",
+      "url": "ax-improve/skill.tar.gz",
+      "digest": "sha256:3d9fa81addbdbe2bd12d27f11d19fc6558b4355a97cca9a537979e1026fe78c7"
+    },
+    {
       "name": "ax-agent-optimize",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent tuning and evaluation code using @ax-llm/ax. Use when the user asks about agent.optimize(...), judgeOptions, eval datasets, optimization targets, saved optimizedProgram artifacts, or agent optimization guidance.",
@@ -132,7 +139,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct model-training code around @ax-llm/ax programs. Use when the user asks about training or fine-tuning the model behind an agent, AxGen or AxFlow, reinforcement learning (RL, GRPO), SFT datasets, onTurnRecord / AxTurnRecord, getReplyContract, AxStepServer / ax-step/1 step servers, promptLayout 'append', the Python axllm.train package, Tinker, Tinker Serving, Inkling, TRL, or verl.",
       "url": "ax-train/SKILL.md",
-      "digest": "sha256:452c916708cf0e4a732e63ebabde8108b0b18417b3574439e789571f5cb27cb6"
+      "digest": "sha256:4718bf895332df153159f2563697828576a4353d8d9767de8c832ae3c4c8fbe2"
     }
   ]
 }

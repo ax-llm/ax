@@ -5,9 +5,12 @@ import { agent } from '../agent/index.js';
 import { axGlobals } from '../dsp/globals.js';
 import { ax } from '../dsp/template.js';
 import { flow } from '../flow/flow.js';
+import { environment } from '../train/environment.js';
 import type { AxBaseAIArgs } from './base.js';
 import { AxBaseAI } from './base.js';
 import { AxExecutionDeniedError } from './executionGuard.js';
+import { AxMockAIService } from './mock/api.js';
+import { AxAIOpenAIModel } from './openai/chat_types.js';
 import type {
   AxAIServiceImpl,
   AxBeforeExecutionEvent,
@@ -25,7 +28,7 @@ const usage = {
   cacheReadTokens: 2,
 } as const;
 
-const config: AxBaseAIArgs<string, string> = {
+const config: AxBaseAIArgs<string, string, string> = {
   name: 'usage-test-ai',
   apiURL: 'https://example.test',
   headers: async () => ({}),
@@ -34,10 +37,9 @@ const config: AxBaseAIArgs<string, string> = {
     model: 'usage-test-model',
     embedModel: 'usage-test-embed-model',
   },
-  supportFor: {
-    functions: false,
-    streaming: true,
-  },
+  supportFor: new AxMockAIService({
+    features: { streaming: true },
+  }).getFeatures(),
 };
 
 function createService({
@@ -133,11 +135,103 @@ afterEach(() => {
 });
 
 describe('global usage observer', () => {
+  it('isolates parallel attempts without replacing the application observer', async () => {
+    const events: Readonly<AxUsageEvent>[] = [];
+    axGlobals.onUsage = (event) => {
+      events.push(event);
+    };
+    const service = createService();
+    const stream = createService({ stream: true });
+    const env = environment({
+      name: 'scope',
+      count: 2,
+      setup: () => ({}),
+      generateTask: ({ seed }) => ({ input: seed, expected: seed }),
+      verify: ({ prediction, expected, diagnostics }) => ({
+        matches:
+          prediction === expected &&
+          diagnostics?.modelCalls === (expected === 2 ? 1 : 2),
+      }),
+    });
+    const compare = () =>
+      env.compare(
+        {
+          run: async ({ input, runOptions: { usageContext } }) => {
+            await service.embed({ texts: ['hello'] }, { usageContext });
+            if (input !== 2) {
+              const response = await stream.chat(
+                { chatPrompt: [{ role: 'user', content: 'hello' }] },
+                { stream: true, usageContext }
+              );
+              if (response instanceof ReadableStream) {
+                const reader = response.getReader();
+                while (!(await reader.read()).done) {}
+              }
+            }
+            return input;
+          },
+        },
+        { diagnostics: true, concurrency: 2 }
+      );
+    const reports = await Promise.all([compare(), compare()]);
+    expect(events).toHaveLength(6);
+    expect(new Set(events.map((e) => e.context?.runId)).size).toBe(4);
+    for (const report of reports) {
+      expect(report[0]!.passed).toBe(2);
+      expect(report.summary().policies[0]!.diagnostics).toMatchObject({
+        models: ['usage-test-embed-model', 'usage-test-model'],
+        meteredAttempts: 2,
+        modelCalls: 3,
+        tokens: 60,
+        httpRetries: 0,
+      });
+    }
+  });
+
+  it('distinguishes transport retries from completed calls and unknown token counts', async () => {
+    const service = createService();
+    const fetch = vi.mocked(service.getOptions().fetch!);
+    fetch.mockResolvedValueOnce(new Response('busy', { status: 429 }));
+    const withoutUsage = createService({ includeUsage: false });
+    const env = environment({
+      name: 'retry',
+      count: 1,
+      setup: () => ({}),
+      generateTask: () => ({ input: 0, expected: 0 }),
+      verify: () => ({ ok: true }),
+    });
+    const report = await env.compare(
+      {
+        retry: async ({ runOptions: { usageContext } }) => {
+          const request = {
+            chatPrompt: [{ role: 'user' as const, content: 'hello' }],
+          };
+          await service.chat(request, {
+            stream: false,
+            usageContext,
+            retry: { maxRetries: 1, initialDelayMs: 1 },
+          });
+          await withoutUsage.chat(request, { stream: false, usageContext });
+          return 0;
+        },
+      },
+      { diagnostics: true }
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(report.summary().policies[0]!.diagnostics).toMatchObject({
+      modelCalls: 2,
+      tokens: null,
+      httpRetries: 1,
+    });
+  });
+
   it('emits an immutable attributed chat event once', async () => {
     const events: Readonly<AxUsageEvent>[] = [];
     const check = vi.fn(async (_event: AxBeforeExecutionEvent) => {});
     axGlobals.beforeExecution = check;
-    axGlobals.onUsage = (event) => events.push(event);
+    axGlobals.onUsage = (event) => {
+      events.push(event);
+    };
     const ai = createService();
 
     await ai.chat(
@@ -197,7 +291,9 @@ describe('global usage observer', () => {
 
   it('emits embedding and fully-consumed streaming usage once each', async () => {
     const events: Readonly<AxUsageEvent>[] = [];
-    axGlobals.onUsage = (event) => events.push(event);
+    axGlobals.onUsage = (event) => {
+      events.push(event);
+    };
 
     const embedAI = createService();
     await embedAI.embed(
@@ -385,7 +481,7 @@ describe('global execution guard', () => {
   });
 
   it('checks each native chat session response with the session context', async () => {
-    const model = 'gpt-6-astra';
+    const model = AxAIOpenAIModel.GPT6Astra;
     const check = vi.fn((_event: AxBeforeExecutionEvent) => true);
     const observer = vi.fn();
     axGlobals.beforeExecution = check;
