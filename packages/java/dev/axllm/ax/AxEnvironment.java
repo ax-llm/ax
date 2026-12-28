@@ -150,10 +150,10 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
         var scenario = Scenario.parse(example);
         runs.add(withTask(scenario, (world, task) -> {
           if (options.verifyPairs()) Core._environment_verify_pair(snapshots, example, task.input(), task.expected());
+          var verification = new Task(copyInput(task.input()), Core.ownedCopy(task.expected()));
           var turns = new ArrayList<Map<String,Object>>();
           Consumer<Map<String,Object>> record = turn -> turns.add(copyInput(turn));
           var prediction = entry.getValue().run(world, scenario, copyInput(task.input()), Map.of("onTurnRecord", record));
-          var verification = new Task(copyInput(task.input()), Core.ownedCopy(task.expected()));
           var result = world.verify(verification, prediction, turns).grade(prediction);
           var run = new LinkedHashMap<String,Object>();
           run.put("scenario", example);

@@ -518,13 +518,15 @@ public final class AxStepServerTest {
     int[] opened = {0}, closed = {0}, ran = {0};
     boolean[] drift = {false};
     class ComparisonWorld implements AxEnvironment.World {
+      List<String> reference;
       public AxEnvironment.Task generateTask(AxEnvironment.Scenario scenario) {
         var input = Map.<String,Object>of("question", scenario.seed());
-        var reference = drift[0] && opened[0] > 2 ? List.of("b", "a") : List.of("a", "b");
+        reference = new ArrayList<>(drift[0] && opened[0] > 2 ? List.of("b", "a") : List.of("a", "b"));
         return new AxEnvironment.Task(input, reference);
       }
       public AxAgent program() { throw new AssertionError("the comparison policy supplies its own prediction"); }
       public AxEnvironment.Verdict verify(AxEnvironment.Task task, Map<String,Object> prediction, List<Map<String,Object>> turns) {
+        check(task.expected().equals(List.of("a", "b")), "policy mutated the verifier reference");
         String name = prediction.containsKey("rename") ? "other" : "required";
         return new AxEnvironment.Verdict(Map.of(name, Boolean.TRUE.equals(prediction.get("pass"))), Map.of());
       }
@@ -532,7 +534,11 @@ public final class AxStepServerTest {
     }
     var env = new AxEnvironment<>(0, 2, 1, s -> { opened[0]++; return new ComparisonWorld(); });
     var policies = new LinkedHashMap<String,AxEnvironment.ComparisonPolicy<ComparisonWorld>>();
-    policies.put("base", (w,s,input,opts) -> { ran[0]++; return Map.of("pass", s.seed() == 4); });
+    policies.put("base", (w,s,input,opts) -> {
+      ran[0]++;
+      w.reference.clear();
+      return Map.of("pass", s.seed() == 4);
+    });
     policies.put("candidate", (w,s,input,opts) -> { ran[0]++; return Map.of("pass", s.seed() == 1); });
     var options = new AxEnvironment.ComparisonOptions("validation", true);
     var rows = env.compare(policies, options);

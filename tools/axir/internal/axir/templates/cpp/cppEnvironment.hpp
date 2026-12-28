@@ -194,9 +194,9 @@ class Environment {
         auto task = world->generate_task(scenario);
         if (verify_pairs) Core::_environment_verify_pair(snapshots, example, task.input, task.expected);
         auto copy_value = [](const Value& value) { return Core::json_parse(Value(stringify(value))); };
+        Task verification{copy_value(task.input), copy_value(task.expected)};
         Recorder recorder(Value::object());
         auto prediction = policy(*world, scenario, copy_value(task.input), object({{"onTurnRecord", Recorder::marker()}}));
-        Task verification{copy_value(task.input), copy_value(task.expected)};
         auto result = world->verify(verification, prediction, recorder.turns).grade(prediction);
         runs.push_back(object({
             {"scenario", example}, {"prediction", result.prediction}, {"score", result.score},

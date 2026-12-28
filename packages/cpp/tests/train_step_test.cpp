@@ -592,13 +592,16 @@ void verified_environment_comparison() {
   struct ComparisonWorld : train::World {
     int& closed;
     bool drift;
+    Value reference;
     ComparisonWorld(int& closed, bool drift) : closed(closed), drift(drift) {}
     ~ComparisonWorld() override { ++closed; }
     train::Task generate_task(const train::Scenario& scenario) override {
-      return {object({{"question",double(scenario.seed)}}), drift ? array({"b","a"}) : array({"a","b"})};
+      reference = drift ? array({"b","a"}) : array({"a","b"});
+      return {object({{"question",double(scenario.seed)}}), reference};
     }
     AxAgent program() override { throw std::logic_error("comparison policy supplies its own prediction"); }
-    train::Verdict verify(const train::Task&, Value prediction, const Array&) override {
+    train::Verdict verify(const train::Task& task, Value prediction, const Array&) override {
+      check(equal(task.expected,array({"a","b"})),"policy mutated the verifier reference");
       if (equal(prediction, "rename")) return {{{"other",true}}, {}};
       return {{{"required",equal(prediction,true)}}, {}};
     }
@@ -607,9 +610,10 @@ void verified_environment_comparison() {
     return std::make_unique<ComparisonWorld>(closed, ++opened > 2 && drift);
   },0,2);
   auto policy = [&](uint32_t seed) -> train::ComparisonPolicy {
-    return [&, seed](train::World&, const train::Scenario& scenario, Value, Value options) {
+    return [&, seed](train::World& world, const train::Scenario& scenario, Value, Value options) {
       check(!Core::get(options,"onTurnRecord").is_null(),"missing comparison recorder");
       ++ran;
+      Core::append(static_cast<ComparisonWorld&>(world).reference, "policy changed its world");
       return Value(scenario.seed == seed);
     };
   };

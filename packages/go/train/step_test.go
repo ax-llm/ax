@@ -375,19 +375,19 @@ func TestAStepWaitingWhenItsEpisodeIsAbandonedGets410(t *testing.T) {
 func TestVerifiedEnvironmentComparison(t *testing.T) {
 	opened, closed, ran := 0, 0, 0
 	drift := false
-	env := Environment[struct{}]{
+	env := Environment[[]string]{
 		Count: 2,
-		Setup: func(context.Context, Scenario) (struct{}, error) { opened++; return struct{}{}, nil },
-		GenerateTask: func(_ context.Context, _ struct{}, scenario Scenario) (Task, error) {
-			private := []string{"private", fmt.Sprint(scenario.Seed)}
+		Setup: func(context.Context, Scenario) ([]string, error) { opened++; return make([]string, 2), nil },
+		GenerateTask: func(_ context.Context, private []string, scenario Scenario) (Task, error) {
+			private[0], private[1] = "private", fmt.Sprint(scenario.Seed)
 			if drift && opened > 2 {
 				slices.Reverse(private)
 			}
 			return Task{Input: map[string]any{"items": []map[string]int{{"id": 7}}}, Expected: private}, nil
 		},
-		Verify: func(_ context.Context, _ struct{}, task Task, prediction any, _ []map[string]any) (Verdict, error) {
-			if task.Input["items"].([]map[string]int)[0]["id"] != 7 {
-				t.Fatal("policy changed verifier input")
+		Verify: func(_ context.Context, _ []string, task Task, prediction any, _ []map[string]any) (Verdict, error) {
+			if task.Input["items"].([]map[string]int)[0]["id"] != 7 || task.Expected.([]string)[0] != "private" {
+				t.Fatal("policy changed verifier data")
 			}
 			task.Expected.([]string)[0] = "verifier consumed it"
 			if prediction == "renamed" {
@@ -395,16 +395,17 @@ func TestVerifiedEnvironmentComparison(t *testing.T) {
 			}
 			return Verdict{Checks: map[string]bool{"required": prediction == true}}, nil
 		},
-		Teardown: func(context.Context, struct{}) error { closed++; return nil },
+		Teardown: func(context.Context, []string) error { closed++; return nil },
 	}
-	policy := func(name string, passingSeed uint32) ComparisonPolicy[struct{}] {
-		return ComparisonPolicy[struct{}]{Name: name, Run: func(_ context.Context, _ struct{}, scenario Scenario, input, _ map[string]any) (any, error) {
+	policy := func(name string, passingSeed uint32) ComparisonPolicy[[]string] {
+		return ComparisonPolicy[[]string]{Name: name, Run: func(_ context.Context, world []string, scenario Scenario, input, _ map[string]any) (any, error) {
 			ran++
 			input["items"].([]map[string]int)[0]["id"] = 9
+			world[0] = "policy changed its world"
 			return scenario.Seed == passingSeed, nil
 		}}
 	}
-	policies := []ComparisonPolicy[struct{}]{policy("base", 4), policy("candidate", 1)}
+	policies := []ComparisonPolicy[[]string]{policy("base", 4), policy("candidate", 1)}
 	options := ComparisonOptions{Split: "validation", VerifyPairs: true}
 	rows, err := env.Compare(context.Background(), policies, options)
 	if err != nil {
@@ -420,7 +421,7 @@ func TestVerifiedEnvironmentComparison(t *testing.T) {
 		t.Fatalf("drift was not rejected before running the candidate: %v, ran %d, closed %d", err, ran, closed)
 	}
 	drift = false
-	policies[1].Run = func(context.Context, struct{}, Scenario, map[string]any, map[string]any) (any, error) {
+	policies[1].Run = func(context.Context, []string, Scenario, map[string]any, map[string]any) (any, error) {
 		return "renamed", nil
 	}
 	_, err = env.Compare(context.Background(), policies, ComparisonOptions{VerifyPairs: true})

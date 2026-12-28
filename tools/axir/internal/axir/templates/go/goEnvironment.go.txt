@@ -299,6 +299,10 @@ func (e Environment[W]) Compare(ctx context.Context, policies []ComparisonPolicy
 						return err
 					}
 				}
+				verification := Task{Input: snapshotInput(task.Input), Expected: task.Expected}
+				if task.Expected != nil {
+					verification.Expected = snapshotValue(reflect.ValueOf(task.Expected)).Interface()
+				}
 				var mu sync.Mutex
 				turns := []map[string]ax.Value{}
 				forward := map[string]ax.Value{"onTurnRecord": ax.AxTurnRecordFn(func(turn map[string]ax.Value) error {
@@ -317,10 +321,6 @@ func (e Environment[W]) Compare(ctx context.Context, policies []ComparisonPolicy
 				mu.Lock()
 				records := slices.Clone(turns)
 				mu.Unlock()
-				verification := Task{Input: snapshotInput(task.Input), Expected: task.Expected}
-				if task.Expected != nil {
-					verification.Expected = snapshotValue(reflect.ValueOf(task.Expected)).Interface()
-				}
 				verdict, err := e.Verify(ctx, world, verification, prediction, records)
 				if err != nil {
 					return err
