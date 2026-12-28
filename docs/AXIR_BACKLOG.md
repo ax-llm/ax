@@ -29,13 +29,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/optimizers/`
   - Impact: Preserve effective instructions and demonstrations in generator revisions, isolate each generator invocation and exclude stale responses from optimizer and bootstrap evaluation.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc` [axai] Map OpenAI in-stream error frames to their HTTP status as TypeScript does
-  - Status: open
-  - Source PR: #1026
-  - Source commit: `0e90599b60a687ecfdb95e6667a21c4bcb1e818f`
-  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/stream_error.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/stream-error-frame.test.ts`, `src/ax/ai/base.ts`, `src/ax/util/apicall.ts`
-  - Impact: TypeScript now maps an OpenAI Chat Completions {"error": ...} stream frame to the error class of the matching HTTP failure (AxAIServiceStatusError with the status from error.code or error.type, AxTokenLimitError, AxAIServiceAuthenticationError, or AxAIServiceResponseError when unknown, which the same client does not retry but the balancer fails over on) and retries a retryable first frame. The generated Python, Java, C++, Go and Rust packages raise AxAIServiceStreamTerminatedError marked retryable for every error frame, so a context-length or invalid-request error is retried there and its status, type and code are not classified.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po` [axflow] Port AxFlow public contracts, run reporting, list execution and policy evaluation
   - Status: open
   - Source commit: `working-tree`
@@ -1923,6 +1916,16 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-14
   - Completed by: `c1bd7d8e10740ecd47ff53946b6a76124aa82bac`
   - Verification: `The idle stop oracle checks cancellation before model access and reuse. Python also passed active-stop and busy-state checks in both execution modes. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases.`
+- `axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc` [axai] Map OpenAI in-stream error frames to their HTTP status as TypeScript does
+  - Status: done
+  - Source PR: #1026
+  - Source commit: `0e90599b60a687ecfdb95e6667a21c4bcb1e818f`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/stream_error.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/stream-error-frame.test.ts`, `src/ax/ai/base.ts`, `src/ax/util/apicall.ts`
+  - Impact: TypeScript now maps an OpenAI Chat Completions {"error": ...} stream frame to the error class of the matching HTTP failure (AxAIServiceStatusError with the status from error.code or error.type, AxTokenLimitError, AxAIServiceAuthenticationError, or AxAIServiceResponseError when unknown, which the same client does not retry but the balancer fails over on) and retries a retryable first frame. The generated Python, Java, C++, Go and Rust packages raise AxAIServiceStreamTerminatedError marked retryable for every error frame, so a context-length or invalid-request error is retried there and its status, type and code are not classified.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-28
+  - Completed by: `1cd5a5a253605a5247193b5e728947d3216e0a98`
+  - Verification: `Five focused OpenAI stream error fixtures passed in Go, Python, Java, Rust and C++. The TypeScript stream error suite, conformance sync and generated package freshness checks passed.`
 - `axir-2026-12-14-preserve-agent-evidence-and-signal-incomplete-executor-runs` [axagent] Preserve agent evidence and signal incomplete executor runs
   - Status: done
   - Source commit: `a02f66fe6779a94320032537f09ed0b543815b3a`
