@@ -12,6 +12,7 @@ import type {
 } from '../ai/types.js';
 import { functionResultPartText } from '../ai/util.js';
 import type { AxMemory } from '../mem/memory.js';
+import { diagnosticsFor } from '../util/runDiagnostics.js';
 import { axStartActiveSpanFailOpen } from '../util/telemetry.js';
 import { ValidationError } from './errors.js';
 import { axGlobals } from './globals.js';
@@ -219,24 +220,30 @@ export class AxFunctionProcessor {
     >
   ) => {
     let args: unknown;
-
-    if (typeof func.args === 'string' && func.args.length > 0) {
-      try {
-        args = JSON.parse(func.args);
-      } catch {
-        throw new AxFunctionError([
-          { field: 'arguments', message: 'Expected valid JSON' },
-        ]);
+    try {
+      if (typeof func.args === 'string' && func.args.length > 0) {
+        try {
+          args = JSON.parse(func.args);
+        } catch {
+          throw new AxFunctionError([
+            { field: 'arguments', message: 'Expected valid JSON' },
+          ]);
+        }
+      } else {
+        args = func.args;
       }
-    } else {
-      args = func.args;
-    }
 
-    // Some providers represent a call without arguments as an empty string.
-    // Keep that form distinct from an explicit JSON null.
-    if (fnSpec.parameters && fnSpec.func !== structuredOutputHandler) {
-      if (func.args === '' || args === undefined) args = {};
-      axValidateToolArguments(fnSpec.parameters, args);
+      // Some providers represent a call without arguments as an empty string.
+      // Keep that form distinct from an explicit JSON null.
+      if (fnSpec.parameters && fnSpec.func !== structuredOutputHandler) {
+        if (func.args === '' || args === undefined) args = {};
+        axValidateToolArguments(fnSpec.parameters, args);
+      }
+    } catch (error) {
+      const metrics = diagnosticsFor(options?.usageContext);
+      if (metrics && fnSpec.func !== structuredOutputHandler)
+        metrics.toolRejections++;
+      throw error;
     }
 
     const opt = options
@@ -258,15 +265,28 @@ export class AxFunctionProcessor {
         }
       : undefined;
 
+    const metrics =
+      fnSpec.func === structuredOutputHandler
+        ? undefined
+        : diagnosticsFor(options?.usageContext);
     let res: unknown;
-    if (!fnSpec.parameters) {
-      res =
-        fnSpec.func.length === 1 ? await fnSpec.func(opt) : await fnSpec.func();
-    } else {
-      res =
-        fnSpec.func.length === 2
-          ? await fnSpec.func(args, opt)
-          : await fnSpec.func(args);
+    if (metrics) metrics.toolCalls++;
+    try {
+      if (!fnSpec.parameters) {
+        res =
+          fnSpec.func.length === 1
+            ? await fnSpec.func(opt)
+            : await fnSpec.func();
+      } else {
+        res =
+          fnSpec.func.length === 2
+            ? await fnSpec.func(args, opt)
+            : await fnSpec.func(args);
+      }
+      if (metrics) metrics.toolCompletions++;
+    } catch (error) {
+      if (metrics && !options?.abortSignal?.aborted) metrics.toolFailures++;
+      throw error;
     }
 
     const typedResult = fnSpec.protocol
@@ -310,12 +330,16 @@ export class AxFunctionProcessor {
       fnSpec = this.funcList.find((v) => normalize(v.name) === target);
     }
     if (!fnSpec) {
+      const metrics = diagnosticsFor(options?.usageContext);
+      if (metrics) metrics.toolRejections++;
       throw new UnknownFunctionError(
         func.name,
         this.funcList.map((v) => v.name)
       );
     }
     if (!fnSpec.func) {
+      const metrics = diagnosticsFor(options?.usageContext);
+      if (metrics) metrics.toolRejections++;
       throw new Error(`No handler for function: ${func.name}`);
     }
 

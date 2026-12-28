@@ -7,11 +7,12 @@ import {
   type AxStepServerAgent,
   type AxStepServerOptions,
 } from '../agent/stepServer.js';
-import type { AxAIService } from '../ai/types.js';
+import type { AxAIService, AxUsageContext } from '../ai/types.js';
 import type {
   AxTurnRecord,
   AxTurnRecordCallback,
 } from '../dsp/modelCallRecorder.js';
+import { RunDiagnostics } from '../util/runDiagnostics.js';
 import {
   AxEnvironmentError,
   type AxGrade,
@@ -29,11 +30,16 @@ export type AxScenario = {
 };
 type World<W> = Readonly<AxScenario & { world: W }>;
 type Task<I, E> = { input: I; expected: E };
+type Diagnostics = ReturnType<RunDiagnostics['close']> & {
+  corrections: number;
+  executionErrors: number;
+};
 type Outcome<W, I, E, P> = World<W> &
   Task<I, E> & {
     prediction: P;
     turns: readonly AxTurnRecord[];
     usage: { totalTokens: number };
+    diagnostics?: Diagnostics;
   };
 
 export type AxEnvironmentOptions<W, I, E, P> = {
@@ -60,6 +66,13 @@ export type AxEnvironmentPolicy<W, I, P> = (
   ctx: World<W> & {
     input: I;
     onTurnRecord: AxTurnRecordCallback;
+    /** Forward these together to capture turns, metered calls and tool outcomes. */
+    runOptions: {
+      onTurnRecord: AxTurnRecordCallback;
+      usageContext?: AxUsageContext;
+    };
+    /** One-based repetition within the comparison. */
+    trial: number;
   }
 ) => MaybePromise<P>;
 
@@ -67,6 +80,7 @@ export type AxEnvironmentResult<P> = AxGrade & {
   scenario: AxScenario;
   prediction: P;
   turns: AxTurnRecord[];
+  diagnostics?: Diagnostics;
 };
 
 export type AxEnvironmentProbe<W, I, E, P> = {
@@ -138,6 +152,206 @@ function validate(example: Record<string, unknown>): AxScenario {
   });
 }
 
+// JSON.stringify alone loses fields, coerces values and depends on key order.
+// Only compare plain data, before structuredClone can discard unsupported keys.
+function pairSnapshot(input: unknown, expected: unknown) {
+  const parents = new Set<object>();
+  const invalid = () => {
+    throw new AxEnvironmentError(
+      'verifyPairs requires plain JSON data for input and reference'
+    );
+  };
+  function normalize(value: unknown): unknown {
+    if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'boolean'
+    )
+      return value;
+    if (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      !Object.is(value, -0)
+    )
+      return value;
+    if (typeof value !== 'object' || parents.has(value)) return invalid();
+    parents.add(value);
+    const array = Array.isArray(value);
+    const proto = Object.getPrototypeOf(value);
+    if (!array && proto !== Object.prototype && proto !== null)
+      return invalid();
+    const keys = Object.keys(value);
+    if (Reflect.ownKeys(value).length !== keys.length + (array ? 1 : 0))
+      return invalid();
+    if (
+      array &&
+      (keys.length !== value.length || keys.some((k, i) => k !== String(i)))
+    )
+      return invalid();
+    const read = (key: string) => {
+      const field = Object.getOwnPropertyDescriptor(value, key);
+      if (!field || !('value' in field)) return invalid();
+      return normalize(field.value);
+    };
+    const result = array
+      ? keys.map(read)
+      : Object.fromEntries(keys.sort().map((key) => [key, read(key)]));
+    parents.delete(value);
+    return result;
+  }
+  return JSON.stringify([normalize(input), normalize(expected)]);
+}
+
+function changedChecks<P>(
+  baseline: AxEnvironmentResult<P>[],
+  runs: AxEnvironmentResult<P>[],
+  verifyPairs: boolean
+) {
+  const changes = new Map<
+    string,
+    { improvements: number[]; regressions: number[] }
+  >();
+  for (const [i, { scenario, checks }] of runs.entries()) {
+    const before = baseline[i]!.checks;
+    const names = Object.keys(checks);
+    if (
+      verifyPairs &&
+      (names.length !== Object.keys(before).length ||
+        names.some((key) => !Object.hasOwn(before, key)))
+    )
+      throw new AxEnvironmentError(
+        `Required checks changed for ${scenario.split} seed ${scenario.seed}`
+      );
+    for (const key of names) {
+      if (!Object.hasOwn(before, key) || checks[key] === before[key]) continue;
+      const change = changes.get(key) ?? { improvements: [], regressions: [] };
+      (checks[key] ? change.improvements : change.regressions).push(
+        scenario.seed
+      );
+      changes.set(key, change);
+    }
+  }
+  return Object.fromEntries(changes);
+}
+
+function compareRow<P>(
+  name: string,
+  trial: number,
+  runs: AxEnvironmentResult<P>[],
+  base: AxEnvironmentResult<P>[],
+  verifyPairs: boolean
+) {
+  const passed = runs.filter((r) => r.passed).length;
+  const passRate = passed / runs.length;
+  // Wilson interval, matching axllm.train.pass_rate_interval.
+  const z = 1.96;
+  const n = runs.length;
+  const denominator = 1 + (z * z) / n;
+  const centre = (passRate + (z * z) / (2 * n)) / denominator;
+  const margin =
+    (z * Math.sqrt((passRate * (1 - passRate)) / n + (z * z) / (4 * n * n))) /
+    denominator;
+  const deltas = runs.map((r, i) => r.score - base[i]!.score);
+  return {
+    trial,
+    name,
+    runs,
+    passed,
+    passRate,
+    interval: [
+      Math.max(0, centre - margin),
+      Math.min(1, centre + margin),
+    ] as const,
+    pairedCases: runs.length,
+    improvements: runs.filter((r, i) => r.passed && !base[i]!.passed).length,
+    regressions: runs.filter((r, i) => !r.passed && base[i]!.passed).length,
+    checkChanges: changedChecks(base, runs, verifyPairs),
+    meanScore: runs.reduce((s, r) => s + r.score, 0) / runs.length,
+    wins: deltas.filter((d) => d > 0).length,
+    ties: deltas.filter((d) => d === 0).length,
+    losses: deltas.filter((d) => d < 0).length,
+  };
+}
+
+function summarizeUsage<P>(runs: AxEnvironmentResult<P>[]) {
+  const captured = runs.flatMap((r) => (r.diagnostics ? [r.diagnostics] : []));
+  if (!captured.length) return undefined;
+  const sum = (field: Exclude<keyof Diagnostics, 'models'>) =>
+    captured.reduce((total, d) => total + (d[field] ?? 0), 0);
+  return {
+    models: [...new Set(captured.flatMap((d) => d.models))],
+    meteredAttempts: captured.filter((d) => d.modelCalls !== null).length,
+    modelCalls: captured.every((d) => d.modelCalls !== null)
+      ? sum('modelCalls')
+      : null,
+    tokens: captured.every((d) => d.tokens !== null) ? sum('tokens') : null,
+    meanLatencyMs: sum('durationMs') / runs.length,
+    toolCalls: sum('toolCalls'),
+    toolFailures: sum('toolFailures'),
+    toolRejections: sum('toolRejections'),
+    toolInterrupted: sum('toolInterrupted'),
+    httpRetries: sum('httpRetries'),
+    corrections: sum('corrections'),
+    executionErrors: sum('executionErrors'),
+  };
+}
+
+function comparisonReport<P>(
+  rows: ReturnType<typeof compareRow<P>>[],
+  split: AxScenario['split'],
+  trials: number,
+  verifyPairs: boolean
+) {
+  // Keep the array API and its JSON representation. The explicit projection
+  // excludes predictions, turns, raw provider data and verifier-supplied info.
+  const summary = () => ({
+    split,
+    trials,
+    verifyPairs,
+    distinctCases: rows[0]!.pairedCases,
+    policies: [...new Set(rows.map((r) => r.name))].map((name) => {
+      const group = rows.filter((r) => r.name === name);
+      const all = group.flatMap((r) => r.runs);
+      const passed = group.reduce((n, r) => n + r.passed, 0);
+      return {
+        name,
+        attempts: all.length,
+        passed,
+        passRate: passed / all.length,
+        improvements: group.reduce((n, r) => n + r.improvements, 0),
+        regressions: group.reduce((n, r) => n + r.regressions, 0),
+        diagnostics: summarizeUsage(all),
+        byTrial: group.map(
+          ({
+            trial,
+            passed,
+            improvements,
+            regressions,
+            checkChanges,
+            runs,
+          }) => ({
+            trial,
+            passed,
+            improvements,
+            regressions,
+            checkChanges: structuredClone(checkChanges),
+            diagnostics: summarizeUsage(runs),
+            failures: runs
+              .filter((r) => !r.passed)
+              .map((r) => ({
+                seed: r.scenario.seed,
+                checks: Object.keys(r.checks).filter((k) => !r.checks[k]),
+              })),
+          })
+        ),
+      };
+    }),
+  });
+  return Object.defineProperty(rows, 'summary', {
+    value: summary,
+  }) as typeof rows & { summary: typeof summary };
+}
+
 async function parallel<T, R>(
   items: T[],
   concurrency: number,
@@ -181,7 +395,8 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
 
   private async withTask<R>(
     scenario: AxScenario,
-    fn: (ctx: World<W> & Task<I, E>) => MaybePromise<R>
+    fn: (ctx: World<W> & Task<I, E>) => MaybePromise<R>,
+    pairs?: Map<AxScenario, string>
   ): Promise<R> {
     const c = this.config;
     const descriptor = validate(scenario);
@@ -190,6 +405,14 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
     try {
       await c.reset?.(ctx);
       const { input, expected } = await c.generateTask(ctx);
+      if (pairs) {
+        const snapshot = pairSnapshot(input, expected);
+        if (!pairs.has(scenario)) pairs.set(scenario, snapshot);
+        else if (pairs.get(scenario) !== snapshot)
+          throw new AxEnvironmentError(
+            `Scenario did not reproduce its input and reference for ${descriptor.split} seed ${descriptor.seed}`
+          );
+      }
       return await fn({
         ...ctx,
         input: structuredClone(input),
@@ -209,10 +432,16 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
 
   private async play(
     ctx: World<W> & Task<I, E>,
-    policy: AxEnvironmentPolicy<W, I, P>
+    policy: AxEnvironmentPolicy<W, I, P>,
+    trial = 1,
+    measure = false
   ) {
     const turns: AxTurnRecord[] = [];
     const { world, seed, difficulty, split } = ctx;
+    const onTurnRecord: AxTurnRecordCallback = (turn) => {
+      turns.push(structuredClone(turn));
+    };
+    const meter = measure ? new RunDiagnostics() : undefined;
     const run = () =>
       policy({
         world,
@@ -220,20 +449,40 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
         difficulty,
         split,
         input: structuredClone(ctx.input),
-        onTurnRecord: (turn: Readonly<AxTurnRecord>) => {
-          turns.push(structuredClone(turn));
+        trial,
+        onTurnRecord,
+        runOptions: {
+          onTurnRecord,
+          ...(meter && { usageContext: { runId: meter.runId } }),
         },
       });
-    const prediction = this.config.withWorld
-      ? await this.config.withWorld(world, run)
-      : await run();
+    let prediction: P;
+    let diagnostics: Diagnostics | undefined;
+    try {
+      prediction = this.config.withWorld
+        ? await this.config.withWorld(world, run)
+        : await run();
+    } finally {
+      if (meter)
+        diagnostics = {
+          ...meter.close(),
+          corrections: turns.filter((t) => t.correction !== undefined).length,
+          executionErrors: turns.filter((t) => t.execution?.isError).length,
+        };
+    }
     const usage = {
       totalTokens: turns.reduce(
         (sum, t) => sum + (t.usage?.totalTokens ?? 0),
         0
       ),
     };
-    const outcome = { ...ctx, prediction, turns, usage };
+    const outcome = {
+      ...ctx,
+      prediction,
+      turns,
+      usage,
+      ...(diagnostics && { diagnostics }),
+    };
     const verified = await this.config.verify(outcome);
     const verdict: AxVerdict =
       typeof verified?.checks === 'object'
@@ -242,6 +491,7 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
     const objectives = await this.config.objectives?.(outcome);
     return {
       ...(verdict.info && { info: structuredClone(verdict.info) }),
+      ...(diagnostics && { diagnostics }),
       ...axGrade(verdict.checks, objectives, verdict.reward),
       scenario: { seed, split, difficulty },
       prediction,
@@ -261,50 +511,54 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
     );
   }
 
+  /** Compare each policy to the first. Rows stay in declaration order within
+   * each trial. Use report.summary() for counts and failed checks without traces. */
   async compare(
     policies: Record<string, AxEnvironmentPolicy<W, I, P>>,
-    { concurrency = 1 } = {}
+    {
+      split = 'test',
+      concurrency = 1,
+      verifyPairs = false,
+      trials = 1,
+      diagnostics = false,
+    }: {
+      split?: AxScenario['split'];
+      concurrency?: number;
+      /** Require matching JSON inputs, private references and check names per scenario. */
+      verifyPairs?: boolean;
+      /** Repeat fresh worlds, alternating policy order while retaining the first baseline. */
+      trials?: number;
+      /** Capture per-attempt counters through ctx.runOptions. */
+      diagnostics?: boolean;
+    } = {}
   ) {
-    if (!Object.keys(policies).length)
-      throw new Error('Supply at least one policy');
-    let baseline: AxEnvironmentResult<P>[] | undefined;
-    const results = [];
-    for (const [name, policy] of Object.entries(policies)) {
-      const runs = await this.evaluate(policy, { concurrency });
-      baseline ??= runs;
-      const base = baseline;
-      const passed = runs.filter((r) => r.passed).length;
-      const passRate = passed / runs.length;
-      // Wilson interval, matching axllm.train.pass_rate_interval.
-      const z = 1.96;
-      const n = runs.length;
-      const denominator = 1 + (z * z) / n;
-      const centre = (passRate + (z * z) / (2 * n)) / denominator;
-      const margin =
-        (z *
-          Math.sqrt((passRate * (1 - passRate)) / n + (z * z) / (4 * n * n))) /
-        denominator;
-      const deltas = runs.map((r, i) => r.score - base[i]!.score);
-      results.push({
-        name,
-        runs,
-        passed,
-        passRate,
-        interval: [
-          Math.max(0, centre - margin),
-          Math.min(1, centre + margin),
-        ] as const,
-        pairedCases: runs.length,
-        improvements: runs.filter((r, i) => r.passed && !base[i]!.passed)
-          .length,
-        regressions: runs.filter((r, i) => !r.passed && base[i]!.passed).length,
-        meanScore: runs.reduce((s, r) => s + r.score, 0) / runs.length,
-        wins: deltas.filter((d) => d > 0).length,
-        ties: deltas.filter((d) => d === 0).length,
-        losses: deltas.filter((d) => d < 0).length,
-      });
+    const entries = Object.entries(policies);
+    if (!entries.length) throw new Error('Supply at least one policy');
+    count(trials, 'trials');
+    const scenarios = this.scenarios(split);
+    const snapshots = verifyPairs ? new Map<AxScenario, string>() : undefined;
+    const rows: ReturnType<typeof compareRow<P>>[] = [];
+    for (let trial = 1; trial <= trials; trial++) {
+      const order = trial % 2 ? entries : [...entries].reverse();
+      const batch = new Map<string, AxEnvironmentResult<P>[]>();
+      for (const [name, policy] of order) {
+        const runs = await parallel(scenarios, concurrency, (scenario) =>
+          this.withTask(
+            scenario,
+            (ctx) => this.play(ctx, policy, trial, diagnostics),
+            snapshots
+          )
+        );
+        batch.set(name, runs);
+      }
+      const base = batch.get(entries[0]![0])!;
+      // Check the baseline against the first trial as well. Otherwise a
+      // verifier changing for every policy between repetitions goes unnoticed.
+      if (verifyPairs && trial > 1) changedChecks(rows[0]!.runs, base, true);
+      for (const [name] of entries)
+        rows.push(compareRow(name, trial, batch.get(name)!, base, verifyPairs));
     }
-    return results;
+    return comparisonReport(rows, split, trials, verifyPairs);
   }
 
   /** Only verified, accepted, error-free turns are supervised targets. */

@@ -1,4 +1,5 @@
 import { axGlobals } from '../dsp/globals.js';
+import { diagnosticsFor } from '../util/runDiagnostics.js';
 import type {
   AxChatResponse,
   AxEmbedResponse,
@@ -61,6 +62,7 @@ export function axEmitUsageEvent(
   streaming: boolean
 ): void {
   const usage = response.modelUsage;
+  diagnosticsFor(context)?.record(usage);
   if (!usage?.tokens) {
     return;
   }

@@ -96,6 +96,19 @@ in production handling millions of requests.
 Train your programs with examples. Watch accuracy improve automatically. No ML
 expertise needed.
 
+## Fix bugs in your AI agent
+
+“My agent keeps picking the wrong tool. Fix it.” Give Codex or Claude Code
+an example of what went wrong. The skill helps it see the bug for itself,
+fix the code, and add a test that would catch the same mistake.
+[Read the skill](https://axllm.dev/typescript/skills/ax-improve/).
+
+In four Codex runs on one synthetic Ax app, both runs with the skill and
+both runs without it fixed the bug. The runs with the skill saved a regression
+test in **2 of 2** attempts, compared with **0 of 2** without it.
+[Try the walkthrough](https://axllm.dev/typescript/agents/improve/) ·
+[Read the study](https://github.com/ax-llm/ax/blob/main/docs/evaluations/ax-improve-codex-2026-12-27.md).
+
 ## Real Apps, Real Simple
 
 ### Extract Structured Data from Customer Emails

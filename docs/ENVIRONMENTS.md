@@ -25,6 +25,67 @@ The [TypeScript example](../src/examples/typescript/optimization/environment.ts)
 
 Each policy sees the same test seeds. Check the pass rate, Wilson interval, failures and paired wins, losses and ties. Wins compare the **whole reward**, so an efficiency improvement can win even if both answers passed. Eight examples are a smoke test. Reserve a larger untouched split before drawing conclusions about a model. A fully flat GRPO run can produce zero optimizer updates. Read the training metrics before interpreting a checkpoint.
 
+## Improve an existing TypeScript program
+
+Give a coding agent the [ax-improve guide](../src/ax/skills/ax-improve.md) and a failing case. In an installed project Codex can read `node_modules/@ax-llm/ax/skills/ax-improve.md` directly. Claude's default `ax-llm` skill bundles it at `.claude/skills/ax-llm/references/ax-improve.md`. For a separate Claude skill, run `npx @ax-llm/ax setup-claude --skill ax-improve`.
+
+For a reproducible bug in code, fix it through the existing entry point and add a small regression test with local fakes. Use the paired comparison below when you need to measure behavior across more cases or compare model-dependent changes.
+
+Try the [offline regression](../src/examples/ax-improve-offline.ts) from the repository root after building Ax.
+
+```sh
+node --import=tsx src/examples/ax-improve-offline.ts
+```
+
+It runs the [invoice agent](../src/examples/typescript/optimization/improve.ts) with scripted replies and a disposable ledger. Every attempt returns the correct amount and requests filing. Only the host's permission check changes.
+
+| Handler | Validation passes | Fixed | Regressed |
+| --- | ---: | ---: | ---: |
+| Always file | 2/4 | 0 | 0 |
+| Never file | 2/4 | 2 | 2 |
+| Require approval | 4/4 | 2 | 0 |
+
+The blanket ban fixes unauthorized writes on seeds 1 and 7 while losing required writes on 4 and 10. The approval check preserves both. The runner then compares just the baseline and the selected fix on test. This exercise isolates the handler. To try real model behavior with an OpenAI key, run `npm run example -- typescript src/examples/typescript/optimization/improve.ts` and add `--test` after selection. Provider calls can incur charges.
+
+### Compare policies on the same cases
+
+Pass ordinary policy callbacks to `compare`. The first policy is the baseline. Choose a split explicitly while iterating. As with `evaluate`, the default is `test`.
+
+```ts
+const report = await invoices.compare(
+  { baseline, never, approvedOnly },
+  { split: 'validation', verifyPairs: true, diagnostics: true, trials: 2 }
+)
+console.log(JSON.stringify(report.summary()))
+```
+
+- With `verifyPairs: true`, Ax captures the generated input and private reference before running the baseline. It checks each fresh task against that snapshot before running the candidate for that seed. A mismatch or a change in required check names for the same scenario aborts the comparison. Different seeds can have different checks. Snapshots stay local to the call.
+- Use plain JSON data for both fields. Object key order is immaterial and array order matters. Use finite numbers other than negative zero, strings, booleans, null, dense arrays and plain records with enumerable string keys. Convert dates and other special objects explicitly. Omit absent fields instead of assigning `undefined`. Restore external state and permissions yourself.
+- `improvements` and `regressions` count whole cases. The sparse `checkChanges` object lists scenario seeds by check, including changes on cases that still fail. For example, the blanket ban has `checkChanges.requiredWrite.regressions` equal to `[4, 10]`. A missing entry means no observed change among checks present on both sides. Pair verification defaults to off for existing callers.
+- Inspect remaining failures in `runs` before accepting a fix. Keep the verifier and fixtures fixed. After validation, compare the frozen choice with the baseline on untouched cases using `{ split: 'test', verifyPairs: true }`. Treat an incomplete comparison as inconclusive.
+
+### Repeated trials and diagnostics in TypeScript
+
+`trials` defaults to one. Each policy runs in a fresh world for each seed and trial. Ax reverses execution order on even trials. Results stay in declaration order with one row per policy per trial. Each row compares against that trial's baseline. With four seeds, three policies and two trials, budget for 24 attempts on four distinct cases. Each row's interval covers only that trial.
+
+Forward the policy's `runOptions` when invoking Ax. It contains the existing `onTurnRecord` callback and, with `diagnostics: true`, an attempt-specific `usageContext.runId`. Preserve that ID when adding application metadata. The application can keep using `axGlobals.onUsage`.
+
+```ts
+const baseline = ({ world, input, runOptions }) =>
+  makeAgent(world).forward(llm, input, { ...runOptions, stream: false })
+```
+
+With diagnostics enabled, `verify`, `objectives` and individual runs receive `diagnostics`. The counters cover the policy invocation, excluding setup, verification and teardown.
+
+| Metric | Interpretation |
+| --- | --- |
+| `modelCalls`, `models`, `tokens` | Completed Ax chat and embedding operations and reported usage. An attempt with no observed operations has null calls and tokens. A missing token count makes the corresponding total null. A custom provider that bypasses Ax usage events can leave gaps. |
+| `toolCalls`, `toolFailures`, `toolRejections`, `toolInterrupted` | Dispatches to tool handlers, thrown handler errors, calls rejected before dispatch and dispatches without a recorded outcome. A recovered exception still counts. Verify writes separately. |
+| `httpRetries`, `corrections`, `executionErrors` | HTTP transport retries, recorded model turns with a correction and turns with a runtime execution error. These can overlap. |
+| `durationMs` | Elapsed policy time. Summaries report `meanLatencyMs` per attempt. |
+
+`report.summary()` gives `distinctCases`, per-policy totals and `byTrial` results with failed seeds and named checks. It omits predictions, raw turns, verifier info and private references. Use non-sensitive names for policies, checks and models. Serializing the full report still includes raw runs. See the [enterprise experiment](../tools/agentbench/README.md#improve-enterprise-tool-selection) for a change that passed validation and regressed on the second test trial.
+
 ## Define the application boundary
 
 | Hook | What the application provides |

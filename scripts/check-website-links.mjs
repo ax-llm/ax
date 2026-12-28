@@ -9,6 +9,18 @@ import { fileURLToPath } from 'node:url';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
 const siteRoot = path.join(repoRoot, 'website');
+const siteMap = JSON.parse(
+  await readFile(path.join(siteRoot, 'content-src/site-map.json'), 'utf8')
+);
+const typescriptOnlyPaths = new Set(
+  siteMap.navGroups
+    .flatMap((group) => group.pages)
+    .filter(
+      (page) =>
+        page.languages?.length === 1 && page.languages[0] === 'typescript'
+    )
+    .map((page) => `/typescript/${page.slug}/`)
+);
 const products = [
   'models',
   'generation',
@@ -1504,6 +1516,7 @@ function collectQualityFailures(rel, html, failures) {
         const href = attrValue(tag, 'href');
         if (
           href.startsWith('/typescript/') &&
+          !typescriptOnlyPaths.has(href) &&
           attrValue(tag, 'data-home-lang-href') !==
             href.slice('/typescript/'.length)
         ) {

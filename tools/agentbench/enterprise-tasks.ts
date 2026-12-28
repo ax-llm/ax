@@ -2,6 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   type AxAgentCatalogSkill,
   type AxAgentMemoryResult,
+  type AxAgentOptions,
+  agent,
   f,
   fn,
 } from '../../src/ax/index.js';
@@ -178,20 +180,29 @@ function catalog() {
 
 export function enterpriseTask(
   kind: Workload,
-  seed: 0 | 1,
+  seed: number,
   implicit = false,
   reconcile?: { policy?: 'inspect' | 'data'; pages?: number }
 ) {
+  if (
+    !Number.isInteger(seed) ||
+    !accounts[seed] ||
+    (seed > 1 && (kind === 'warehouse' || kind === 'clarify'))
+  )
+    throw new RangeError('Unsupported enterprise account');
+  const reversed = seed % 2 === 1;
   const { skills, memories } = catalog();
   const account = accounts[seed]!;
-  const ref = seed ? 'RJ-42' : 'TC-78';
+  const ref = seed > 1 ? `CS-${78 + 13 * seed}` : seed ? 'RJ-42' : 'TC-78';
   const period = '2026';
-  const ticket = seed ? 'INC-728' : 'INC-571';
-  const dependency = seed ? 'VS-186' : 'VS-379';
-  const minutes = seed ? 83 : 67;
-  const delay = seed ? 45 : 50;
+  const ticket = `INC-${571 + 157 * seed}`;
+  const dependency =
+    seed > 1 ? `VS-${379 + 19 * seed}` : seed ? 'VS-186' : 'VS-379';
+  const minutes = 67 + 16 * seed;
+  const delay =
+    seed > 1 ? value(seed, 'escalation') + (reversed ? -5 : 5) : seed ? 45 : 50;
   const paid = seed ? [912, 234, 123] : [482, 873, 204];
-  const pageCount = reconcile?.pages ?? (seed ? 26 : 20);
+  const pageCount = reconcile?.pages ?? (reversed ? 26 : 20);
   const pages = manifest(seed, pageCount, ref);
   const db = new DatabaseSync(':memory:');
   db.exec(
@@ -416,7 +427,7 @@ export function enterpriseTask(
     memories: kind === 'clarify' ? [] : [`${account}-${kind}-${period}`],
   };
   const functions = [...live, ...distractors];
-  if (seed) {
+  if (reversed) {
     skills.reverse();
     memories.reverse();
     functions.reverse();
@@ -447,6 +458,10 @@ export function enterpriseTask(
     };
   }
   return {
+    kind,
+    ref,
+    ticket,
+    pageCount,
     task: implicit ? requests[kind] : tasks[kind],
     functions,
     skills,
@@ -457,7 +472,28 @@ export function enterpriseTask(
   };
 }
 
-export function manifest(seed: 0 | 1, pageCount: number, ref: string) {
+export function enterpriseAgent(
+  fixture: ReturnType<typeof enterpriseTask>,
+  options: AxAgentOptions<{ task: string }> = {}
+) {
+  return agent(
+    'task:string -> answer:number "Return the requested numeric result."',
+    {
+      functions: fixture.functions,
+      skillsCatalog: fixture.skills,
+      memoriesCatalog: fixture.memories,
+      functionDiscovery: true,
+      maxTurns:
+        fixture.kind === 'reconcile'
+          ? Math.max(42, fixture.pageCount + 10)
+          : 14,
+      maxSubAgentCalls: 12,
+      ...options,
+    }
+  );
+}
+
+export function manifest(seed: number, pageCount: number, ref: string) {
   return Array.from({ length: pageCount }, (_, i) => ({
     cursor: i === 0 ? ref : `p${((i + 1) * 7919 + seed * 1597).toString(36)}`,
     status: (i + seed) % 4 === 1 ? 'cancelled' : 'delivered',

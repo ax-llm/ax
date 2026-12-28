@@ -1477,6 +1477,112 @@ th {
   text-transform: uppercase;
 }
 
+.ax-improve-demo {
+  min-width: 0;
+  margin: 0 0 1.4rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+  background: var(--panel-soft);
+}
+
+.ax-improve-demo legend {
+  padding-inline: 0.5rem;
+  color: var(--heading);
+  font-weight: 700;
+}
+
+.ax-improve-demo blockquote {
+  margin: 0 0 1rem;
+}
+
+.ax-improve-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ax-improve-stages label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding-inline: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.ax-improve-stages label:has(:checked) {
+  border-color: var(--accent);
+}
+
+.ax-improve-stages input {
+  accent-color: var(--accent);
+}
+
+.ax-improve-demo-result {
+  display: none;
+  margin-top: 1rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--panel);
+}
+
+.ax-improve-demo:has([value="bug"]:checked) [data-stage="bug"],
+.ax-improve-demo:has([value="fix"]:checked) [data-stage="fix"],
+.ax-improve-demo:has([value="revert"]:checked) [data-stage="revert"] {
+  display: block;
+}
+
+.ax-improve-demo-result p {
+  margin: 0;
+}
+
+.ax-improve-test-status {
+  font-weight: 700;
+}
+
+.ax-improve-demo-result dl {
+  margin: 0.55rem 0 0.8rem;
+}
+
+.ax-improve-demo-result dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.2rem 0.8rem;
+  padding-block: 0.55rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.ax-improve-demo-result dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.ax-improve-demo-result [data-passed="true"] {
+  color: var(--green);
+}
+
+.ax-improve-demo-result [data-passed="false"] {
+  color: var(--rust);
+}
+
+.ax-improve-results table {
+  margin-block: 0.8rem;
+}
+
+.ax-improve-results th[scope="row"] {
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 .content table code {
   white-space: nowrap;
 }

@@ -401,14 +401,14 @@
 .home-install [data-home-active="false"] {
   display: none;
 }
-.is-home .home-install .copy-code-button {
+.is-home :is(.home-install, .improve-prompts) .copy-code-button {
   min-width: 4.55rem;
   min-height: 2rem;
   border-color: var(--line-strong);
   color: var(--accent);
   background: var(--panel);
 }
-.home-install .copy-code-button:hover {
+.is-home :is(.home-install, .improve-prompts) .copy-code-button:hover {
   border-color: var(--accent);
 }
 .is-home .home-hero-panel pre,
@@ -2381,6 +2381,36 @@ section.product-index {
 
 .home .learning-pair > div > img { width: 7rem; height: 7rem; margin-bottom: 0.75rem; }
 .home .learning-pair { align-items: start; }
+
+.ax-improve-prompt-list {
+  margin-top: 1.35rem;
+}
+.improve-prompts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 37rem), 1fr));
+  column-gap: 1.5rem;
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.improve-prompts li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+.improve-prompts pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: pre-wrap;
+}
 
 .product-code a[data-home-lang-text][data-home-active="false"] { display: none; }
 

@@ -25,6 +25,9 @@ compiled into verified generated Python, Java, C++, Go, and Rust libraries.
   name selects wire behavior; the model ID is resolved only inside it.
 - **Agents** with runtime execution, context budgets, checkpoints, action-log
   replay, discovery, memory, skills, and delegation.
+- **[ax-improve](#fix-bugs-in-your-ai-agent)** helps
+  Codex or Claude Code fix a reported bug in your TypeScript agent and leave
+  a small test that catches it if it comes back.
 - **Flows** as typed program graphs with branches, loops, feedback, cache
   behavior, parallel execution, and `.returns(...)` projection.
 - **Optimizers** including GEPA, few-shot bootstrapping, portable optimizer
@@ -84,6 +87,36 @@ No prompt engineering. Switch `name: "openai"` to `"anthropic"`, `"google-gemini
 same code. The name is a deployment profile: a DeepSeek model hosted by
 Together uses Together's endpoint and reasoning rules, not DeepSeek's native
 wire format.
+
+## Fix bugs in your AI agent
+
+Show Codex or Claude Code what your TypeScript agent did and what you expected.
+`ax-improve` helps it see the bug for itself, fix the code, and add a test.
+The test checks that the original mistake is gone and that a similar request
+still works. Use a broader comparison when you're changing prompts or models,
+or measuring cost or latency. [Read the skill](src/ax/skills/ax-improve.md).
+
+Try one of these prompts in your project.
+
+- “My agent keeps picking the wrong tool. Fix it.”
+- “Make this agent 30% cheaper without sacrificing accuracy.”
+- “Can we switch to a smaller model? Test it.”
+- “This customer reported a failure. Make sure it doesn't happen again.”
+
+We gave GPT-6.2 Sol in Codex the same routing bug in one synthetic Ax app,
+two fresh sessions per condition and four minutes per session.
+
+| Condition | Runs that fixed the bug | Runs that saved a regression test |
+| --- | ---: | ---: |
+| Without the skill | 2/2 | 0/2 |
+| With `ax-improve` | 2/2 | 2/2 |
+
+All four patches passed 14 hidden cases and five live cases each. Both saved
+tests caught the original bug and the opposite routing mistake.
+[Methods and per-run results](docs/evaluations/ax-improve-codex-2026-12-27.md).
+
+[Try the interactive walkthrough](https://axllm.dev/typescript/agents/improve/)
+or [set up the skill and run the offline example](docs/ENVIRONMENTS.md#improve-an-existing-typescript-program).
 
 ## Same idea in every language
 

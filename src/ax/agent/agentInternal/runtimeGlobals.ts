@@ -7,6 +7,7 @@ import type {
 import { AxFunctionError } from '../../dsp/functions.js';
 import { axValidateToolArguments } from '../../dsp/toolArguments.js';
 import { AxAIServiceAbortedError } from '../../util/apicall.js';
+import { diagnosticsFor } from '../../util/runDiagnostics.js';
 import { AxAgentProtocolCompletionSignal } from '../completion.js';
 import { DEFAULT_RLM_BATCH_CONCURRENCY } from '../config.js';
 import { serializeForEval } from '../optimize.js';
@@ -212,6 +213,9 @@ export function wrapFunction(
       fn.resultPolicy !== 'data'
         ? observations?.beginCall(normalizedQualifiedName)
         : undefined;
+    const metrics = diagnosticsFor(runOptions?.usageContext);
+    let dispatched = false;
+    let returned = false;
     if (onFunctionCall) {
       try {
         await onFunctionCall({
@@ -254,6 +258,8 @@ export function wrapFunction(
       const evaluation =
         kind === 'internal' ? evaluationFor(runOptions) : undefined;
       observations?.markDispatched(normalizedQualifiedName);
+      dispatched = true;
+      if (metrics) metrics.toolCalls++;
       const result = await fn.func(callArgs, {
         ...(evaluation ? { [evaluationKey]: evaluation } : {}),
         abortSignal,
@@ -266,6 +272,8 @@ export function wrapFunction(
         usageContext: runOptions?.usageContext,
       });
       if (generation !== observations?.captureGeneration()) return result;
+      returned = true;
+      if (metrics) metrics.toolCompletions++;
       functionCallRecorder?.({
         qualifiedName: normalizedQualifiedName,
         name: fn.name,
@@ -278,6 +286,12 @@ export function wrapFunction(
       return result;
     } catch (err) {
       if (generation !== observations?.captureGeneration()) throw err;
+      if (metrics && !returned) {
+        if (!dispatched) metrics.toolRejections++;
+        else if (err instanceof AxAgentProtocolCompletionSignal)
+          metrics.toolCompletions++;
+        else if (!abortSignal?.aborted) metrics.toolFailures++;
+      }
       if (err instanceof AxAgentProtocolCompletionSignal) {
         functionCallRecorder?.({
           qualifiedName: normalizedQualifiedName,

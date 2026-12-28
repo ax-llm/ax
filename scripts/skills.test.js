@@ -30,6 +30,10 @@ let root;
 let pkg;
 let project;
 const version = '25.4.1';
+const skillNames = readdirSync(path.join(repo, 'src/ax/skills'))
+  .filter((file) => file.endsWith('.md'))
+  .map((file) => path.basename(file, '.md'))
+  .sort();
 
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'ax-skills-'));
@@ -119,7 +123,10 @@ describe('hybrid skill installation', () => {
           ).toBe(true);
       }
     }
-    expect(Object.keys(files)).toHaveLength(20);
+    // One entry point, the other skills as references, and the quickstart.
+    expect(Object.keys(files)).toHaveLength(skillNames.length + 1);
+    expect(files['SKILL.md']).toContain('](references/ax-improve.md)');
+    expect(files['references/ax-improve.md']).toContain('verifyPairs: true');
     expect(files['SKILL.md'].split('\n').length).toBeLessThan(90);
     expect(
       Object.keys(files).filter((file) => file.endsWith('SKILL.md'))
@@ -133,7 +140,10 @@ describe('hybrid skill installation', () => {
       existsSync(path.join(skillDir('ax-ai'), 'references/ax-typesafe.md'))
     ).toBe(true);
     runCLI('setup-claude', '--all');
-    expect(readdirSync(path.dirname(skillDir()))).toHaveLength(19);
+    expect(readdirSync(path.dirname(skillDir())).sort()).toEqual(skillNames);
+    expect(
+      existsSync(path.join(skillDir('ax-improve'), 'references/ax-train.md'))
+    ).toBe(true);
   });
 
   it('rejects an unknown skill before writing any files', () => {
@@ -288,7 +298,7 @@ describe('hybrid skill installation', () => {
     );
     mkdirSync(skillDir('other-tool'));
     writeFileSync(path.join(skillDir('other-tool'), 'SKILL.md'), 'unrelated');
-    expect(removeSkills(pkg, project)).toBe(19);
+    expect(removeSkills(pkg, project)).toBe(skillNames.length);
     expect(existsSync(path.join(skillDir(), 'SKILL.md'))).toBe(false);
     expect(
       readFileSync(path.join(skillDir(), 'references/my-notes.md'), 'utf8')
