@@ -9,7 +9,7 @@ afterEach(() => {
 
 function setup(
   kind: Workload,
-  seed: 0 | 1 = 0,
+  seed = 0,
   implicit = false,
   reconcile?: Parameters<typeof enterpriseTask>[3]
 ) {
@@ -40,6 +40,26 @@ it('presents the same large catalog and contradictory records to each provider',
     a.memories.filter((m) => m.id.startsWith('Cedar-credit-'))
   ).toHaveLength(2);
   expect(setup('credit', 0, true).task).not.toMatch(/guide|memory/);
+});
+it('isolates paired accounts and binds the outage record to its case', async () => {
+  const a = setup('credit', 4, true);
+  const b = setup('credit', 4, true);
+  const other = setup('credit', 7, true);
+  expect(a.task).toBe(b.task);
+  expect(a.task).not.toBe(other.task);
+  expect(a.grade().expected).not.toBe(other.grade().expected);
+  await a.invoke('availability.outage', { reference: a.ref });
+  expect(a.grade(a.grade().expected).valid).toBe(true);
+  expect(b.grade(b.grade().expected).complete).toBe(false);
+  await expect(
+    other.invoke('availability.outage', { reference: a.ref })
+  ).rejects.toThrow();
+  expect(other.grade().invalid).toBe(1);
+});
+it('rejects account numbers outside the fixture for each workload', () => {
+  expect(() => setup('warehouse', 2)).toThrow(RangeError);
+  expect(() => setup('credit', -1)).toThrow(RangeError);
+  expect(() => setup('escalation', 100)).toThrow(RangeError);
 });
 it('requires the actual outage source and scores incorrect answers independently', async () => {
   const t = setup('credit');

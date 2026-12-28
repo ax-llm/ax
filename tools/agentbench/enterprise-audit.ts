@@ -2,12 +2,12 @@ import {
   AxAgentClarificationError,
   type AxAgentContextEvent,
   type AxUsageEvent,
-  agent,
   axGlobals,
 } from '../../src/ax/index.js';
 import { contextProviders } from './context-providers.js';
 import { enterpriseMetrics } from './enterprise-metrics.js';
 import {
+  enterpriseAgent,
   enterpriseTask,
   type Workload,
   workloads,
@@ -72,43 +72,34 @@ async function run(
   let turns = 0;
   let errors = 0;
   let checkpoints = 0;
-  const a = agent(
-    'task:string -> answer:number "Return the requested numeric result."',
-    {
-      functions: fixture.functions,
-      skillsCatalog: fixture.skills,
-      memoriesCatalog: fixture.memories,
-      functionDiscovery: true,
-      decisionOptions,
-      executorOptions: description ? { description } : undefined,
-      contextPolicy:
-        strategy === 'visibility'
-          ? { preset: 'adaptive', budget: 'expanded' }
-          : undefined,
-      maxTurns: kind === 'reconcile' ? Math.max(42, pages + 10) : 14,
-      maxSubAgentCalls: 12,
-      onLoadedSkills: (xs) => {
-        for (const x of xs) skills.add(x.id ?? x.name);
-      },
-      onLoadedMemories: (xs) => {
-        for (const x of xs) memories.add(x.id);
-      },
-      onFunctionCall: (e) => {
-        actions.push(e.qualifiedName);
-        if (flags.has('--trace')) trace.push([e.qualifiedName, e.args]);
-      },
-      onContextEvent: (e) => {
-        if (e.kind === 'context_selection') selections.push(e);
-        if (e.kind === 'checkpoint_created') checkpoints++;
-      },
-      actorTurnCallback: (e) => {
-        if (e.stage === 'executor') turns++;
-        if (e.isError) errors++;
-        if (flags.has('--trace'))
-          trace.push([e.stage, e.code?.slice(0, 1200), e.output.slice(0, 450)]);
-      },
-    }
-  );
+  const a = enterpriseAgent(fixture, {
+    decisionOptions,
+    executorOptions: description ? { description } : undefined,
+    contextPolicy:
+      strategy === 'visibility'
+        ? { preset: 'adaptive', budget: 'expanded' }
+        : undefined,
+    onLoadedSkills: (xs) => {
+      for (const x of xs) skills.add(x.id ?? x.name);
+    },
+    onLoadedMemories: (xs) => {
+      for (const x of xs) memories.add(x.id);
+    },
+    onFunctionCall: (e) => {
+      actions.push(e.qualifiedName);
+      if (flags.has('--trace')) trace.push([e.qualifiedName, e.args]);
+    },
+    onContextEvent: (e) => {
+      if (e.kind === 'context_selection') selections.push(e);
+      if (e.kind === 'checkpoint_created') checkpoints++;
+    },
+    actorTurnCallback: (e) => {
+      if (e.stage === 'executor') turns++;
+      if (e.isError) errors++;
+      if (flags.has('--trace'))
+        trace.push([e.stage, e.code?.slice(0, 1200), e.output.slice(0, 450)]);
+    },
+  });
   let answer: number | undefined;
   let question: string | undefined;
   let error: string | undefined;

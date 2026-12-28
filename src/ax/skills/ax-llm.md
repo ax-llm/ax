@@ -24,6 +24,7 @@ installation. Load additional guides when the task crosses into another area.
 | Choose context maps, trajectory policy, optimization, or recall | [Agent context](ax-agent-context.md) |
 | Add persistent memory, recall, or dynamic skill discovery | [Memory and skills](ax-agent-memory-skills.md) |
 | Inspect tracing, callbacks, logs, usage, or replay | [Agent observability](ax-agent-observability.md) |
+| Reproduce failures, improve an existing Ax program and check for regressions | [Improve a program](ax-improve.md) |
 | Evaluate or tune agents and their playbooks | [Agent optimization](ax-agent-optimize.md) |
 | Compose workflow graphs, branches, or parallel steps | [Workflows](ax-flow.md) |
 | Connect MCP servers, transports, authentication, or catalogs | [MCP](ax-mcp.md) |

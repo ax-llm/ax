@@ -16,8 +16,9 @@ the `AxStepServer`.
 
 - Use `environment({ name, setup, reset, generateTask, verify, objectives, teardown })` for stateful tasks. Allocate a fresh sandbox per attempt and return `{ input, expected }` from `generateTask`.
 - Return named boolean checks from `verify`. Check final state and side effects. Rank passing runs with `minimize` or `maximize`. Reject malformed grades and propagate infrastructure failures.
-- Audit correct and mutated predictions with `env.audit(probes)` before optimization. Call `agentProgram.optimize(env, options)` without another metric. Use `env.compare({ baseline, candidate })` for the held-out test split.
-- Forward `onTurnRecord` from the policy callback for usage accounting and `env.collect`. Export training descriptors with `env.stepServer({ program, support, bind })`. The optional `bind(world)` builds an agent with tools bound to the current sandbox.
+- Audit correct and mutated predictions with `env.audit(probes)` before optimization. Call `agentProgram.optimize(env, options)` without another metric. Compare with `env.compare({ baseline, candidate }, { split: 'validation', verifyPairs: true })`. Inspect `checkChanges` for fixed and regressed seeds per check. Repeat on `split: 'test'` only after selection.
+- Forward the policy's `runOptions` to `program.forward(llm, input, runOptions)`. This includes `onTurnRecord` for `env.collect` and an isolated usage context when comparing with `diagnostics: true`. Use `trials: 2` to repeat the same cases in reverse policy order. Inspect `report.summary()` for per-trial failures, calls, tokens, latency and tool outcomes.
+- Export training descriptors with `env.stepServer({ program, support, bind })`. The optional `bind(world)` builds an agent with tools bound to the current sandbox.
 - In Python, use `axllm.train.environment` and `env.train(client, renderer=renderer, curriculum=Curriculum())`. `sft_records` now keeps verified passes or scalar scores of at least 1 by default. Explicit `min_score=None` removes the scalar cutoff.
 
 - Return `{ checks, reward, info }` for custom credit. Omit `reward` for the standard grade. Zero and negative values are valid. Non-finite grades and infrastructure failures must abort the attempt. A failed mandatory check blocks verified SFT and GEPA demonstrations even when the score is high. Search and RL still receive the reward.

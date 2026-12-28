@@ -19,6 +19,7 @@ import {
 } from '../util/apicall.js';
 import { createHash, randomUUID } from '../util/crypto.js';
 import { mergeHeaders } from '../util/headers.js';
+import { diagnosticsFor } from '../util/runDiagnostics.js';
 import {
   axGetRuntimeHookFrame,
   axStartActiveSpanFailOpen,
@@ -2376,8 +2377,10 @@ export class AxBaseAI<
           method: apiConfig.method,
           put: apiConfig.put,
           localCall: apiConfig.localCall,
-          resolveHeaders: async ({ method, url }) =>
-            await this.buildHeaders(apiConfig.headers, {
+          resolveHeaders: async ({ method, url, retryCount }) => {
+            const metrics = retryCount && diagnosticsFor(usageContext);
+            if (metrics) metrics.httpRetries++;
+            return this.buildHeaders(apiConfig.headers, {
               operation:
                 this.chatCredentialOperation === 'responses'
                   ? 'responses'
@@ -2386,7 +2389,8 @@ export class AxBaseAI<
                     : 'chat',
               method,
               url,
-            }),
+            });
+          },
           stream: modelConfig.stream,
           timeout: options?.timeout ?? this.timeout,
           verbose,
@@ -2598,13 +2602,16 @@ export class AxBaseAI<
 
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const doneCb = async (values: readonly AxChatResponse[]) => {
+        let metered = false;
         for (let index = values.length - 1; index >= 0; index--) {
           const value = values[index];
           if (value?.modelUsage?.tokens) {
             axEmitUsageEvent('chat', value, usageContext, true);
+            metered = true;
             break;
           }
         }
+        if (!metered && values.length) diagnosticsFor(usageContext)?.record();
         if (span?.isRecording()) {
           span.end();
         }
@@ -2955,12 +2962,15 @@ export class AxBaseAI<
           method: apiConfig.method,
           put: apiConfig.put,
           localCall: apiConfig.localCall,
-          resolveHeaders: async ({ method, url }) =>
-            await this.buildHeaders(apiConfig.headers, {
+          resolveHeaders: async ({ method, url, retryCount }) => {
+            const metrics = retryCount && diagnosticsFor(usageContext);
+            if (metrics) metrics.httpRetries++;
+            return this.buildHeaders(apiConfig.headers, {
               operation: 'embed',
               method,
               url,
-            }),
+            });
+          },
           verbose,
           fetch: options?.fetch ?? this.fetch,
           timeout: options?.timeout ?? this.timeout,

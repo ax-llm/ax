@@ -57,6 +57,13 @@
           "description": "One agent harness at every size: typed signatures, tools, and a grounded runtime session."
         },
         {
+          "slug": "agents/improve",
+          "title": "Fix Agent Bugs",
+          "template": "agents-improve",
+          "description": "Use Codex or Claude Code to reproduce a bug in your Ax agent, fix it, and leave a regression test. Try the workflow with an interactive example.",
+          "languages": ["typescript"]
+        },
+        {
           "slug": "agents/micro",
           "title": "Micro Agents",
           "template": "agents-micro",
