@@ -428,7 +428,9 @@ description: "Build AI features and agents in your app with typed model calls, w
 <div class="home-section-heading">
   <p class="home-section-label">TypeScript · ax-improve</p>
   <h2 id="improve-title">Fix bugs in your AI agent</h2>
-  <p>Show Codex or Claude Code a mistake your AI agent made. With <code>ax-improve</code>, it can check what happened, fix the code, and add a test that catches the same mistake if it comes back.</p>
+  <p>You ask “Where’s my parcel?” and your bot says “Your order is packed.” You wanted a tracking update.</p>
+  <p>Show Codex or Claude Code what happened. The <code>ax-improve</code> skill helps it fix the code or instructions that caused the mistake and save a test that checks whether the bot looks up the parcel.</p>
+  <p>Want your bot to get more delivery questions right? <a href="#optimize-frontiers">See how GEPA tries different instructions</a>.</p>
   <div class="world-actions"><a href="/typescript/agents/improve/">Try the walkthrough →</a></div>
 </div>
 <div class="home-resource-row home-resource-row-tight">
@@ -441,12 +443,10 @@ description: "Build AI features and agents in your app with typed model calls, w
   </div>
 </div>
 <div class="ax-improve-prompt-list">
-  <h3>Prompts to try in your project</h3>
+  <h3>What to tell Codex or Claude Code</h3>
   <ul class="improve-prompts">
-{{< improve-prompt "My agent keeps picking the wrong tool. Fix it." >}}
-{{< improve-prompt "Make this agent 30% cheaper without sacrificing accuracy." >}}
-{{< improve-prompt "Can we switch to a smaller model? Test it." >}}
-{{< improve-prompt "This customer reported a failure. Make sure it doesn't happen again." >}}
+{{< improve-prompt "When I asked where my parcel was, the bot said the order was packed. Make it look up tracking and add a test." >}}
+{{< improve-prompt "When a tracking number is missing, my bot makes one up. It should ask for the number. Fix it and add a test." >}}
   </ul>
 </div>
 </section>
@@ -454,15 +454,15 @@ description: "Build AI features and agents in your app with typed model calls, w
 <section class="home-section home-optimization-section" aria-labelledby="optimize-frontiers">
 <div class="home-section-heading">
   <p class="home-section-label">Optimization · GEPA</p>
-  <h2 id="optimize-frontiers">Can Ax find a better way to ask?</h2>
-  <p>A prompt is the set of instructions the model receives. Try two versions on the same delivery request to see which one keeps the promise.</p>
+  <h2 id="optimize-frontiers">Find better instructions for your bot</h2>
+  <p>Say you want your bot to get more delivery questions right. Give GEPA some questions and a way to check the replies. It tries different wording for the bot’s instructions and looks for a version that gets more of them right.</p>
 </div>
 {{< score-replies >}}
-<p>Ax can run this experiment for you. Its GEPA optimizer uses failed cases to propose and test new instructions. <a href="/building-blocks/optimization/">See how optimization works →</a></p>
+<p><a href="/building-blocks/optimization/">See how GEPA works →</a></p>
 <div class="home-resource-row home-resource-row-tight">
   <div>
-    <h3>Compare accuracy, latency and cost.</h3>
-    <p>Set aside some customer messages before you start. Try both versions on those messages. Did the new one keep more promises? Did customers wait longer? You choose when to switch.</p>
+    <h3>Check which answers got better</h3>
+    <p>Save a few customer messages for the final check. Try the old and new instructions on those same messages. Which answers improved? Did any get worse? You choose when to switch.</p>
     <p><a href="/typescript/concepts/optimization/" data-home-lang-href="concepts/optimization/">Read optimization docs</a> or <a href="/typescript/api/optimize/" data-home-lang-href="api/optimize/">open the optimize API</a>.</p>
   </div>
   <div>

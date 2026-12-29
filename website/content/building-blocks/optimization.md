@@ -34,6 +34,8 @@ guide:
   related: "training"
   link: "Decide when to train a specialist"
 ---
-A prompt is what you ask the model to do. Ax uses a method called **GEPA** to try new instructions and [score the replies](/building-blocks/evaluation/). You decide which version to keep.
+Say you want your bot to get more delivery questions right. Give **GEPA** some questions and [a way to check the replies](/building-blocks/evaluation/). It tries different wording for the bot’s instructions and looks for a version that gets more of them right. You decide which one to keep.
+
+If you can point to one thing your TypeScript bot did wrong, like saying an order was packed when you asked for tracking, [use ax-improve to fix the mistake and save a test](/typescript/agents/improve/).
 
 Already happy with the instructions? [Model search](/building-blocks/workflows/#search) tries different models at each step of a TypeScript flow or agent while keeping your quality target in place.

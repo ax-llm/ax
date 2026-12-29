@@ -98,10 +98,17 @@ expertise needed.
 
 ## Fix bugs in your AI agent
 
-“My agent keeps picking the wrong tool. Fix it.” Give Codex or Claude Code
-an example of what went wrong. The skill helps it see the bug for itself,
-fix the code, and add a test that would catch the same mistake.
+**“I asked where my parcel was. My bot said the order was packed.”** Tell
+Codex or Claude Code that you expected a tracking update. With `ax-improve`,
+it tries the same question, fixes the code or instructions that caused the
+mistake, and saves a test that checks whether the bot looks up the parcel. If
+the mistake comes back, the test fails.
 [Read the skill](https://axllm.dev/typescript/skills/ax-improve/).
+
+**“I want my bot to get more delivery questions right.”** Give GEPA some
+questions and a way to check the replies. It tries different wording for the
+bot’s instructions and looks for a version that gets more of them right.
+[Learn about GEPA](https://axllm.dev/building-blocks/optimization/).
 
 In four Codex runs on one synthetic Ax app, both runs with the skill and
 both runs without it fixed the bug. The runs with the skill saved a regression
