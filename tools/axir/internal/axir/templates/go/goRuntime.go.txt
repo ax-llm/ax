@@ -17419,7 +17419,7 @@ var conformanceNodeControl Value
 func runConformanceFlow(fixture map[string]Value) {
 	if display(coreGet(fixture, "operation", "")) == "execution_search" {
 		flow := conformanceBuildFlow(fixture)
-		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array())), Features: asMap(fixture["client_features"])}
 		bindings := cloneMap(asMap(fixture["execution_search"]))
 		if coreTruthy(fixture["search_features"]) {
 			bindings["features"] = func(input Value) Value {
@@ -17438,6 +17438,16 @@ func runConformanceFlow(fixture map[string]Value) {
 			}
 			bindings["escalation"] = escalation
 		}
+		if routing, ok := bindings["routing"]; ok {
+			rule := cloneMap(asMap(routing))
+			rule["query"] = func(row Value) Value { return coreGet(row, "question", "") }
+			bindings["routing"] = rule
+		}
+		if verification, ok := bindings["verification"]; ok {
+			rule := cloneMap(asMap(verification))
+			rule["evidence"] = func(row Value) Value { return stableStringify(coreGet(row, "output", nil)) }
+			bindings["verification"] = rule
+		}
 		options := cloneMap(bindings)
 		options["metric"] = func(row Value) Value {
 			if display(coreGet(coreGet(row, "output", nil), "answer", nil)) == "correct" { return 1 }
@@ -17446,8 +17456,9 @@ func runConformanceFlow(fixture map[string]Value) {
 		options["price"] = func(report Value) Value {
 			for _, event := range coreIter(coreGet(report, "events", nil)) {
 				path := display(coreGet(event, "path", nil))
-				if display(coreGet(event, "route", nil)) == "candidate" || path == "root/fused" || path == "root/first" { return 1 }
+				if display(coreGet(event, "route", nil)) == "candidate" || path == "root/fused" || path == "root/first" || path == "root/routing/check" { return 1 }
 			}
+			if bindings["routing"] != nil { return 3 }
 			return 2
 		}
 		ctx := context.Background()
@@ -17461,10 +17472,17 @@ func runConformanceFlow(fixture map[string]Value) {
 			call := Object("model", "scripted-chat", "executionPlan", saved, "executionBindings", bindings)
 			if expected, ok := fixture["expected_deltas"]; ok {
 				deltas := Array()
+				var streamError error
 				for delta, err := range flow.StreamingForward(ctx, client, asMap(input), call) {
-					if err != nil { panic(err) }
+					if err != nil { streamError = err; break }
 					deltas = append(deltas, Object("version", delta.Version, "index", delta.Index, "delta", delta.Delta))
 				}
+				expectedError := display(coreGet(fixture, "expected_stream_error", ""))
+				if expectedError != "" {
+					if streamError == nil || !strings.Contains(streamError.Error(), expectedError) {
+						panic(fmt.Sprintf("expected verification failure, got %v", streamError))
+					}
+				} else if streamError != nil { panic(streamError) }
 				assertEqual(deltas, expected, "guarded execution stream")
 			} else {
 				output, err := flow.Forward(ctx, client, asMap(input), call)
@@ -17489,7 +17507,7 @@ func runConformanceFlow(fixture map[string]Value) {
 			for _, index := range coreIter(coreGet(excluded, "indices", nil)) {
 				request := client.Requests[int(num(index))]
 				if strings.Contains(stableStringify(request), display(coreGet(excluded, "text", nil))) {
-					panic("optional input leaked into a rewritten request")
+					panic("local data leaked into a model request")
 				}
 			}
 		}

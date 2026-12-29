@@ -2117,7 +2117,7 @@ def _assert_flow_control_events(fixture, control_events, node_events):
 def _run_flow(fixture):
     if fixture.get("operation") == "execution_search":
         program = _build_flow(fixture)
-        client = ConformanceScriptedAI(fixture["responses"])
+        client = ConformanceScriptedAI(fixture["responses"], features=fixture.get("client_features"))
         bindings = dict(fixture["execution_search"])
         if fixture.get("search_features"):
             def features(value):
@@ -2129,10 +2129,21 @@ def _run_flow(fixture):
                 **bindings["escalation"],
                 "accept": lambda row: row["output"]["answer"] == "correct",
             }
+        if "routing" in bindings:
+            bindings["routing"] = {**bindings["routing"], "query": lambda row: row["question"]}
+        if "verification" in bindings:
+            bindings["verification"] = {
+                **bindings["verification"], "evidence": lambda row: json.dumps(row["output"]),
+            }
+        def price(report):
+            fast_path = {"root/fused", "root/first", "root/routing/check"}
+            if any(event.get("route") == "candidate" or event.get("path") in fast_path for event in report["events"]):
+                return 1
+            return 3 if "routing" in bindings else 2
         options = {
             **bindings,
             "metric": lambda row: int(row["output"]["answer"] == "correct"),
-            "price": lambda report: 1 if any(event.get("route") == "candidate" or event.get("path") in {"root/fused", "root/first"} for event in report["events"]) else 2,
+            "price": price,
         }
         result = program.optimize_execution(client, options)
         _assert_subset(result, fixture["expected_search"], "execution search")
@@ -2141,7 +2152,17 @@ def _run_flow(fixture):
             _assert_equal(program.get_logical_execution_plan(options["revision"]), saved["logical"], "logical plan")
             call = {"model": "scripted-chat", "executionPlan": saved, "executionBindings": bindings}
             if "expected_deltas" in fixture:
-                deltas = list(program.streaming_forward(client, fixture["apply_input"], call))
+                deltas = []
+                expected_error = fixture.get("expected_stream_error")
+                try:
+                    for delta in program.streaming_forward(client, fixture["apply_input"], call):
+                        deltas.append(delta)
+                except Exception as error:
+                    if not expected_error or expected_error not in str(error):
+                        raise
+                else:
+                    if expected_error:
+                        raise FixtureError("expected output verification to fail")
                 _assert_equal(deltas, fixture["expected_deltas"], "guarded execution stream")
             else:
                 output = program.forward(client, fixture["apply_input"], call)
@@ -2162,7 +2183,7 @@ def _run_flow(fixture):
             excluded = fixture["expected_request_excludes"]
             for index in excluded["indices"]:
                 if excluded["text"] in json.dumps(client.requests[index]):
-                    raise FixtureError("optional input leaked into a rewritten request")
+                    raise FixtureError("local data leaked into a model request")
         return
     if fixture.get("operation") == "compare_models":
         client = ConformanceScriptedAI(fixture["responses"])

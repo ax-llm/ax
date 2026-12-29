@@ -224,6 +224,12 @@ Run the invoice currency example in [Python](/python/examples/flows/#save-an-axf
 model that gets the answers right with fewer tokens. When the search keeps
 the original, the example runs the original workflow.
 
+The example also gives a decision model one question to answer before a
+saved plan returns an answer. It asks whether the currency matches the
+invoice. A rejected draft stays out of the response stream. A repeatable
+workflow can opt into a single retry on the original model, and Ax checks
+that retry too.
+
 ### Apply the same search to an agent
 
 The TypeScript agent runs its distiller, executor and responder through AxFlow for both `forward()` and `streamingForward()`. Streamed answers arrive from the responder. A direct answer marks the executor as skipped. Both modes support `onProgress` and `onRun`.
@@ -280,7 +286,7 @@ Give each assignment the same cases and record mean quality, mean tokens, p95 la
 
 Use paths from the run trace to assign models for a single call. In TypeScript, pass service objects in `nodeModels`, for example `{ nodeModels: { 'root/triage': small } }`. Python, Go, Java, C++ and Rust accept model names or configured router keys instead, for example `{ "nodeModels": { "root/triage": "fast" } }`. Use `nodeDecisionModels` for decision-compatible flow nodes. An explicit model assignment takes priority over automatic decision routing. Keep any fixed model or service on the step itself.
 
-The generated packages take measurements supplied by the caller. Automatic search, graph rewrites and saved-plan binding in this section are TypeScript features.
+Python, Go, Java, C++ and Rust also search and save plans, try supported graph rewrites, and bind named model choices. Use the execution-plan example above for each language’s API.
 
 ### Use a decision model before and after generation
 

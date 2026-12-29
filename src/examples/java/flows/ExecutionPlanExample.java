@@ -20,7 +20,14 @@ public final class ExecutionPlanExample {
     var program = Ax.flow(Map.of("signature", signature))
         .executeFields("readCurrency", Ax.ax(signature), Map.of("invoiceText", "invoiceText"))
         .returnsNode("readCurrency");
-    var bindings = Map.of("revision", "invoice-v1", "models", Map.of("small", "gpt-5.4-nano"));
+    var bindings = Map.of(
+        "revision", "invoice-v1",
+        "models", Map.of("small", "gpt-5.4-nano"),
+        "decisionModel", "gpt-5.4-mini",
+        "verification", Map.of(
+            "checks", Map.of("currencyMatches", "Does the answer match the currency in the invoice?"),
+            "evidence", (AxFlow.Mapper) Json::stringify,
+            "onFailure", "reject"));
     AxFlow.Mapper metric = row -> {
       var output = (Map<?, ?>) row.get("output");
       var example = (Map<?, ?>) row.get("example");

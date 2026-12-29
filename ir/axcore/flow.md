@@ -112,6 +112,26 @@ when behavior in callbacks, tools, service bindings or guards changes. A
 replay-safe escalation guard can reject a completed candidate and retry the
 original once. Guarded streams deliver a single final result.
 
+### Decision-service routing and verification
+
+Set `decisionModel` to a model key on the client or router. Native callers
+that pass service objects can also bind a service directly. A `routing`
+binding supplies the execution `path`, a `query(input)` callback, and a
+`when` object keyed by allowed model names. Ax asks those questions in one
+request. A unique passing answer selects its named model. Ties, refusals,
+and no passing answer retain the original route.
+
+Use `verification` with a `checks` object, an `evidence({input, output})`
+callback, and `onFailure: "reject"` to block answers that fail any check.
+Use `onFailure: "escalate"` with `replaySafe: true` for repeatable workflows.
+The original runs at most once after a rejected candidate, and its output
+passes the same verifier before delivery. Both checks and routing support
+`minProbability` between zero and one. The default is 0.5.
+
+Keep the decision service and callbacks in local bindings. Plans record
+fingerprints of criteria and thresholds. Search includes decision calls
+in usage, latency, and caller-supplied pricing.
+
 ### Selecting a measured execution plan
 
 `flow_select_execution` compares aggregate scores from an equal number of

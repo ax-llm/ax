@@ -23,7 +23,16 @@ program = (
     .execute_fields("readCurrency", ax(signature), {"invoiceText": "invoiceText"})
     .returns_node("readCurrency")
 )
-bindings = {"revision": "invoice-v1", "models": {"small": "gpt-5.4-nano"}}
+bindings = {
+    "revision": "invoice-v1",
+    "models": {"small": "gpt-5.4-nano"},
+    "decisionModel": "gpt-5.4-mini",
+    "verification": {
+        "checks": {"currencyMatches": "Does the answer match the currency in the invoice?"},
+        "evidence": json.dumps,
+        "onFailure": "reject",
+    },
+}
 search = program.optimize_execution(client, {
     **bindings,
     "replaySafe": True,

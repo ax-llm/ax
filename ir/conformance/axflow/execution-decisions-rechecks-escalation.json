@@ -1,0 +1,209 @@
+{
+  "kind": "flow",
+  "name": "execution-decisions-rechecks-escalation",
+  "operation": "execution_search",
+  "flow_options": {
+    "signature": "question:string -> answer:string"
+  },
+  "steps": [
+    {
+      "name": "reply",
+      "signature": "question:string -> answer:string",
+      "options": {
+        "bindings": {
+          "question": "question"
+        }
+      }
+    }
+  ],
+  "returns_node": "reply",
+  "client_features": {
+    "structured_outputs": true
+  },
+  "execution_search": {
+    "replaySafe": true,
+    "examples": [
+      {
+        "input": {
+          "question": "train"
+        }
+      }
+    ],
+    "validationExamples": [
+      {
+        "input": {
+          "question": "test"
+        }
+      }
+    ],
+    "objective": "cost",
+    "constraints": {
+      "minQuality": 1,
+      "requiredPaths": [
+        "root/reply"
+      ]
+    },
+    "budget": {
+      "maxEvaluations": 6
+    },
+    "revision": "reply-v1",
+    "models": {
+      "small": "small-model"
+    },
+    "decisionModel": "judge-model",
+    "forwardOptions": {
+      "model": "scripted-chat"
+    },
+    "verification": {
+      "checks": {
+        "localVerificationId": "Is the answer supported by the evidence?"
+      },
+      "onFailure": "escalate",
+      "replaySafe": true
+    }
+  },
+  "responses": [
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9}}"
+    },
+    {
+      "content": "Answer: wrong"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.1}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9}}"
+    }
+  ],
+  "expected_search": {
+    "status": "recommended",
+    "evaluations": 4,
+    "validationReason": "improved",
+    "training": {
+      "baseline": {
+        "cost": 4
+      },
+      "selected": {
+        "cost": 3
+      }
+    },
+    "plan": {
+      "version": 1,
+      "physical": {
+        "default": {
+          "models": {
+            "root/reply": "small"
+          },
+          "decisions": {}
+        }
+      }
+    }
+  },
+  "expected_request_models": [
+    "scripted-chat",
+    "judge-model",
+    "small-model",
+    "judge-model",
+    "scripted-chat",
+    "judge-model",
+    "small-model",
+    "judge-model",
+    "small-model",
+    "judge-model",
+    "scripted-chat",
+    "judge-model"
+  ],
+  "apply_input": {
+    "question": "production"
+  },
+  "expected_deltas": [
+    {
+      "version": 1,
+      "index": 0,
+      "delta": {
+        "answer": "correct"
+      }
+    }
+  ],
+  "expected_request_excludes": {
+    "indices": [
+      1,
+      3,
+      5,
+      7,
+      9,
+      11
+    ],
+    "text": "localVerificationId"
+  },
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/decisions.ts",
+      "src/ax/flow/executionPlan.ts",
+      "src/ax/flow/optimization.ts"
+    ],
+    "name": "execution-decisions-rechecks-escalation",
+    "observed": {
+      "result": {
+        "status": "recommended",
+        "evaluations": 4,
+        "validationReason": "improved",
+        "training": {
+          "baseline": {
+            "cost": 4
+          },
+          "selected": {
+            "cost": 3
+          }
+        },
+        "plan": {
+          "version": 1,
+          "physical": {
+            "default": {
+              "models": {
+                "root/reply": "small"
+              },
+              "decisions": {}
+            }
+          }
+        }
+      },
+      "deltas": [
+        {
+          "version": 1,
+          "index": 0,
+          "delta": {
+            "answer": "correct"
+          }
+        }
+      ]
+    }
+  }
+}

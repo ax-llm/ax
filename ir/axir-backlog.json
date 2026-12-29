@@ -4835,10 +4835,9 @@
       "sourceCommit": "5f8213c15b2da5e0833b169bd3369ee43212fd91",
       "tsPaths": ["src/ax/flow"],
       "portableSurface": "axflow",
-      "impact": "Generated AxFlow SDKs bind and search versioned plans with named model and decision assignments, declarative rewrites, guarded retries, numeric feature routing, and independent validation under an evaluation budget. Remaining parity covers agent-stage specialization and decision-service routing and verification.",
+      "impact": "Generated AxFlow SDKs bind and search versioned plans with named model and decision assignments, declarative rewrites, guarded retries, numeric feature routing, decision-service routing and verification, and independent validation under an evaluation budget. Agent-stage specialization remains open.",
       "suggestedAxirWork": [
-        "Bind agent stage plans and add guarded specialization from independent teacher examples.",
-        "Bind pre-call decision-service routing and post-call verification once decision checks and verified escalation are available."
+        "Bind agent stage plans and add guarded specialization from independent teacher examples."
       ],
       "completedAt": null,
       "completedByCommit": null,

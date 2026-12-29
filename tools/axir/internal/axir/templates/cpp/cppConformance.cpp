@@ -4519,7 +4519,7 @@ static void run_flow(Value fixture) {
     std::vector<std::unique_ptr<AxFlow>> flows;
     std::vector<std::unique_ptr<AxAgent>> agents;
     AxFlow program = build_flow(fixture, programs, flows, agents);
-    ConformanceScriptedAI client(Core::get(fixture, "responses"));
+    ConformanceScriptedAI client(Core::get(fixture, "responses"), Core::get(fixture, "client_features"));
     Value bindings = Core::map_merge(Value::object(), Core::get(fixture, "execution_search"));
     if (Core::truthy(Core::get(fixture, "search_features"))) {
       Core::set(bindings, "features", flow_callback([](Value input) {
@@ -4534,16 +4534,26 @@ static void run_flow(Value fixture) {
       }));
       Core::set(bindings, "escalation", guard);
     }
+    Value route = Core::get(bindings, "routing");
+    if (!route.is_null()) {
+      Core::set(route, "query", flow_callback([](Value input) { return Core::get(input, "question"); }));
+      Core::set(bindings, "routing", route);
+    }
+    Value verification = Core::get(bindings, "verification");
+    if (!verification.is_null()) {
+      Core::set(verification, "evidence", flow_callback([](Value row) { return stringify(Core::get(row, "output")); }));
+      Core::set(bindings, "verification", verification);
+    }
     Value options = Core::map_merge(Value::object(), bindings);
     Core::set(options, "metric", flow_callback([](Value row) {
       return display(Core::get(Core::get(row, "output"), "answer")) == "correct" ? 1 : 0;
     }));
-    Core::set(options, "price", flow_callback([](Value report) {
+    Core::set(options, "price", flow_callback([routed = !route.is_null()](Value report) {
       for (auto event : Core::iter(Core::get(report, "events"))) {
         const auto path = display(Core::get(event, "path"));
-        if (display(Core::get(event, "route")) == "candidate" || path == "root/fused" || path == "root/first") return 1;
+        if (display(Core::get(event, "route")) == "candidate" || path == "root/fused" || path == "root/first" || path == "root/routing/check") return 1;
       }
-      return 2;
+      return routed ? 3 : 2;
     }));
     Value result = program.optimize_execution(client, options);
     assert_subset(result, Core::get(fixture, "expected_search"), "execution search");
@@ -4555,7 +4565,19 @@ static void run_flow(Value fixture) {
       Value call = object({{"model", "scripted-chat"}, {"executionPlan", saved}, {"executionBindings", bindings}});
       Value expected_deltas = Core::get(fixture, "expected_deltas");
       if (!expected_deltas.is_null()) {
-        assert_equal(program.streaming_forward(client, input, call), expected_deltas, "guarded execution stream");
+        Value deltas = Value::array();
+        Value expected_error = Core::get(fixture, "expected_stream_error");
+        try {
+          program.streaming_forward(client, input, call, [&](const AxGenDelta& delta) {
+            Core::append(deltas, object({{"version", static_cast<double>(delta.version)},
+                {"index", static_cast<double>(delta.index)}, {"delta", delta.delta}}));
+            return true;
+          });
+          if (!expected_error.is_null()) throw AxError("fixture", "expected output verification to fail");
+        } catch (const AxError& error) {
+          if (expected_error.is_null() || std::string(error.what()).find(display(expected_error)) == std::string::npos) throw;
+        }
+        assert_equal(deltas, expected_deltas, "guarded execution stream");
       } else {
         assert_equal(program.forward(client, input, call), Core::get(fixture, "expected_output"), "saved execution plan");
       }
@@ -4577,7 +4599,7 @@ static void run_flow(Value fixture) {
       for (const auto& index : Core::iter(Core::get(excluded, "indices"))) {
         const auto& request = client.requests.at(std::stoul(display(index)));
         if (stringify(request).find(display(Core::get(excluded, "text"))) != std::string::npos) {
-          throw AxError("fixture", "optional input leaked into a rewritten request");
+          throw AxError("fixture", "local data leaked into a model request");
         }
       }
     }
