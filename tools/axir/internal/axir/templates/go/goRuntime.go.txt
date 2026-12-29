@@ -2176,9 +2176,26 @@ func _core_flow_child_report(program Value) Value {
 	return nil
 }
 
+func _core_flow_nested_state(program Value) Value {
+	if flow, ok := program.(*AxFlow); ok {
+		return flow.State
+	}
+	return nil
+}
+
 func _core_flow_now() Value { return float64(time.Since(flowClockStart).Milliseconds()) }
 
 var flowClockStart = time.Now()
+
+func _core_flow_forward_rewrite(owner, client, values, options, specs Value) (Value, error) {
+	nodes := Array()
+	for _, spec := range coreIter(specs) {
+		node := cloneMap(asMap(spec))
+		node["program"] = NewAx(display(node["signature"]), nil)
+		nodes = append(nodes, node)
+	}
+	return _flow_execution_synthetic_forward(owner, client, values, options, nodes)
+}
 
 func _core_flow_run_prepared_node(flow, prepared, client, state Value) (Value, error) {
 	if gen, ok := coreGet(prepared, "program", nil).(*AxGen); ok {
@@ -9883,6 +9900,18 @@ func (f *AxFlow) GetLastRunReport() Value {
 	return publicValue(coreGet(f.State, "last_run_report", nil))
 }
 
+// GetLogicalExecutionPlan describes the current workflow at a caller-owned revision.
+func (f *AxFlow) GetLogicalExecutionPlan(revision string) (Value, error) {
+	result, err := _flow_logical_execution_plan(f.State, revision)
+	return publicValue(result), err
+}
+
+// OptimizeExecution searches named model assignments with independent validation.
+func (f *AxFlow) OptimizeExecution(ctx context.Context, client AIClient, options map[string]Value) (Value, error) {
+	result, err := _flow_optimize_execution(f.State, bindAIClientContext(ctx, client), options)
+	return publicValue(result), err
+}
+
 type AxFlowPolicy struct {
 	Version string
 	Decide func(Value) Value
@@ -17388,6 +17417,84 @@ func runConformanceProgramContract(fixture map[string]Value) {
 var conformanceNodeControl Value
 
 func runConformanceFlow(fixture map[string]Value) {
+	if display(coreGet(fixture, "operation", "")) == "execution_search" {
+		flow := conformanceBuildFlow(fixture)
+		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+		bindings := cloneMap(asMap(fixture["execution_search"]))
+		if coreTruthy(fixture["search_features"]) {
+			bindings["features"] = func(input Value) Value {
+				question := display(coreGet(input, "question", ""))
+				switch {
+				case strings.HasPrefix(question, "short"): return Object("length", 1)
+				case strings.HasPrefix(question, "long"): return Object("length", 9)
+				default: return Object("length", 100)
+				}
+			}
+		}
+		if guard, ok := bindings["escalation"]; ok {
+			escalation := cloneMap(asMap(guard))
+			escalation["accept"] = func(row Value) Value {
+				return display(coreGet(coreGet(row, "output", nil), "answer", nil)) == "correct"
+			}
+			bindings["escalation"] = escalation
+		}
+		options := cloneMap(bindings)
+		options["metric"] = func(row Value) Value {
+			if display(coreGet(coreGet(row, "output", nil), "answer", nil)) == "correct" { return 1 }
+			return 0
+		}
+		options["price"] = func(report Value) Value {
+			for _, event := range coreIter(coreGet(report, "events", nil)) {
+				path := display(coreGet(event, "path", nil))
+				if display(coreGet(event, "route", nil)) == "candidate" || path == "root/fused" || path == "root/first" { return 1 }
+			}
+			return 2
+		}
+		ctx := context.Background()
+		value, err := flow.OptimizeExecution(ctx, client, options)
+		result := mustCore(value, err)
+		assertSubset(result, fixture["expected_search"], "execution search")
+		if input, ok := fixture["apply_input"]; ok {
+			saved := mustCore(_core_json_parse_strict(stableStringify(coreGet(result, "plan", nil))))
+			logical, err := flow.GetLogicalExecutionPlan(display(bindings["revision"]))
+			assertEqual(mustCore(logical, err), coreGet(saved, "logical", nil), "logical plan")
+			call := Object("model", "scripted-chat", "executionPlan", saved, "executionBindings", bindings)
+			if expected, ok := fixture["expected_deltas"]; ok {
+				deltas := Array()
+				for delta, err := range flow.StreamingForward(ctx, client, asMap(input), call) {
+					if err != nil { panic(err) }
+					deltas = append(deltas, Object("version", delta.Version, "index", delta.Index, "delta", delta.Delta))
+				}
+				assertEqual(deltas, expected, "guarded execution stream")
+			} else {
+				output, err := flow.Forward(ctx, client, asMap(input), call)
+				assertEqual(mustCore(output, err), fixture["expected_output"], "saved execution plan")
+			}
+			stale := cloneMap(bindings)
+			stale["revision"] = "changed"
+			call["executionBindings"] = stale
+			_, err = flow.Forward(ctx, client, asMap(input), call)
+			if err == nil || !strings.Contains(err.Error(), "version, revision or graph mismatch") {
+				panic(fmt.Sprintf("expected stale revision error, got %v", err))
+			}
+		} else if coreGet(result, "plan", nil) != nil {
+			panic("execution search returned a rejected plan")
+		}
+		models := Array()
+		for _, request := range client.Requests {
+			models = append(models, coreGet(request, "model", nil))
+		}
+		assertEqual(models, fixture["expected_request_models"], "execution models")
+		if excluded, ok := fixture["expected_request_excludes"]; ok {
+			for _, index := range coreIter(coreGet(excluded, "indices", nil)) {
+				request := client.Requests[int(num(index))]
+				if strings.Contains(stableStringify(request), display(coreGet(excluded, "text", nil))) {
+					panic("optional input leaked into a rewritten request")
+				}
+			}
+		}
+		return
+	}
 	if display(coreGet(fixture, "operation", "")) == "compare_models" {
 		flow := conformanceBuildFlow(fixture)
 		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}

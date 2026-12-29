@@ -260,7 +260,10 @@ module @ax.flow version "0.1" {
       } catch %validation_error {
         %valid = core.let false
       }
-      core.if %valid { core.return %routed }
+      core.if %valid {
+        core.set %routed["_ax_decision_route_applied"] = true
+        core.return %routed
+      }
       core.return %runtime
     }
   }
@@ -1381,6 +1384,9 @@ module @ax.flow version "0.1" {
       core.set %lookup["hit"] = false
       %bypass = core.get %opts["_ax_bypass_result_cache"] default false
       core.if %bypass { core.return %lookup }
+      %execution_plan = core.get %opts["executionPlan"]
+      %planned = core.call intrinsic.is_not_none(%execution_plan)
+      core.if %planned { core.return %lookup }
       %controller = core.get %opts["control"] default null
       %controlled = core.call intrinsic.is_not_none(%controller)
       core.if %controlled {
@@ -1912,6 +1918,12 @@ module @ax.flow version "0.1" {
         }
       }
       %runtime_options = core.call @flow_decision_options(%program, %state, %step_options, %runtime_options, %policy)
+      %decision_route = core.call intrinsic.eq(%route, "decision")
+      %decision_applied = core.get %runtime_options["_ax_decision_route_applied"] default false
+      %decision_declined = core.call intrinsic.not(%decision_applied)
+      %false_route = core.call intrinsic.and(%decision_route, %decision_declined)
+      core.if %false_route { %route = core.let "primary" }
+      core.call intrinsic.map.delete(%runtime_options, "_ax_decision_route_applied")
       core.call intrinsic.map.delete(%runtime_options, "decisionModel")
       core.call intrinsic.map.delete(%runtime_options, "decision_model")
       core.set %runtime_options["_ax_parent_decision"] = %policy
@@ -2815,6 +2827,12 @@ module @ax.flow version "0.1" {
     tag "src/ax/flow/flow.ts#forward"
     type signature = "(json, json, json, json) -> json throws"
     body @entry(%flow: json, %client: json, %values: json, %options: json) {
+      %execution_plan = core.get %options["executionPlan"]
+      %planned = core.call intrinsic.is_not_none(%execution_plan)
+      core.if %planned {
+        %out = core.call @flow_run_execution_plan(%flow, %client, %values, %options, %execution_plan)
+        core.return %out
+      }
       %empty = core.map
       %run = core.call intrinsic.map.merge(%empty, %flow)
       %traces = core.list

@@ -2114,6 +2114,62 @@ public final class Conformance {
   }
 
   static void runFlow(Map<String, Object> fixture) {
+    if ("execution_search".equals(fixture.get("operation"))) {
+      AxFlow program = buildFlow(fixture);
+      var client = new ConformanceScriptedAI(Core.asList(fixture.get("responses")), List.of());
+      var bindings = new LinkedHashMap<>(Core.asMap(fixture.get("execution_search")));
+      if (Core.truthy(fixture.get("search_features"))) {
+        bindings.put("features", (AxFlow.Mapper) input -> {
+          String question = String.valueOf(input.get("question"));
+          return Map.of("length", question.startsWith("short") ? 1 : question.startsWith("long") ? 9 : 100);
+        });
+      }
+      if (bindings.containsKey("escalation")) {
+        var guard = new LinkedHashMap<>(Core.asMap(bindings.get("escalation")));
+        guard.put("accept", (AxFlow.Mapper) row -> "correct".equals(Core.get(row.get("output"), "answer", null)));
+        bindings.put("escalation", guard);
+      }
+      var options = new LinkedHashMap<>(bindings);
+      options.put("metric", (AxFlow.Mapper) row -> "correct".equals(Core.get(row.get("output"), "answer", null)) ? 1 : 0);
+      options.put("price", (AxFlow.Mapper) report -> Core.asList(report.get("events")).stream()
+          .anyMatch(event -> "candidate".equals(Core.get(event, "route", null))
+              || List.of("root/fused", "root/first").contains(Core.get(event, "path", ""))) ? 1 : 2);
+      var result = program.optimizeExecution(client, options);
+      assertSubset(result, fixture.get("expected_search"), "execution search");
+      if (fixture.containsKey("apply_input")) {
+        Object saved = Json.parse(Json.stableStringify(result.get("plan")));
+        assertEqual(program.getLogicalExecutionPlan(String.valueOf(bindings.get("revision"))),
+            Core.get(saved, "logical", null), "logical plan");
+        var input = Core.asMap(fixture.get("apply_input"));
+        var call = Map.of("model", "scripted-chat", "executionPlan", saved, "executionBindings", bindings);
+        if (fixture.containsKey("expected_deltas")) {
+          assertEqual(program.streamingForward(client, input, call), fixture.get("expected_deltas"), "guarded execution stream");
+        } else {
+          assertEqual(program.forward(client, input, call), fixture.get("expected_output"), "saved execution plan");
+        }
+        var stale = new LinkedHashMap<>(bindings);
+        stale.put("revision", "changed");
+        try {
+          program.forward(client, input, Map.of("executionPlan", saved, "executionBindings", stale));
+          throw new FixtureError("execution plan accepted a stale revision");
+        } catch (RuntimeException error) {
+          if (!String.valueOf(error.getMessage()).contains("version, revision or graph mismatch")) throw error;
+        }
+      } else if (result.containsKey("plan")) {
+        throw new FixtureError("execution search returned a rejected plan");
+      }
+      assertEqual(client.requests.stream().map(request -> request.get("model")).toList(),
+          fixture.get("expected_request_models"), "execution models");
+      if (fixture.containsKey("expected_request_excludes")) {
+        var excluded = Core.asMap(fixture.get("expected_request_excludes"));
+        for (Object index : Core.asList(excluded.get("indices"))) {
+          if (Json.stableStringify(client.requests.get(Core.asInt(index))).contains(String.valueOf(excluded.get("text")))) {
+            throw new FixtureError("optional input leaked into a rewritten request");
+          }
+        }
+      }
+      return;
+    }
     if ("compare_models".equals(fixture.get("operation"))) {
       AxFlow program = buildFlow(fixture);
       var client = new ConformanceScriptedAI(Core.asList(fixture.get("responses")), List.of());

@@ -995,8 +995,22 @@ final class Core {
     return program instanceof AxFlow flow ? flow.state.get("last_run_report") : null;
   }
 
+  static Object flowNestedState(Object program) {
+    return program instanceof AxFlow flow ? flow.state : null;
+  }
+
   static Object flowNow() {
     return System.nanoTime() / 1_000_000L;
+  }
+
+  static Object flowForwardRewrite(Object owner, Object client, Object values, Object options, Object specs) {
+    List<Object> nodes = new ArrayList<>();
+    for (Object spec : asList(specs)) {
+      var node = new LinkedHashMap<>(asMap(spec));
+      node.put("program", Ax.ax(String.valueOf(node.get("signature"))));
+      nodes.add(node);
+    }
+    return _flow_execution_synthetic_forward(owner, client, values, options, nodes);
   }
 
   static Object flowRunPreparedNode(Object flow, Object prepared, Object client, Object state) {

@@ -115,6 +115,14 @@ public final class AxFlow implements AxProgram {
     return Core.asMapList(Core._flow_compare_models(state, client, options));
   }
 
+  public Map<String, Object> getLogicalExecutionPlan(String revision) {
+    return Core.asMap(Core._flow_logical_execution_plan(state, revision));
+  }
+
+  public Map<String, Object> optimizeExecution(AiClient client, Map<String, Object> options) {
+    return Core.asMap(Core._flow_optimize_execution(state, client, options));
+  }
+
   public Map<String, Object> getLastRunReport() {
     return Core.asMap(Core.ownedCopy(state.get("last_run_report")));
   }

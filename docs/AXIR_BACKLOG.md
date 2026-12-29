@@ -27,8 +27,8 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
   - TS paths: `src/ax/flow`
-  - Impact: Port named model and decision assignments, declarative rewrites, guarded retries, agent specialization, learned routing, validation gates and evaluation budgets. Preserve pins, typed outputs and abort semantics.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Impact: Generated AxFlow SDKs bind and search versioned plans with named model and decision assignments, declarative rewrites, guarded retries, numeric feature routing, and independent validation under an evaluation budget. Remaining parity covers agent-stage specialization and decision-service routing and verification.
+  - Suggested AxIR work: Bind agent stage plans and add guarded specialization from independent teacher examples.; Bind pre-call decision-service routing and post-call verification once decision checks and verified escalation are available.
 - `axir-2026-12-15-expose-execution-optimization-alongside-gepa` [axoptimize] Expose execution optimization alongside GEPA
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`

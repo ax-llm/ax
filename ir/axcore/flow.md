@@ -88,6 +88,30 @@ GEPA and bootstrap use fresh results from the built-in evaluators. They bypass
 result-cache reads and writes throughout the evaluation, including calls in
 nested flows and agent stages. Provider prompt caching continues to work.
 
+### Search and save an execution plan
+
+Python, Go, Java, C++, and Rust expose execution search on AxFlow. Provide
+named model keys, a workflow revision, separate search and validation
+examples, a metric returning a value between zero and one, and a budget.
+Set `replaySafe` for workflows that can run repeatedly. The budget counts
+flow executions, including the original, candidates, validation and
+escalation. One flow execution can make several model calls.
+
+The search measures model and decision assignments along eligible paths. It
+can fit a numeric feature threshold and fall back to the original outside
+the training range. Explicitly permitted declarative rewrites can fuse
+wired generators, split a multi-output generator, or omit optional inputs.
+Use `constraints.requiredPaths` to require stages to complete. Pinned
+assignments stay fixed. Evaluation skips result caches.
+
+When the status is `recommended`, store the returned `plan` as JSON and pass
+it to forward or streaming forward as `executionPlan`. Pass the original
+revision and named model bindings in `executionBindings`. Ax checks the
+graph, signature, revision, paths and bindings each time. Use a new revision
+when behavior in callbacks, tools, service bindings or guards changes. A
+replay-safe escalation guard can reject a completed candidate and retry the
+original once. Guarded streams deliver a single final result.
+
 ### Selecting a measured execution plan
 
 `flow_select_execution` compares aggregate scores from an equal number of

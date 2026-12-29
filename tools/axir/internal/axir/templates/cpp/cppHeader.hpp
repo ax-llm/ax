@@ -516,9 +516,11 @@ struct Core {
   static Value program_apply_components(Value program, Value component_map);
   static Value flow_generator_options(Value program);
   static Value flow_program_revision(Value program);
+  static Value flow_nested_state(Value program);
   static Value flow_now();
   static Value flow_child_report(Value program);
   static Value flow_run_prepared_node(Value flow, Value prepared, Value client, Value state);
+  static Value flow_forward_rewrite(Value owner, Value client, Value values, Value options, Value specs);
   static Value program_signature(Value program);
   static Value ai_complete_once(Value client, Value request, Value options);
   // The run control updates a run's request boundary holds for its path:
@@ -1487,6 +1489,8 @@ class AxFlow : public AxProgram {
   AxFlow& returns_node(std::string name);
   Value get_signature() const;
   Value compare_models(AIClient& client, Value options);
+  Value get_logical_execution_plan(const std::string& revision) const;
+  Value optimize_execution(AIClient& client, Value options);
   Value get_last_run_report() const;
   AxFlow& derive(std::string name, AxProgram& program, Value options = Value::object());
   AxFlow& map(std::string name, std::function<Value(Value)> mapper);

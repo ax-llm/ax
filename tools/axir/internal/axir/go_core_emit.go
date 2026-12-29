@@ -23,6 +23,7 @@ var coreIntrinsicGoRaising = map[CoreIntrinsic]bool{
 	IntrinsicFlowDispatchGroup:     true,
 	IntrinsicFlowProgramRevision:   true,
 	IntrinsicFlowRunPreparedNode:   true,
+	IntrinsicFlowForwardRewrite:    true,
 
 	IntrinsicAgentCallableGroup:      true,
 	IntrinsicAgentStageForward:       true,

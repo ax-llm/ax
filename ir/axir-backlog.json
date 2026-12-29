@@ -4835,11 +4835,10 @@
       "sourceCommit": "5f8213c15b2da5e0833b169bd3369ee43212fd91",
       "tsPaths": ["src/ax/flow"],
       "portableSurface": "axflow",
-      "impact": "Port named model and decision assignments, declarative rewrites, guarded retries, agent specialization, learned routing, validation gates and evaluation budgets. Preserve pins, typed outputs and abort semantics.",
+      "impact": "Generated AxFlow SDKs bind and search versioned plans with named model and decision assignments, declarative rewrites, guarded retries, numeric feature routing, and independent validation under an evaluation budget. Remaining parity covers agent-stage specialization and decision-service routing and verification.",
       "suggestedAxirWork": [
-        "Add or update the TS-derived conformance fixture.",
-        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
-        "Run npm run axir:conformance:check and npm run test:axir."
+        "Bind agent stage plans and add guarded specialization from independent teacher examples.",
+        "Bind pre-call decision-service routing and post-call verification once decision checks and verified escalation are available."
       ],
       "completedAt": null,
       "completedByCommit": null,
