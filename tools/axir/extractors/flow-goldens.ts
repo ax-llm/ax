@@ -3087,7 +3087,7 @@ const writeAgentSpecializationFixture = async () => {
   const usage = { prompt_tokens: 19, completion_tokens: 1, total_tokens: 20 };
   const responses: { content: string; usage: typeof usage }[] = [];
   const requests: string[] = [];
-  const client = new AxMockAIService({
+  const client = new AxMockAIService<string>({
     name: 'scripted-chat',
     features: { functions: false, streaming: false },
     chatResponse: async ({ chatPrompt }) => {
