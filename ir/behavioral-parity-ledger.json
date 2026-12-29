@@ -502,6 +502,26 @@
       "state": "The fixtures check actual model requests, stale revision rejection, held-out quality rejection, numeric routing and out-of-range fallback, one guarded retry with no leaked delta, fusion, disjoint split outputs, and omission of optional data from rewritten requests."
     },
     {
+      "capability": "flow.execution_plan_decision_checks",
+      "summary": "Saved execution plans use named decision-service criteria before model selection and before a draft can be released. Ambiguous decisions keep the original route, and guarded retries verify the original answer as well.",
+      "ir_ops": [
+        "@flow_decision_checks",
+        "@flow_execution_decision_metadata",
+        "@flow_execution_verification_hash",
+        "@flow_execution_select_decision",
+        "@flow_execution_verify_output"
+      ],
+      "fixtures": [
+        "axflow/execution-decisions-routes-or-falls-back.json",
+        "axflow/execution-decisions-rechecks-escalation.json",
+        "axflow/execution-decisions-blocks-unverified-fallback.json"
+      ],
+      "gate": "Cross-target conformance",
+      "verified_targets": ["go", "rust", "cpp", "python", "java"],
+      "pending_targets": [],
+      "state": "Shared fixtures check unique routing, tied fallback, hidden check IDs, one verified retry, and withholding every output delta when both drafts fail verification."
+    },
+    {
       "capability": "ai.stream.incremental_provider_delivery",
       "summary": "Generated provider transports decode SSE incrementally and expose a closeable target-native event stream through direct providers, provider routers, multi-service routers, and balancers. The decoder preserves UTF-8 across arbitrary byte boundaries, ignores only literal non-data fields, folds multiline data, accepts CRLF/CR/LF and an initial BOM, recognizes [DONE], and accepts a final complete event at EOF. Buffered custom transports remain valid. Retry and failover stop after delivery; cancellation and terminal states close the upstream response; usage and completion telemetry finalize only after full consumption.",
       "ir_ops": [
