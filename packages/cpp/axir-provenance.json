@@ -1,11 +1,11 @@
 {
   "target": "cpp",
   "enforced": true,
-  "emitted_functions": 1387,
+  "emitted_functions": 1397,
   "files": {
     "axllm/axllm.cpp": {
-      "emitted_lines": 64760,
-      "total_lines": 76247
+      "emitted_lines": 65029,
+      "total_lines": 76524
     }
   }
 }

@@ -40106,6 +40106,22 @@ final class Core {
     return out;
   }
 
+  static Object _agent_execution_plan(Object state, Object options) {
+    axirCoverageMark("_agent_execution_plan");
+    Object plan = Core._flow_agent_logical_plan(state, "axagent-v1");
+    Object detail = Core.get(options, "detail", Boolean.FALSE);
+    if (Core.truthy(detail)) {
+      Object can_skip = Core._agent_can_skip_distiller(state);
+      Object config = Core.get(state, "options", null);
+      Object selection = Core.get(config, "decision_options", null);
+      selection = Core.get(config, "decisionOptions", selection);
+      Object context_pinned = Core.isNotNone(selection);
+      Core.set(plan, "canSkipDistiller", can_skip);
+      Core.set(plan, "contextPinned", context_pinned);
+    }
+    return plan;
+  }
+
   static Object _agent_factory(Object signature, Object options) {
     axirCoverageMark("_agent_factory");
     Object empty_list = new java.util.ArrayList<Object>();
@@ -40397,6 +40413,26 @@ final class Core {
     return out;
   }
 
+  static Object _agent_can_skip_distiller(Object state) {
+    axirCoverageMark("_agent_can_skip_distiller");
+    Object context = Core.get(state, "context_fields", null);
+    Object has_context = Core.truthyValue(context);
+    if (Core.truthy(has_context)) {
+      return Boolean.FALSE;
+    }
+    Object config = Core.get(state, "options", null);
+    Object stage = Core.get(config, "context_options", null);
+    stage = Core.get(config, "contextOptions", stage);
+    Object configured = Core.isNotNone(stage);
+    if (Core.truthy(configured)) {
+      return Boolean.FALSE;
+    }
+    Object flags = Core.get(state, "policy_flags", null);
+    Object direct = Core.get(flags, "directRespondOnly", Boolean.FALSE);
+    Object skip = Core.not(direct);
+    return skip;
+  }
+
   static Object _optimized_artifact(Object optimizer_name, Object optimizer_version, Object component_map, Object metadata) {
     axirCoverageMark("_optimized_artifact");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -40418,6 +40454,26 @@ final class Core {
     return out;
   }
 
+  static Object _flow_agent_stage_config(Object state, Object stage) {
+    axirCoverageMark("_flow_agent_stage_config");
+    Object options = Core.get(state, "options", null);
+    Object camel = "contextOptions";
+    Object snake = "context_options";
+    Object executor = Core.eq(stage, "executor");
+    if (Core.truthy(executor)) {
+      camel = "executorOptions";
+      snake = "executor_options";
+    }
+    Object responder = Core.eq(stage, "responder");
+    if (Core.truthy(responder)) {
+      camel = "responderOptions";
+      snake = "responder_options";
+    }
+    Object legacy = Core.get(options, snake, null);
+    Object configured = Core.get(options, camel, legacy);
+    return configured;
+  }
+
   static Object _agent_advisory_candidate(Object kind, Object id, Object preview, Object hint) {
     axirCoverageMark("_agent_advisory_candidate");
     Object entry = new java.util.LinkedHashMap<String, Object>();
@@ -40427,6 +40483,94 @@ final class Core {
     Core.set(entry, "kind", kind);
     Core.set(entry, "hint", hint);
     return entry;
+  }
+
+  static Object _agent_skip_distiller_for_run(Object state, Object options) {
+    axirCoverageMark("_agent_skip_distiller_for_run");
+    Object requested = Core.get(options, "skip_distiller", Boolean.FALSE);
+    requested = Core.get(options, "skipDistiller", requested);
+    Object enabled = Core.eq(requested, Boolean.TRUE);
+    if (Core.truthy(enabled)) {
+      // empty
+    }
+    if (!Core.truthy(enabled)) {
+      return Boolean.FALSE;
+    }
+    Object saved = Core.get(state, "runtime_state", null);
+    Object resuming = Core.truthyValue(saved);
+    if (Core.truthy(resuming)) {
+      return Boolean.FALSE;
+    }
+    Object session = Core.get(state, "runtime_session_state", null);
+    resuming = Core.truthyValue(session);
+    if (Core.truthy(resuming)) {
+      return Boolean.FALSE;
+    }
+    Object actions = Core.get(state, "action_log", null);
+    resuming = Core.truthyValue(actions);
+    if (Core.truthy(resuming)) {
+      return Boolean.FALSE;
+    }
+    Object skip = Core._agent_can_skip_distiller(state);
+    return skip;
+  }
+
+  static Object _flow_agent_logical_plan(Object state, Object revision) {
+    axirCoverageMark("_flow_agent_logical_plan");
+    Object signature = Core.get(state, "signature", null);
+    Object text = Core.signature_to_string(signature);
+    Object stages = new java.util.ArrayList<Object>();
+    Core.append(stages, "distiller");
+    Core.append(stages, "executor");
+    Core.append(stages, "responder");
+    Object operations = new java.util.ArrayList<Object>();
+    for (Object stage : Core.iter(stages)) {
+      Object operation = new java.util.LinkedHashMap<String, Object>();
+      Object options = Core._flow_agent_stage_config(state, stage);
+      Object model = Core.get(options, "model", null);
+      Object service = Core.get(options, "ai", null);
+      Object has_model = Core.isNotNone(model);
+      Object has_service = Core.isNotNone(service);
+      Object pinned = Core.or(has_model, has_service);
+      Object path = Core.stringFormat("root/{}", stage);
+      Object key = Core.stringFormat("{}_signature", stage);
+      Object contract = Core.get(state, key, null);
+      Object exists = Core.isNotNone(contract);
+      if (Core.truthy(exists)) {
+        Object is_text = Core.typeIs(contract, "string");
+        if (Core.truthy(is_text)) {
+          // empty
+        }
+        if (!Core.truthy(is_text)) {
+          contract = Core.signature_to_string(contract);
+        }
+        Core.set(operation, "signature", contract);
+      }
+      if (Core.truthy(has_model)) {
+        Core.set(operation, "model", model);
+      }
+      Core.set(operation, "kind", "execute");
+      Core.set(operation, "name", stage);
+      Core.set(operation, "target", "agentStage");
+      Core.set(operation, "path", path);
+      Core.set(operation, "pinned", pinned);
+      Core.append(operations, operation);
+    }
+    Object logical = new java.util.LinkedHashMap<String, Object>();
+    Object options = Core.get(state, "options", null);
+    Object legacy = Core.get(options, "direct_response", null);
+    Object direct = Core.get(options, "directResponse", legacy);
+    Object context = Core.get(state, "context_fields", null);
+    Core.set(logical, "directResponse", direct);
+    Core.set(logical, "contextFields", context);
+    Core.set(logical, "version", 1);
+    Core.set(logical, "kind", "agent");
+    Core.set(logical, "revision", revision);
+    Core.set(logical, "signature", text);
+    Core.set(logical, "operations", operations);
+    Core.set(logical, "autoParallel", Boolean.FALSE);
+    Core.set(logical, "declarative", Boolean.FALSE);
+    return logical;
   }
 
   static Object _agent_advisory_candidates(Object state, Object local) {
@@ -40536,6 +40680,56 @@ final class Core {
         Object error = Core.runtimeError(message);
         throw Core.asRuntime(error);
       }
+    }
+    return null;
+  }
+
+  static Object _agent_begin_stage_report(Object state, Object distiller, Object executor, Object responder, Object options) {
+    axirCoverageMark("_agent_begin_stage_report");
+    Object report = new java.util.LinkedHashMap<String, Object>();
+    Object empty = new java.util.ArrayList<Object>();
+    Object started = Core.flowNow();
+    Object distiller_rows = Core.agentStageUsage(distiller);
+    Object executor_rows = Core.agentStageUsage(executor);
+    Object responder_rows = Core.agentStageUsage(responder);
+    Object distiller_count = Core.len(distiller_rows);
+    Object executor_count = Core.len(executor_rows);
+    Object responder_count = Core.len(responder_rows);
+    Core.set(report, "started", started);
+    Core.set(report, "options", options);
+    Core.set(report, "run_events", empty);
+    Core.set(report, "distiller_count", distiller_count);
+    Core.set(report, "executor_count", executor_count);
+    Core.set(report, "responder_count", responder_count);
+    Core.set(state, "stage_report", report);
+    Core.set(state, "decision_usage", empty);
+    return null;
+  }
+
+  static Object _agent_report_stage_event(Object report, Object stage, Object status) {
+    axirCoverageMark("_agent_report_stage_event");
+    Object options = Core.get(report, "options", null);
+    Object parent = Core.get(options, "execution_path", "root");
+    parent = Core.get(options, "executionPath", parent);
+    Object path = Core.stringFormat("{}/{}", parent, stage);
+    Object event = new java.util.LinkedHashMap<String, Object>();
+    Core.set(event, "path", path);
+    Core.set(event, "status", status);
+    Object started = Core.eq(status, "started");
+    Object now = Core.flowNow();
+    if (Core.truthy(started)) {
+      Core.set(report, "stage_started", now);
+    }
+    if (!Core.truthy(started)) {
+      Object since = Core.get(report, "stage_started", now);
+      Object negative = Core.mul(since, -1);
+      Object duration = Core.add(now, negative);
+      Core.set(event, "durationMs", duration);
+    }
+    try {
+      Core._flow_progress(report, options, event);
+    } catch (RuntimeException observer_error) {
+      // empty
     }
     return null;
   }
@@ -40662,6 +40856,47 @@ final class Core {
     return result;
   }
 
+  static Object _agent_track_stage_transition(Object state, Object kind, Object payload) {
+    axirCoverageMark("_agent_track_stage_transition");
+    Object request = Core.eq(kind, "stage_request");
+    Object skipped = Core.eq(kind, "stage_skipped");
+    Object transition = Core.or(request, skipped);
+    if (Core.truthy(transition)) {
+      // empty
+    }
+    if (!Core.truthy(transition)) {
+      return null;
+    }
+    Object report = Core.get(state, "stage_report", null);
+    Object ongoing = Core.isNotNone(report);
+    if (Core.truthy(ongoing)) {
+      // empty
+    }
+    if (!Core.truthy(ongoing)) {
+      return null;
+    }
+    Object stage = Core.get(payload, "stage", null);
+    Object previous = Core.get(report, "active_stage", null);
+    Object same = Core.eq(previous, stage);
+    if (Core.truthy(same)) {
+      return null;
+    }
+    Object known = Core.isNotNone(previous);
+    if (Core.truthy(known)) {
+      Core._agent_report_stage_event(report, previous, "completed");
+    }
+    if (Core.truthy(skipped)) {
+      Core.mapDelete(report, "stage_started");
+      Core.mapDelete(report, "active_stage");
+      Core._agent_report_stage_event(report, stage, "skipped");
+    }
+    if (!Core.truthy(skipped)) {
+      Core.set(report, "active_stage", stage);
+      Core._agent_report_stage_event(report, stage, "started");
+    }
+    return null;
+  }
+
   static Object _agent_advisory_apply(Object ranked, Object limit) {
     axirCoverageMark("_agent_advisory_apply");
     Object hints = new java.util.LinkedHashMap<String, Object>();
@@ -40713,6 +40948,67 @@ final class Core {
       }
     }
     return hints;
+  }
+
+  static Object _agent_stage_usage_since(Object rows, Object stage, Object baseline) {
+    axirCoverageMark("_agent_stage_usage_since");
+    Object usage = Core.agentStageUsage(stage);
+    Object index = 0;
+    for (Object row : Core.iter(usage)) {
+      Object included = Core.gte(index, baseline);
+      if (Core.truthy(included)) {
+        Core.append(rows, row);
+      }
+      index = Core.add(index, 1);
+    }
+    return null;
+  }
+
+  static Object _agent_finish_stage_report(Object state, Object distiller, Object executor, Object responder, Object status) {
+    axirCoverageMark("_agent_finish_stage_report");
+    Object report = Core.get(state, "stage_report", null);
+    Object known = Core.isNotNone(report);
+    if (Core.truthy(known)) {
+      // empty
+    }
+    if (!Core.truthy(known)) {
+      return null;
+    }
+    Core.mapDelete(state, "stage_report");
+    Object stage = Core.get(report, "active_stage", null);
+    Object has_stage = Core.isNotNone(stage);
+    if (Core.truthy(has_stage)) {
+      Core._agent_report_stage_event(report, stage, status);
+    }
+    Object usage = new java.util.ArrayList<Object>();
+    Object distiller_count = Core.get(report, "distiller_count", 0);
+    Object executor_count = Core.get(report, "executor_count", 0);
+    Object responder_count = Core.get(report, "responder_count", 0);
+    Core._agent_stage_usage_since(usage, distiller, distiller_count);
+    Core._agent_stage_usage_since(usage, executor, executor_count);
+    Core._agent_stage_usage_since(usage, responder, responder_count);
+    Object empty = new java.util.ArrayList<Object>();
+    Object decisions = Core.get(state, "decision_usage", empty);
+    for (Object row : Core.iter(decisions)) {
+      Core.append(usage, row);
+    }
+    Core.set(report, "usage", usage);
+    Object options = Core.get(report, "options", null);
+    Object started = Core.get(report, "started", null);
+    Object owner = new java.util.LinkedHashMap<String, Object>();
+    empty = new java.util.LinkedHashMap<String, Object>();
+    Object publish = Core.mapMerge(empty, options);
+    Core.mapDelete(publish, "onRun");
+    Core.mapDelete(publish, "on_run");
+    try {
+      Core._flow_publish_report(owner, report, publish, started, status);
+      Object summary = Core.get(owner, "last_run_report", null);
+      Core.set(state, "last_run_report", summary);
+      Core._flow_notify_run(options, summary);
+    } catch (RuntimeException observer_error) {
+      // empty
+    }
+    return null;
   }
 
   static Object _agent_rank_decision_hints(Object state, Object values, Object options) {
@@ -40871,6 +41167,18 @@ final class Core {
     Core.append(interval, lo);
     Core.append(interval, hi);
     return interval;
+  }
+
+  static Object _agent_stage_error_status(Object error, Object options) {
+    axirCoverageMark("_agent_stage_error_status");
+    Object aborted_error = Core.exceptionIsAborted(error);
+    Object control = Core.get(options, "control", null);
+    Object aborted_control = Core.runControlAborted(control);
+    Object aborted = Core.or(aborted_error, aborted_control);
+    if (Core.truthy(aborted)) {
+      return "aborted";
+    }
+    return "failed";
   }
 
   static Object _agent_reserved_runtime_names() {
@@ -42406,6 +42714,27 @@ final class Core {
     return out;
   }
 
+  static Object _flow_progress(Object flow, Object options, Object event) {
+    axirCoverageMark("_flow_progress");
+    Object empty = new java.util.ArrayList<Object>();
+    Object events = Core.get(flow, "run_events", empty);
+    Core.append(events, event);
+    Core.set(flow, "run_events", events);
+    Object owned = Core.get(flow, "_ax_owned_node", Boolean.FALSE);
+    if (Core.truthy(owned)) {
+      return null;
+    }
+    Object snake = Core.get(options, "on_progress", null);
+    Object callback = Core.get(options, "onProgress", snake);
+    Object notify = Core.isNotNone(callback);
+    if (Core.truthy(notify)) {
+      Object empty_map = new java.util.LinkedHashMap<String, Object>();
+      Object copy = Core.mapMerge(empty_map, event);
+      Core.objectCallMethod(callback, "call", copy);
+    }
+    return null;
+  }
+
   static Object _render_agent_skills_catalog_list(Object skills_catalog) {
     axirCoverageMark("_render_agent_skills_catalog_list");
     Object ids = new java.util.ArrayList<Object>();
@@ -42443,6 +42772,27 @@ final class Core {
     }
     Object out = Core.stringJoin("\n", lines);
     return out;
+  }
+
+  static Object _flow_usage_rows(Object usage) {
+    axirCoverageMark("_flow_usage_rows");
+    Object rows = new java.util.ArrayList<Object>();
+    Object list = Core.typeIs(usage, "list");
+    if (Core.truthy(list)) {
+      return usage;
+    }
+    Object object = Core.typeIs(usage, "object");
+    if (Core.truthy(object)) {
+      Object keys = Core.mapKeys(usage);
+      for (Object key : Core.iter(keys)) {
+        Object value = Core.get(usage, key, null);
+        Object children = Core._flow_usage_rows(value);
+        for (Object row : Core.iter(children)) {
+          Core.append(rows, row);
+        }
+      }
+    }
+    return rows;
   }
 
   static Object _rlm_render_template(Object template, Object vars, Object context) {
@@ -42536,6 +42886,43 @@ final class Core {
     return out;
   }
 
+  static Object _flow_publish_report(Object owner, Object run, Object options, Object started, Object status) {
+    axirCoverageMark("_flow_publish_report");
+    Object empty = new java.util.ArrayList<Object>();
+    Object events = Core.get(run, "run_events", empty);
+    Object usage = Core.get(run, "usage", null);
+    Object rows = Core._flow_usage_rows(usage);
+    Object now = Core.flowNow();
+    Object negated = Core.mul(started, -1);
+    Object duration = Core.add(now, negated);
+    Object context_snake = Core.get(options, "usage_context", null);
+    Object context = Core.get(options, "usageContext", context_snake);
+    Object run_id = Core.get(context, "runId", null);
+    Object generate = Core.isNone(run_id);
+    if (Core.truthy(generate)) {
+      Object random = Core.mathRandom();
+      run_id = Core.stringFormat("flow-{}-{}", started, random);
+    }
+    Object report = new java.util.LinkedHashMap<String, Object>();
+    Core.set(report, "runId", run_id);
+    Core.set(report, "durationMs", duration);
+    Core.set(report, "status", status);
+    Core.set(report, "events", events);
+    Core.set(report, "usage", rows);
+    Object keys = new java.util.ArrayList<Object>();
+    Core.append(keys, "usage");
+    Core.append(keys, "traces");
+    Core.append(keys, "chat_log");
+    Core.append(keys, "completed_state");
+    for (Object key : Core.iter(keys)) {
+      Object value = Core.get(run, key, null);
+      Core.set(owner, key, value);
+    }
+    Core.set(owner, "last_run_report", report);
+    Core._flow_notify_run(options, report);
+    return null;
+  }
+
   static Object _render_rlm_responder_description(Object state, Object options) {
     axirCoverageMark("_render_rlm_responder_description");
     Object context_fields = Core._agent_context_input_fields(state);
@@ -42563,6 +42950,17 @@ final class Core {
       out = Core.stringJoin("\n\n", sections);
     }
     return out;
+  }
+
+  static Object _flow_notify_run(Object options, Object report) {
+    axirCoverageMark("_flow_notify_run");
+    Object snake = Core.get(options, "on_run", null);
+    Object callback = Core.get(options, "onRun", snake);
+    Object notify = Core.isNotNone(callback);
+    if (Core.truthy(notify)) {
+      Core.objectCallMethod(callback, "call", report);
+    }
+    return null;
   }
 
   static Object _render_rlm_distiller_description(Object state, Object options) {
@@ -46861,6 +47259,7 @@ final class Core {
     Core.append(events, event);
     Core.set(trace, "events", events);
     Core.set(state, "trace", trace);
+    Core._agent_track_stage_transition(state, kind, payload);
     return event;
   }
 
@@ -50734,6 +51133,12 @@ final class Core {
     }
     Object out = new java.util.LinkedHashMap<String, Object>();
     Object host_keys = new java.util.ArrayList<Object>();
+    Core.append(host_keys, "onProgress");
+    Core.append(host_keys, "on_progress");
+    Core.append(host_keys, "onRun");
+    Core.append(host_keys, "on_run");
+    Core.append(host_keys, "skipDistiller");
+    Core.append(host_keys, "skip_distiller");
     Core.append(host_keys, "nodeModels");
     Core.append(host_keys, "node_models");
     Core.append(host_keys, "executionContext");
@@ -51961,6 +52366,7 @@ final class Core {
     Object run_calls_before = Core.get(state, "function_call_traces", run_calls_empty);
     Object run_calls_start = Core.len(run_calls_before);
     Core.set(state, "run_function_call_start", run_calls_start);
+    Core._agent_begin_stage_report(state, distiller, executor, responder, options);
     Object output = new java.util.LinkedHashMap<String, Object>();
     try {
       output = Core._agent_forward_impl(state, distiller, executor, responder, client, values, options);
@@ -51974,6 +52380,8 @@ final class Core {
       } catch (RuntimeException close_error) {
         // empty
       }
+      Object status = Core._agent_stage_error_status(forward_error, options);
+      Core._agent_finish_stage_report(state, distiller, executor, responder, status);
       if (Core.truthy(child_eval)) {
         Object failed_child = Core._agent_swap_conversation(state, parent_conversation);
         Core.set(children, key, failed_child);
@@ -51983,6 +52391,7 @@ final class Core {
     Core.set(state, "forward_active", Boolean.FALSE);
     Core.set(state, "active_client", none);
     Core.set(state, "active_forward_options", none);
+    Core._agent_finish_stage_report(state, distiller, executor, responder, "completed");
     if (Core.truthy(child_eval)) {
       Object completed_child = Core._agent_swap_conversation(state, parent_conversation);
       Core.set(children, key, completed_child);
@@ -52970,7 +53379,17 @@ final class Core {
     Core.mapDelete(executor_options, "ai");
     Object responder_options = Core._agent_stage_options(state, "responder", options);
     Object distiller_payload = Core.none();
-    if (Core.truthy(runtime_enabled)) {
+    Object skip_distiller = Core._agent_skip_distiller_for_run(state, options);
+    if (Core.truthy(skip_distiller)) {
+      Object skip_event = new java.util.LinkedHashMap<String, Object>();
+      Core.set(skip_event, "stage", "distiller");
+      Core.set(skip_event, "reason", "execution_plan");
+      Core.set(skip_event, "component_id", "agent.stage.distiller");
+      Core._agent_record_trace_event(state, "stage_skipped", skip_event);
+    }
+    Object run_distiller = Core.not(skip_distiller);
+    Object distiller_with_runtime = Core.and(run_distiller, runtime_enabled);
+    if (Core.truthy(distiller_with_runtime)) {
       Object distiller_empty_log = new java.util.ArrayList<Object>();
       Object distiller_saved_action_log = Core.get(state, "action_log", distiller_empty_log);
       Core.set(state, "action_log", distiller_saved_action_log);
@@ -53096,7 +53515,9 @@ final class Core {
       Core._agent_save_stage_actions(state, "distiller");
       Core.set(state, "action_log", distiller_saved_action_log);
     }
-    if (!Core.truthy(runtime_enabled)) {
+    Object without_runtime = Core.not(runtime_enabled);
+    Object distiller_without_runtime = Core.and(run_distiller, without_runtime);
+    if (Core.truthy(distiller_without_runtime)) {
       Object distiller_values = Core._build_distiller_inputs(state, values);
       Object distiller_request_event = new java.util.LinkedHashMap<String, Object>();
       Core.set(distiller_request_event, "stage", "distiller");
@@ -53557,6 +53978,7 @@ final class Core {
     Object run_calls_before = Core.get(state, "function_call_traces", run_calls_empty);
     Object run_calls_start = Core.len(run_calls_before);
     Core.set(state, "run_function_call_start", run_calls_start);
+    Core._agent_begin_stage_report(state, distiller, executor, responder, options);
     Object output = new java.util.LinkedHashMap<String, Object>();
     try {
       output = Core._agent_streaming_forward_impl(state, distiller, executor, responder, client, values, options, sink);
@@ -53570,11 +53992,14 @@ final class Core {
       } catch (RuntimeException close_error) {
         // empty
       }
+      Object status = Core._agent_stage_error_status(forward_error, options);
+      Core._agent_finish_stage_report(state, distiller, executor, responder, status);
       throw Core.asRuntime(forward_error);
     }
     Core.set(state, "forward_active", Boolean.FALSE);
     Core.set(state, "active_client", none);
     Core.set(state, "active_forward_options", none);
+    Core._agent_finish_stage_report(state, distiller, executor, responder, "completed");
     return output;
   }
 
@@ -57199,88 +57624,10 @@ final class Core {
     return event;
   }
 
-  static Object _flow_agent_stage_config(Object state, Object stage) {
-    axirCoverageMark("_flow_agent_stage_config");
-    Object options = Core.get(state, "options", null);
-    Object camel = "contextOptions";
-    Object snake = "context_options";
-    Object executor = Core.eq(stage, "executor");
-    if (Core.truthy(executor)) {
-      camel = "executorOptions";
-      snake = "executor_options";
-    }
-    Object responder = Core.eq(stage, "responder");
-    if (Core.truthy(responder)) {
-      camel = "responderOptions";
-      snake = "responder_options";
-    }
-    Object legacy = Core.get(options, snake, null);
-    Object configured = Core.get(options, camel, legacy);
-    return configured;
-  }
-
   static Object _program_child_component_prefix(Object owner, Object node) {
     axirCoverageMark("_program_child_component_prefix");
     Object path = Core.stringFormat("{}.{}::", owner, node);
     return path;
-  }
-
-  static Object _flow_agent_logical_plan(Object state, Object revision) {
-    axirCoverageMark("_flow_agent_logical_plan");
-    Object signature = Core.get(state, "signature", null);
-    Object text = Core.signature_to_string(signature);
-    Object stages = new java.util.ArrayList<Object>();
-    Core.append(stages, "distiller");
-    Core.append(stages, "executor");
-    Core.append(stages, "responder");
-    Object operations = new java.util.ArrayList<Object>();
-    for (Object stage : Core.iter(stages)) {
-      Object operation = new java.util.LinkedHashMap<String, Object>();
-      Object options = Core._flow_agent_stage_config(state, stage);
-      Object model = Core.get(options, "model", null);
-      Object service = Core.get(options, "ai", null);
-      Object has_model = Core.isNotNone(model);
-      Object has_service = Core.isNotNone(service);
-      Object pinned = Core.or(has_model, has_service);
-      Object path = Core.stringFormat("root/{}", stage);
-      Object key = Core.stringFormat("{}_signature", stage);
-      Object contract = Core.get(state, key, null);
-      Object exists = Core.isNotNone(contract);
-      if (Core.truthy(exists)) {
-        Object is_text = Core.typeIs(contract, "string");
-        if (Core.truthy(is_text)) {
-          // empty
-        }
-        if (!Core.truthy(is_text)) {
-          contract = Core.signature_to_string(contract);
-        }
-        Core.set(operation, "signature", contract);
-      }
-      if (Core.truthy(has_model)) {
-        Core.set(operation, "model", model);
-      }
-      Core.set(operation, "kind", "execute");
-      Core.set(operation, "name", stage);
-      Core.set(operation, "target", "agentStage");
-      Core.set(operation, "path", path);
-      Core.set(operation, "pinned", pinned);
-      Core.append(operations, operation);
-    }
-    Object logical = new java.util.LinkedHashMap<String, Object>();
-    Object options = Core.get(state, "options", null);
-    Object legacy = Core.get(options, "direct_response", null);
-    Object direct = Core.get(options, "directResponse", legacy);
-    Object context = Core.get(state, "context_fields", null);
-    Core.set(logical, "directResponse", direct);
-    Core.set(logical, "contextFields", context);
-    Core.set(logical, "version", 1);
-    Core.set(logical, "kind", "agent");
-    Core.set(logical, "revision", revision);
-    Core.set(logical, "signature", text);
-    Core.set(logical, "operations", operations);
-    Core.set(logical, "autoParallel", Boolean.FALSE);
-    Core.set(logical, "declarative", Boolean.FALSE);
-    return logical;
   }
 
   static Object _flow_select_execution(Object baseline, Object candidates, Object objective, Object constraints) {
@@ -57385,7 +57732,11 @@ final class Core {
     Core._flow_check_abort(options, "agent execution");
     Object input = Core._flow_project_contract(owner, values, "input");
     Object started = Core.flowNow();
-    Object output = Core.agentStageForward(agent, client, input, options);
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object agent_options = Core.mapMerge(empty, options);
+    Core.mapDelete(agent_options, "onRun");
+    Core.mapDelete(agent_options, "on_run");
+    Object output = Core.agentStageForward(agent, client, input, agent_options);
     Core._flow_check_abort(options, "agent execution");
     Object projected = Core._flow_project_contract(owner, output, "output");
     Object state = Core.flowAgentState(agent);
@@ -58149,6 +58500,42 @@ final class Core {
     return step;
   }
 
+  static Object _flow_execution_verification_hash(Object binding) {
+    axirCoverageMark("_flow_execution_verification_hash");
+    Object verification = Core.get(binding, "verification", null);
+    Object exists = Core.isNotNone(verification);
+    if (Core.truthy(exists)) {
+      // empty
+    }
+    if (!Core.truthy(exists)) {
+      return null;
+    }
+    Object model = Core.get(binding, "decisionModel", null);
+    Object configured = Core.truthyValue(model);
+    Object evidence = Core.get(verification, "evidence", null);
+    Object callback = Core.isNotNone(evidence);
+    Object failure = Core.get(verification, "onFailure", null);
+    Object reject = Core.eq(failure, "reject");
+    Object escalate = Core.eq(failure, "escalate");
+    Object safe = Core.get(verification, "replaySafe", null);
+    Object authorized = Core.eq(safe, Boolean.TRUE);
+    Object replay = Core.and(escalate, authorized);
+    Object policy = Core.or(reject, replay);
+    Object bound = Core.and(configured, callback);
+    Object valid = Core.and(bound, policy);
+    Core._flow_execution_require(valid, "Verification requires a decision model, evidence callback, and failure policy");
+    Object criteria = Core.get(verification, "checks", null);
+    Object threshold = Core.get(verification, "minProbability", 0.5);
+    Core._flow_check_decision_criteria(criteria, threshold);
+    Object payload = new java.util.ArrayList<Object>();
+    Core.append(payload, criteria);
+    Core.append(payload, threshold);
+    Core.append(payload, failure);
+    Object serialized = Core.jsonStableStringify(payload);
+    Object hash = Core.cryptoSha256Hex(serialized);
+    return hash;
+  }
+
   static Object _flow_execution_teacher_candidate(Object flow, Object client, Object plan, Object options, Object teacher, Object counter, Object bounds) {
     axirCoverageMark("_flow_execution_teacher_candidate");
     Object empty = new java.util.LinkedHashMap<String, Object>();
@@ -58241,42 +58628,6 @@ final class Core {
     Core.set(best, "strategy", strategy);
     Core.set(best, "demos", demos);
     return best;
-  }
-
-  static Object _flow_execution_verification_hash(Object binding) {
-    axirCoverageMark("_flow_execution_verification_hash");
-    Object verification = Core.get(binding, "verification", null);
-    Object exists = Core.isNotNone(verification);
-    if (Core.truthy(exists)) {
-      // empty
-    }
-    if (!Core.truthy(exists)) {
-      return null;
-    }
-    Object model = Core.get(binding, "decisionModel", null);
-    Object configured = Core.truthyValue(model);
-    Object evidence = Core.get(verification, "evidence", null);
-    Object callback = Core.isNotNone(evidence);
-    Object failure = Core.get(verification, "onFailure", null);
-    Object reject = Core.eq(failure, "reject");
-    Object escalate = Core.eq(failure, "escalate");
-    Object safe = Core.get(verification, "replaySafe", null);
-    Object authorized = Core.eq(safe, Boolean.TRUE);
-    Object replay = Core.and(escalate, authorized);
-    Object policy = Core.or(reject, replay);
-    Object bound = Core.and(configured, callback);
-    Object valid = Core.and(bound, policy);
-    Core._flow_execution_require(valid, "Verification requires a decision model, evidence callback, and failure policy");
-    Object criteria = Core.get(verification, "checks", null);
-    Object threshold = Core.get(verification, "minProbability", 0.5);
-    Core._flow_check_decision_criteria(criteria, threshold);
-    Object payload = new java.util.ArrayList<Object>();
-    Core.append(payload, criteria);
-    Core.append(payload, threshold);
-    Core.append(payload, failure);
-    Object serialized = Core.jsonStableStringify(payload);
-    Object hash = Core.cryptoSha256Hex(serialized);
-    return hash;
   }
 
   static Object _flow_execution_artifact(Object logical, Object strategy, Object objective, Object constraints, Object guarded, Object verification) {
@@ -60891,27 +61242,6 @@ final class Core {
     return null;
   }
 
-  static Object _flow_progress(Object flow, Object options, Object event) {
-    axirCoverageMark("_flow_progress");
-    Object empty = new java.util.ArrayList<Object>();
-    Object events = Core.get(flow, "run_events", empty);
-    Core.append(events, event);
-    Core.set(flow, "run_events", events);
-    Object owned = Core.get(flow, "_ax_owned_node", Boolean.FALSE);
-    if (Core.truthy(owned)) {
-      return null;
-    }
-    Object snake = Core.get(options, "on_progress", null);
-    Object callback = Core.get(options, "onProgress", snake);
-    Object notify = Core.isNotNone(callback);
-    if (Core.truthy(notify)) {
-      Object empty_map = new java.util.LinkedHashMap<String, Object>();
-      Object copy = Core.mapMerge(empty_map, event);
-      Core.objectCallMethod(callback, "call", copy);
-    }
-    return null;
-  }
-
   static Object _flow_execution_fit_router(Object baseline, Object trials, Object data, Object plan, Object features, Object min_leaf) {
     axirCoverageMark("_flow_execution_fit_router");
     Object feature_rows = new java.util.ArrayList<Object>();
@@ -61080,27 +61410,6 @@ final class Core {
     return result;
   }
 
-  static Object _flow_usage_rows(Object usage) {
-    axirCoverageMark("_flow_usage_rows");
-    Object rows = new java.util.ArrayList<Object>();
-    Object list = Core.typeIs(usage, "list");
-    if (Core.truthy(list)) {
-      return usage;
-    }
-    Object object = Core.typeIs(usage, "object");
-    if (Core.truthy(object)) {
-      Object keys = Core.mapKeys(usage);
-      for (Object key : Core.iter(keys)) {
-        Object value = Core.get(usage, key, null);
-        Object children = Core._flow_usage_rows(value);
-        for (Object row : Core.iter(children)) {
-          Core.append(rows, row);
-        }
-      }
-    }
-    return rows;
-  }
-
   static Object _flow_merge_usage(Object prev, Object added) {
     axirCoverageMark("_flow_merge_usage");
     Object empty = new java.util.LinkedHashMap<String, Object>();
@@ -61165,48 +61474,6 @@ final class Core {
       }
     }
     Core._flow_progress(flow, options, event);
-    return null;
-  }
-
-  static Object _flow_publish_report(Object owner, Object run, Object options, Object started, Object status) {
-    axirCoverageMark("_flow_publish_report");
-    Object empty = new java.util.ArrayList<Object>();
-    Object events = Core.get(run, "run_events", empty);
-    Object usage = Core.get(run, "usage", null);
-    Object rows = Core._flow_usage_rows(usage);
-    Object now = Core.flowNow();
-    Object negated = Core.mul(started, -1);
-    Object duration = Core.add(now, negated);
-    Object context_snake = Core.get(options, "usage_context", null);
-    Object context = Core.get(options, "usageContext", context_snake);
-    Object run_id = Core.get(context, "runId", null);
-    Object generate = Core.isNone(run_id);
-    if (Core.truthy(generate)) {
-      Object random = Core.mathRandom();
-      run_id = Core.stringFormat("flow-{}-{}", started, random);
-    }
-    Object report = new java.util.LinkedHashMap<String, Object>();
-    Core.set(report, "runId", run_id);
-    Core.set(report, "durationMs", duration);
-    Core.set(report, "status", status);
-    Core.set(report, "events", events);
-    Core.set(report, "usage", rows);
-    Object keys = new java.util.ArrayList<Object>();
-    Core.append(keys, "usage");
-    Core.append(keys, "traces");
-    Core.append(keys, "chat_log");
-    Core.append(keys, "completed_state");
-    for (Object key : Core.iter(keys)) {
-      Object value = Core.get(run, key, null);
-      Core.set(owner, key, value);
-    }
-    Core.set(owner, "last_run_report", report);
-    Object snake = Core.get(options, "on_run", null);
-    Object callback = Core.get(options, "onRun", snake);
-    Object notify = Core.isNotNone(callback);
-    if (Core.truthy(notify)) {
-      Core.objectCallMethod(callback, "call", report);
-    }
     return null;
   }
 

@@ -23,12 +23,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-15-stream-axagent-through-the-shared-stage-graph` [axagent] Stream AxAgent through the shared stage graph
-  - Status: open
-  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
-  - TS paths: `src/ax/agent/agent.directRespond.test.ts`, `src/ax/agent/agent.streamingControl.test.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`
-  - Impact: Share responder streaming and lifecycle, stage pins, per-run usage, progress, cancellation, and skipped executor handoffs with forward. Expose stage plans and per-path overrides.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
   - Status: open
   - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
@@ -2022,6 +2016,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-29
   - Completed by: `working-tree`
   - Verification: `Five SDK release verification includes standalone checks with refusal and reranking across 12-preview batches, plus saved routing and verified fallback`
+- `axir-2026-12-15-stream-axagent-through-the-shared-stage-graph` [axagent] Stream AxAgent through the shared stage graph
+  - Status: done
+  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
+  - TS paths: `src/ax/agent/agent.directRespond.test.ts`, `src/ax/agent/agent.streamingControl.test.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`
+  - Impact: Share responder streaming and lifecycle, stage pins, per-run usage, progress, cancellation, and skipped executor handoffs with forward. Expose stage plans and per-path overrides.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-29
+  - Completed by: `11988180ccc50eddf5a63f5a79041411bfc1d7f1`
+  - Verification: `All five generated SDK release suites passed with 2453 fixtures each. TypeScript-derived cases verify direct executor skip, guarded distiller skip, preserved context and an aborted responder when streaming stops early. Live Python streaming reported each stage and completed with a cited answer. Website link and quality checks passed.`
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: done
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`
