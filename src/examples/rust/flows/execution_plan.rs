@@ -37,7 +37,6 @@ fn main() -> AxResult<()> {
     let callbacks = || AxExecutionBindings {
         verification_evidence: Some(Box::new(|row| json!(row.to_string()))),
         ..Default::default()
-        ..Default::default()
     };
     let search = program.optimize_execution_with_callbacks(
         &mut client,

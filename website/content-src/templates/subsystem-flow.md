@@ -305,6 +305,9 @@ Keep the returned `demos` with your local bindings. They stay out of the
 saved plan and go into the specialist’s prompt. Use this only for read-only
 tasks that can be answered from the supplied inputs.
 
+The [Python invoice example](/python/examples/flows/#teach-an-agent-to-answer-in-one-model-call)
+uses two teacher examples and checks the selected plan on a fresh invoice.
+
 ### Use a decision model before and after generation
 
 A question about a code change might need a coding model. A long investigation might need a stronger reasoning model. To try this in TypeScript, add one `decisionModel` and a `routing` policy to the bindings passed to both `optimize` and `axApplyExecutionPlan`. Only named services are eligible. If no route clears the threshold or the top scores tie, the original model handles the request.

@@ -2116,7 +2116,13 @@ def _assert_flow_control_events(fixture, control_events, node_events):
 
 def _run_flow(fixture):
     if fixture.get("operation") == "execution_search":
-        program = _build_flow(fixture)
+        agent_spec = fixture.get("agent_execution")
+        def create_program(_input):
+            return agent(agent_spec["signature"], {
+                **agent_spec["options"],
+                "runtime": ScriptedCodeRuntime(agent_spec["runtime_script"]),
+            }).execution_flow()
+        program = create_program(None) if agent_spec else _build_flow(fixture)
         client = ConformanceScriptedAI(fixture["responses"], features=fixture.get("client_features"))
         bindings = dict(fixture["execution_search"])
         if fixture.get("search_features"):
@@ -2145,12 +2151,28 @@ def _run_flow(fixture):
             "metric": lambda row: int(row["output"]["answer"] == "correct"),
             "price": price,
         }
+        if agent_spec:
+            options["createProgram"] = create_program
         result = program.optimize_execution(client, options)
         _assert_subset(result, fixture["expected_search"], "execution search")
         if "apply_input" in fixture:
             saved = json.loads(json.dumps(result["plan"]))
             _assert_equal(program.get_logical_execution_plan(options["revision"]), saved["logical"], "logical plan")
             call = {"model": "scripted-chat", "executionPlan": saved, "executionBindings": bindings}
+            if agent_spec:
+                incoming = fixture["apply_input"]
+                if "private teacher" in json.dumps(saved):
+                    raise FixtureError("private demonstration leaked into the saved plan")
+                for demos in (None, [{"question": "altered", "answer": "different"}]):
+                    altered = {**call, "executionBindings": {**bindings, "demos": demos}}
+                    try:
+                        program.forward(client, incoming, altered)
+                    except Exception as error:
+                        if "matching private demos" not in str(error):
+                            raise
+                    else:
+                        raise FixtureError("expected private demonstration validation to fail")
+                bindings["demos"] = result["demos"]
             if "expected_deltas" in fixture:
                 deltas = []
                 expected_error = fixture.get("expected_stream_error")
@@ -2184,6 +2206,11 @@ def _run_flow(fixture):
             for index in excluded["indices"]:
                 if excluded["text"] in json.dumps(client.requests[index]):
                     raise FixtureError("local data leaked into a model request")
+        if "expected_request_includes" in fixture:
+            required = fixture["expected_request_includes"]
+            for index in required["indices"]:
+                if required["text"] not in json.dumps(client.requests[index]):
+                    raise FixtureError("private demonstrations missing from the specialist request")
         return
     if fixture.get("operation") == "compare_models":
         client = ConformanceScriptedAI(fixture["responses"])
