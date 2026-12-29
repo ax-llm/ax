@@ -4554,8 +4554,22 @@ public final class Conformance {
 
   static void runAISpeak(Map<String, Object> fixture) {
     ClientFixture cf = openaiClient(fixture);
-    Object result;
-    try { result = cf.client.speak(Core.asMap(fixture.getOrDefault("request", Map.of())), callOptions(fixture)); } catch (Exception e) { throw Core.asRuntime(e); }
+    var options = new LinkedHashMap<>(callOptions(fixture));
+    OpenAICompatibleClient.ScriptedRealtimeTransport socket = null;
+    if (fixture.containsKey("realtime_events")) {
+      socket = new OpenAICompatibleClient.ScriptedRealtimeTransport(Core.asList(fixture.get("realtime_events")));
+      options.put("_realtime_transport", socket);
+    }
+    Object result = expectMaybeError(() -> {
+      try {
+        return cf.client.speak(Core.asMap(fixture.getOrDefault("request", Map.of())), options);
+      } catch (Exception error) { throw Core.asRuntime(error); }
+    }, fixture);
+    if (fixture.containsKey("expected_error_contains")) return;
+    if (socket != null) {
+      assertSubset(socket.sent.get(0), fixture.get("expected_realtime_setup"), "Realtime speech setup");
+      assertSubset(socket.sent.get(1), fixture.get("expected_realtime_input"), "Realtime speech input");
+    }
     if (fixture.containsKey("expected_output")) assertEqual(result, fixture.get("expected_output"), "ai speak output");
     assertTransport(fixture, cf.transport);
   }

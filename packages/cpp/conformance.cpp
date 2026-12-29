@@ -4328,7 +4328,23 @@ static void run_ai_speak(Value fixture) {
   ClientFixture cf(fixture);
   Value call_options = Core::get(fixture, "options");
   Value request = Core::get(fixture, "request", Value::object());
-  Value result = call_options.is_null() ? cf.client->speak(request) : cf.client->speak(request, call_options);
+  auto inbound = Core::get(fixture, "realtime_events");
+  Value result;
+  try {
+    if (inbound.is_null()) {
+      result = cf.client->speak(request, call_options);
+    } else {
+      ScriptedRealtimeTransport socket(as_array(inbound));
+      result = cf.client->speak_with_realtime_transport(request, call_options, &socket);
+      assert_subset(socket.sent.at(0), Core::get(fixture, "expected_realtime_setup"), "Realtime speech setup");
+      assert_subset(socket.sent.at(1), Core::get(fixture, "expected_realtime_input"), "Realtime speech input");
+    }
+  } catch (const std::exception& error) {
+    auto expected_error = Core::get(fixture, "expected_error_contains");
+    if (expected_error.is_null() || std::string(error.what()).find(display(expected_error)) == std::string::npos) throw;
+    return;
+  }
+  if (!Core::get(fixture, "expected_error_contains").is_null()) throw AxError("fixture", "Expected speech request to fail");
   Value expected = Core::get(fixture, "expected_output");
   if (!expected.is_null()) assert_equal(result, expected, "ai speak output");
   assert_transport(fixture, cf.transport);

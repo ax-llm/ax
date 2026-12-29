@@ -628,6 +628,21 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     Object modelName = request.getOrDefault("model", descriptor.getOrDefault("defaultModel", model));
     AxGlobals.checkExecution("speak", callOptions, Map.of("provider", name, "model", String.valueOf(modelName)));
     Map<String, Object> payload = Core.asMap(Core.provider_build_speak_request(profile, request));
+    if ("openai-realtime-speech".equals(descriptor.get("dialect"))) {
+      Object override = callOptions.get("_realtime_transport");
+      var response = realtimeChat(payload, override instanceof RealtimeTransport transport ? transport : null, null, cancellation);
+      if (cancellation != null) cancellation.throwIfCancelled();
+      var result = Core.asMap(Core._openai_realtime_speech_result(response, request));
+      if ("wav".equals(result.get("format"))) {
+        byte[] pcm = java.util.Base64.getDecoder().decode(String.valueOf(result.get("data")));
+        var header = Core.asList(Core._openai_realtime_wav_header(pcm.length));
+        byte[] audio = new byte[header.size() + pcm.length];
+        for (int i = 0; i < header.size(); i++) audio[i] = (byte) Core.asInt(header.get(i));
+        System.arraycopy(pcm, 0, audio, header.size(), pcm.length);
+        result.put("data", java.util.Base64.getEncoder().encodeToString(audio));
+      }
+      return result;
+    }
     String bodyKey = "multipart".equals(String.valueOf(descriptor.getOrDefault("body", "json"))) ? "data" : "json";
     boolean binary = "binary".equals(String.valueOf(descriptor.get("response")));
     Object raw = requestJson(operationPath("speak", modelName, descriptor), payload, false, bodyKey, binary, String.valueOf(descriptor.getOrDefault("method", "POST")), "speak", cancellation, callOptions);
@@ -1046,6 +1061,12 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
   }
 
   private Map<String, Object> realtimeChat(Map<String, Object> request, RealtimeTransport transport, java.util.function.Consumer<Map<String, Object>> emit) {
+    return realtimeChat(request, transport, emit, null);
+  }
+
+  private Map<String, Object> realtimeChat(Map<String, Object> request, RealtimeTransport transport,
+      java.util.function.Consumer<Map<String, Object>> emit, AxCancellationToken cancellation) {
+    if (cancellation != null) cancellation.throwIfCancelled();
     Object model = request.getOrDefault("model", this.model);
     Map<String, Object> setup = realtimeAudioSetup(request);
     List<Object> inputs = realtimeAudioInput(request);
@@ -1060,6 +1081,15 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
       Object[] target = realtimeWsTarget(String.valueOf(model));
       @SuppressWarnings("unchecked")
       Map<String, String> wsHeaders = (Map<String, String>) target[1];
+      if (Core.truthy(request.get("_ax_realtime_speech")) && credentialProvider != null) {
+        try {
+          var fresh = credentialProvider.credentials(new CredentialRequest(profile, "speak", "GET", (String) target[0]));
+          if (fresh == null) throw new AxAIServiceAuthenticationError("credential_provider returned null headers", null, null, null, null);
+          Map<String, String> merged = new LinkedHashMap<>();
+          Core.asMap(Core.provider_merge_headers(wsHeaders, fresh)).forEach((key, value) -> merged.put(key, String.valueOf(value)));
+          wsHeaders = merged;
+        } catch (Exception error) { throw Core.asRuntime(error); }
+      }
       transport = new WebSocketRealtimeTransport((String) target[0], wsHeaders);
     }
     final RealtimeTransport sendingTransport = transport;
@@ -1067,14 +1097,17 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     final java.util.concurrent.atomic.AtomicReference<RuntimeException> sendError = new java.util.concurrent.atomic.AtomicReference<>();
     final java.util.concurrent.atomic.AtomicBoolean endStreamSent = new java.util.concurrent.atomic.AtomicBoolean();
     Thread sender = null;
+    var subscription = cancellation == null ? null : cancellation.subscribe(sendingTransport::close);
     try {
       transport.send(setup);
       boolean inputSent = false;
       List<Object> events = new ArrayList<>();
       Map<String, Object> state = new LinkedHashMap<>();
       state.put("partial_mode", setup.get("partialMode"));
+      state.put("_ax_realtime_speech", request.getOrDefault("_ax_realtime_speech", false));
       while (true) {
         Map<String, Object> event = transport.recv();
+        if (cancellation != null) cancellation.throwIfCancelled();
         if (event == null) break;
         if ("error".equals(String.valueOf(event.get("type")))) {
           Map<String, Object> err = Core.asMap(event.get("error"));
@@ -1176,7 +1209,11 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
       response.put("remote_id", responseId);
       response.put("model_usage", modelUsage);
       return Core.asMap(Core.provider_finalize_realtime_response(profile, state, response));
+    } catch (RuntimeException error) {
+      if (cancellation != null) cancellation.throwIfCancelled();
+      throw error;
     } finally {
+      if (subscription != null) subscription.close();
       if (sender != null) sender.interrupt();
       if (ownTransport) transport.close();
       if (sender != null) {

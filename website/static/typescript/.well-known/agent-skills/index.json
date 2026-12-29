@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:896de936e340c00dbb39ae1f6f02e6256a9db7206247fa065410752bc8bfe51a"
+      "digest": "sha256:dab3f2a12c00f324c3e9b3d4f326ce2cff95c91d7c4288d56e78539492072434"
     },
     {
       "name": "ax-ai",
@@ -27,7 +27,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct audio code with @ax-llm/ax. Use when the user asks about ai.transcribe(), ai.speak(), signature audio inputs or outputs, agent audio behavior, .chat() conversational audio, OpenAI audio or realtime models, Gemini Live native audio, Grok Voice Agent models, voices, formats, transcripts, or how audio fits with structured outputs.",
       "url": "ax-audio/SKILL.md",
-      "digest": "sha256:72e674c4144e9a9b9fa605f6653cda0b419290116093beec02bb58e860ac840a"
+      "digest": "sha256:f4e9b34877d8a755133a54baf2f3d9a5b84fde503550fc71d2bbe37186e6684a"
     },
     {
       "name": "ax-signature",
