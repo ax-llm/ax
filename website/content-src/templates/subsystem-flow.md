@@ -331,6 +331,13 @@ const bindings = {
 
 For extraction, verify each field against its source. The [invoice example](/typescript/examples/flows/#rerank-documents-and-verify-extracted-fields) ranks three documents with `axRerank`, then asks `axDecisionChecks` whether the draft has the right amount and currency. Correct digits alone would let a USD invoice pass against a CAD receipt.
 
+The [Python decision example](/python/examples/flows/#rank-invoice-previews-and-check-the-result)
+does the same work on three short previews. Go uses `DecisionChecks` and
+`Rerank`. Java uses `Ax.decisionChecks` and `Ax.rerank`. Python, C++ and
+Rust use `ax_decision_checks` and `ax_rerank`. Pass the fields the judge
+needs as preview text. Keep record IDs and metadata in the candidate
+objects so the judge only sees the previews and the query.
+
 To require checks during execution, add `verification` to the bindings. Provide `evidence(input, output)` to select the text the service may see, `checks` with a question for each condition, and `onFailure: 'reject'` to block failed or refused checks. On a repeatable read-only task, `onFailure: 'escalate'` with `replaySafe: true` lets Ax try the original program once. The original must also pass. No draft is streamed before verification. Each decision contributes to measured usage and latency.
 
 A model can flag suspected instruction overrides or unsupported claims. Keep permissions, schema validation and required approvals in application code. A probability is one signal for that policy.

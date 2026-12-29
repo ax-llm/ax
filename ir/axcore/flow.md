@@ -172,6 +172,21 @@ Ax runs the original once and releases only that result.
 | C++ | `agent.execution_flow()`, with the agent kept alive for the flow’s lifetime |
 | Rust | `agent.into_execution_flow()`, with the factory passed via `AxExecutionBindings.create_program` |
 
+### Check evidence and rank document previews
+
+Call the decision helpers directly to check evidence or find a source before
+running a workflow. Provide trusted criteria separately from the evidence.
+A check returns a thresholded answer and its probability, or a refusal.
+Reranking sends up to 12 previews in a request, returns only positive
+matches, and keeps their IDs and other fields local. Ties keep input order.
+Set `topK` to limit results. The default minimum probability is 0.5.
+
+| SDK | Checks | Ranking |
+| --- | --- | --- |
+| Python, C++, Rust | `ax_decision_checks` | `ax_rerank` |
+| Go | `DecisionChecks` | `Rerank` |
+| Java | `Ax.decisionChecks` | `Ax.rerank` |
+
 ### Selecting a measured execution plan
 
 `flow_select_execution` compares aggregate scores from an equal number of

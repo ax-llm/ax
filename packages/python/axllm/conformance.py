@@ -2115,6 +2115,25 @@ def _assert_flow_control_events(fixture, control_events, node_events):
 
 
 def _run_flow(fixture):
+    operation = fixture.get("operation")
+    if operation in ("decision_checks", "rerank"):
+        from .flow import ax_decision_checks, ax_rerank
+        client = ConformanceScriptedAI(fixture["responses"], features=fixture.get("client_features"))
+        options = fixture.get("decision_options")
+        if operation == "decision_checks":
+            result = ax_decision_checks(client, fixture["evidence"], fixture["checks"], options)
+        else:
+            result = ax_rerank(client, fixture["query"], fixture["candidates"], options)
+        if operation == "decision_checks":
+            _assert_subset(result, fixture["expected_output"], "decision result")
+        else:
+            _assert_equal(result, fixture["expected_output"], "rerank result")
+        _assert_equal(len(client.requests), fixture["expected_request_count"], "decision requests")
+        requests = json.dumps(client.requests)
+        for forbidden in fixture["private_text"]:
+            if forbidden in requests:
+                raise FixtureError("private decision data leaked into a model request")
+        return
     if fixture.get("operation") == "execution_search":
         agent_spec = fixture.get("agent_execution")
         def create_program(_input):
