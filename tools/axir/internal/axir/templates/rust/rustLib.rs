@@ -8270,6 +8270,30 @@ fn attach_execution_callbacks(bindings: &CoreValue, callbacks: AxExecutionBindin
     Ok(())
 }
 
+/// Ask several independent questions about the supplied evidence.
+pub fn ax_decision_checks<C: AxAIClient>(
+    client: &mut C, evidence: &str, checks: &Value, options: &Value,
+) -> AxResult<Value> {
+    with_flow_client(client, || {
+        _flow_public_decision_checks(&[
+            CoreValue::Null, CoreValue::from(evidence),
+            core_value_from_json(checks), core_value_from_json(options),
+        ]).map(|result| core_value_to_json(&result))
+    })
+}
+
+/// Rank previews by relevance while keeping their IDs and metadata local.
+pub fn ax_rerank<C: AxAIClient>(
+    client: &mut C, query: &str, candidates: &Value, options: &Value,
+) -> AxResult<Value> {
+    with_flow_client(client, || {
+        _flow_public_rerank(&[
+            CoreValue::Null, CoreValue::from(query),
+            core_value_from_json(candidates), core_value_from_json(options),
+        ]).map(|result| core_value_to_json(&result))
+    })
+}
+
 pub fn flow(source: &str) -> AxFlow {
     if source.trim_start().starts_with("flowchart ") || source.trim_start().starts_with("graph ") {
         return flow_with_bindings(source, Value::Object(serde_json::Map::new()));
@@ -13630,7 +13654,31 @@ fn run_agent_playbook_evolve_fixture(fixture: &Value) -> AxResult<()> {
 }
 
 fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
-    if fixture["operation"] == "execution_search" {
+    let operation = fixture["operation"].as_str().unwrap_or_default();
+    if operation == "decision_checks" || operation == "rerank" {
+        let features = fixture["client_features"].clone();
+        let mut client = FixtureClient::scripted(fixture["responses"].as_array().cloned().unwrap_or_default(), features);
+        let options = &fixture["decision_options"];
+        let result = if operation == "decision_checks" {
+            ax_decision_checks(&mut client, fixture["evidence"].as_str().unwrap_or_default(), &fixture["checks"], options)?
+        } else {
+            ax_rerank(&mut client, fixture["query"].as_str().unwrap_or_default(), &fixture["candidates"], options)?
+        };
+        if operation == "decision_checks" {
+            expect_json_subset("decision result", &result, &fixture["expected_output"])?;
+        } else {
+            expect_json_equal("rerank result", &result, &fixture["expected_output"])?;
+        }
+        expect_json_equal("decision requests", &json!(client.requests.len()), &fixture["expected_request_count"])?;
+        let requests = json!(client.requests).to_string();
+        for forbidden in fixture["private_text"].as_array().into_iter().flatten() {
+            if requests.contains(forbidden.as_str().unwrap_or_default()) {
+                return Err(AxError::new("fixture", "private decision data leaked into a model request"));
+            }
+        }
+        return Ok(());
+    }
+    if operation == "execution_search" {
         fn build_agent_execution(spec: &Value) -> AxResult<AxFlow> {
             let signature = spec["signature"].as_str().unwrap_or_default();
             let runtime = ScriptedCodeRuntime::new(

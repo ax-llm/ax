@@ -4515,7 +4515,30 @@ static void run_program_contract(Value fixture) {
 }
 
 static void run_flow(Value fixture) {
-  if (display(Core::get(fixture, "operation")) == "execution_search") {
+  const auto operation = display(Core::get(fixture, "operation"));
+  if (operation == "decision_checks" || operation == "rerank") {
+    ConformanceScriptedAI client(Core::get(fixture, "responses"), Core::get(fixture, "client_features"));
+    auto options = Core::get(fixture, "decision_options");
+    Value result = operation == "decision_checks"
+        ? ax_decision_checks(client, display(Core::get(fixture, "evidence")), Core::get(fixture, "checks"), options)
+        : ax_rerank(client, display(Core::get(fixture, "query")), Core::get(fixture, "candidates"), options);
+    if (operation == "decision_checks") {
+      assert_subset(result, Core::get(fixture, "expected_output"), "decision result");
+    } else {
+      assert_equal(result, Core::get(fixture, "expected_output"), "rerank result");
+    }
+    assert_equal(Value(static_cast<double>(client.requests.size())), Core::get(fixture, "expected_request_count"), "decision requests");
+    for (const auto& request : client.requests) {
+      const auto serialized = stringify(request);
+      for (const auto& forbidden : Core::iter(Core::get(fixture, "private_text"))) {
+        if (serialized.find(display(forbidden)) != std::string::npos) {
+          throw AxError("fixture", "private decision data leaked into a model request");
+        }
+      }
+    }
+    return;
+  }
+  if (operation == "execution_search") {
     std::vector<std::unique_ptr<AxGen>> programs;
     std::vector<std::unique_ptr<AxFlow>> flows;
     std::vector<std::unique_ptr<ScriptedCodeRuntime>> runtimes;

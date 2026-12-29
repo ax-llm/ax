@@ -131,6 +131,18 @@ public final class Ax {
     throw new IllegalArgumentException("Execution optimization requires an AxFlow or AxAgent");
   }
 
+  /** Ask several independent questions about the supplied evidence. */
+  public static java.util.Map<String, Object> decisionChecks(
+      AiClient client, String evidence, java.util.Map<String, Object> checks, java.util.Map<String, Object> options) {
+    return Core.asMap(Core._flow_public_decision_checks(client, evidence, checks, options));
+  }
+
+  /** Rank previews by relevance while keeping their IDs and metadata local. */
+  public static java.util.List<Object> rerank(
+      AiClient client, String query, java.util.List<?> candidates, java.util.Map<String, Object> options) {
+    return Core.asList(Core._flow_public_rerank(client, query, candidates, options));
+  }
+
   public static java.util.Map<String, Object> optimize(AxGen program, java.util.List<java.util.Map<String, Object>> examples, java.util.Map<String, Object> options) {
     return optimizeProgram(program, examples, options);
   }

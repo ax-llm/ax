@@ -77,6 +77,9 @@ module @ax.flow_decision_checks version "0.1" {
       core.append %keys, "usageContext"
       core.append %keys, "usage_context"
       core.append %keys, "traceContext"
+      core.append %keys, "rateLimiter"
+      core.append %keys, "tracer"
+      core.append %keys, "meter"
       core.for %key in %keys {
         %value = core.get %options[%key]
         %present = core.call intrinsic.is_not_none(%value)
@@ -111,6 +114,160 @@ module @ax.flow_decision_checks version "0.1" {
         %index = core.call intrinsic.add(%index, 1)
       }
       core.return %mapped
+    }
+  }
+
+  op ax.flow.semantic @flow_public_decision_checks {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/decisions.ts#axDecisionChecks"
+    type signature = "(json, json, json, json) -> json throws"
+    body @entry(%client: json, %evidence: json, %criteria: json, %options: json) {
+      %path = core.get %options["executionPath"] default "root/decisions"
+      %model = core.get %options["model"] default %client
+      %answers = core.call @flow_decision_checks(%client, %model, %evidence, %criteria, %path, %options)
+      core.return %answers
+    }
+  }
+
+  op ax.flow.semantic @flow_rerank_insert {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(list<json>, json, f64, f64) -> list<json>"
+    body @entry(%ranked: list<json>, %item: json, %probability: f64, %limit: f64) {
+      %entry = core.map
+      core.set %entry["item"] = %item
+      core.set %entry["probability"] = %probability
+      %next = core.list
+      %inserted = core.let false
+      core.for %row in %ranked {
+        %count = core.call intrinsic.len(%next)
+        %space = core.call intrinsic.lt(%count, %limit)
+        core.if %space {} else { core.return %next }
+        %score = core.get %row["probability"]
+        %higher = core.call intrinsic.gt(%probability, %score)
+        %pending = core.call intrinsic.not(%inserted)
+        %before = core.call intrinsic.and(%pending, %higher)
+        core.if %before {
+          core.append %next, %entry
+          %inserted = core.let true
+        }
+        %count = core.call intrinsic.len(%next)
+        %space = core.call intrinsic.lt(%count, %limit)
+        core.if %space { core.append %next, %row }
+      }
+      %count = core.call intrinsic.len(%next)
+      %space = core.call intrinsic.lt(%count, %limit)
+      %pending = core.call intrinsic.not(%inserted)
+      %last = core.call intrinsic.and(%pending, %space)
+      core.if %last { core.append %next, %entry }
+      core.return %next
+    }
+  }
+
+  op ax.flow.semantic @flow_rerank_batch {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json, string, list<json>, json, f64, list<json>) -> list<json> throws"
+    body @entry(%client: json, %query: string, %batch: list<json>, %options: json, %limit: f64, %ranked: list<json>) {
+      %criteria = core.map
+      %previews = core.list
+      %keys = core.list
+      %index = core.let 0
+      core.for %item in %batch {
+        // Private keys sort in batch order, including candidates 10 and 11.
+        %prefix = core.let "row"
+        %under_ten = core.call intrinsic.lt(%index, 10)
+        core.if %under_ten { %prefix = core.let "row0" }
+        %key = core.call intrinsic.string.format("{}{}", %prefix, %index)
+        %question = core.call intrinsic.string.format("Does candidate {} directly help answer or carry out the query?", %index)
+        core.set %criteria[%key] = %question
+        core.append %keys, %key
+        %row = core.map
+        %text = core.get %item["text"]
+        core.set %row["index"] = %index
+        core.set %row["text"] = %text
+        core.append %previews, %row
+        %index = core.call intrinsic.add(%index, 1)
+      }
+      %evidence = core.map
+      core.set %evidence["query"] = %query
+      core.set %evidence["candidates"] = %previews
+      %serialized = core.call intrinsic.json.stable_stringify(%evidence)
+      %answers = core.call @flow_public_decision_checks(%client, %serialized, %criteria, %options)
+      %index = core.let 0
+      core.for %item in %batch {
+        %key = core.call intrinsic.list.get(%keys, %index, null)
+        %answer = core.get %answers[%key]
+        %status = core.get %answer["status"]
+        %answered = core.call intrinsic.eq(%status, "answered")
+        %value = core.get %answer["value"]
+        %passes = core.call intrinsic.eq(%value, true)
+        %positive = core.call intrinsic.and(%answered, %passes)
+        core.if %positive {
+          %probability = core.get %answer["probability"]
+          %ranked = core.call @flow_rerank_insert(%ranked, %item, %probability, %limit)
+        }
+        %index = core.call intrinsic.add(%index, 1)
+      }
+      core.return %ranked
+    }
+  }
+
+  op ax.flow.semantic @flow_public_rerank {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/decisions.ts#axRerank"
+    type signature = "(json, string, json, json) -> list<json> throws"
+    body @entry(%client: json, %query: string, %items: json, %options: json) {
+      %list = core.type_is %items type "list"
+      core.call @flow_execution_require(%list, "Expected rerank candidates")
+      %count = core.call intrinsic.len(%items)
+      %top_k = core.get %options["topK"] default %count
+      %limit = core.call @flow_execution_number(%top_k, 9007199254740991.0, "topK")
+      %floor = core.call intrinsic.math.floor(%limit)
+      %integer = core.call intrinsic.eq(%limit, %floor)
+      core.call @flow_execution_require(%integer, "Invalid topK")
+      %seen = core.map
+      core.for %item in %items {
+        %id = core.get %item["id"]
+        %string_id = core.type_is %id type "string"
+        %present = core.call intrinsic.ne(%id, "")
+        %unique = core.call intrinsic.map.contains(%seen, %id)
+        %fresh = core.call intrinsic.not(%unique)
+        %usable = core.call intrinsic.and(%string_id, %present)
+        %valid = core.call intrinsic.and(%usable, %fresh)
+        core.call @flow_execution_require(%valid, "Expected unique, nonempty candidate IDs")
+        core.set %seen[%id] = true
+        %text = core.get %item["text"]
+        %string_text = core.type_is %text type "string"
+        core.call @flow_execution_require(%string_text, "Expected candidate text")
+      }
+      %ranked = core.list
+      %trimmed = core.string_trim %query
+      %has_query = core.call intrinsic.ne(%trimmed, "")
+      %enabled = core.call intrinsic.gt(%limit, 0)
+      %rerank = core.call intrinsic.and(%has_query, %enabled)
+      core.if %rerank {} else { core.return %ranked }
+      %batch = core.list
+      core.for %item in %items {
+        core.append %batch, %item
+        %size = core.call intrinsic.len(%batch)
+        %ready = core.call intrinsic.eq(%size, 12)
+        core.if %ready {
+          %ranked = core.call @flow_rerank_batch(%client, %query, %batch, %options, %limit, %ranked)
+          %batch = core.list
+        }
+      }
+      %remaining = core.call intrinsic.truthy(%batch)
+      core.if %remaining {
+        %ranked = core.call @flow_rerank_batch(%client, %query, %batch, %options, %limit, %ranked)
+      }
+      core.return %ranked
     }
   }
 

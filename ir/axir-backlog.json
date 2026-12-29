@@ -5066,7 +5066,7 @@
     },
     {
       "id": "axir-2026-12-15-score-decision-checks-for-routing-and-verified-escalation",
-      "status": "open",
+      "status": "done",
       "title": "Score decision checks for routing and verified escalation",
       "createdAt": "2026-12-15",
       "sourcePR": null,
@@ -5085,9 +5085,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "working-tree",
+      "verification": "Five SDK release verification includes standalone checks with refusal and reranking across 12-preview batches, plus saved routing and verified fallback"
     },
     {
       "id": "axir-2026-12-15-stream-axagent-through-the-shared-stage-graph",

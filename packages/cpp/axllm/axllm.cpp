@@ -58543,6 +58543,9 @@ Value Core::_flow_decision_checks(Value primary, Value model, Value evidence, Va
   Core::append(keys, Value("usageContext"));
   Core::append(keys, Value("usage_context"));
   Core::append(keys, Value("traceContext"));
+  Core::append(keys, Value("rateLimiter"));
+  Core::append(keys, Value("tracer"));
+  Core::append(keys, Value("meter"));
   for (auto key : Core::iter(keys)) {
     Value value = Core::get(options, key, Value());
     Value present = Core::is_not_none(value);
@@ -58837,44 +58840,12 @@ Value Core::_flow_forward_agent_adapter(Value owner, Value agent, Value client, 
   return projected;
 }
 
-Value Core::_flow_execution_decision_metadata(Value binding) {
-  axir_coverage_mark("_flow_execution_decision_metadata");
-  Value routing = Core::get(binding, Value("routing"), Value());
-  Value exists = Core::is_not_none(routing);
-  if (Core::truthy(exists)) {
-    // empty
-  }
-  if (!Core::truthy(exists)) {
-    return Value();
-  }
-  Value model = Core::get(binding, Value("decisionModel"), Value());
-  Value configured = Core::truthy_value(model);
-  Value query = Core::get(routing, Value("query"), Value());
-  Value callback = Core::is_not_none(query);
-  Value valid = Core::and_(configured, callback);
-  Core::_flow_execution_require(valid, Value("Routing requires a decision model and a query callback"));
-  Value when = Core::get(routing, Value("when"), Value());
-  Value threshold = Core::get(routing, Value("minProbability"), Value(0.5));
-  Value names = Core::_flow_check_decision_criteria(when, threshold);
-  Value models = Core::get(binding, Value("models"), Value());
-  for (auto name : Core::iter(names)) {
-    Value bound = Core::get(models, name, Value());
-    exists = Core::truthy_value(bound);
-    Core::_flow_execution_require(exists, Value("Routing requires a decision model and named model bindings"));
-  }
-  Value path = Core::get(routing, Value("path"), Value());
-  Value path_text = Core::type_is(path, Value("string"));
-  Core::_flow_execution_require(path_text, Value("Invalid decision routing path"));
-  Value payload = Value::array();
-  Core::append(payload, when);
-  Core::append(payload, threshold);
-  Value serialized = Core::json_stable_stringify(payload);
-  Value hash = Core::crypto_sha256_hex(serialized);
-  Value metadata = Value::object();
-  Core::set(metadata, Value("path"), path);
-  Core::set(metadata, Value("names"), names);
-  Core::set(metadata, Value("hash"), hash);
-  return metadata;
+Value Core::_flow_public_decision_checks(Value client, Value evidence, Value criteria, Value options) {
+  axir_coverage_mark("_flow_public_decision_checks");
+  Value path = Core::get(options, Value("executionPath"), Value("root/decisions"));
+  Value model = Core::get(options, Value("model"), client);
+  Value answers = Core::_flow_decision_checks(client, model, evidence, criteria, path, options);
+  return answers;
 }
 
 Value Core::_flow_decision_options(Value program, Value state, Value node, Value runtime, Value policy) {
@@ -59029,40 +59000,90 @@ Value Core::_flow_decision_options(Value program, Value state, Value node, Value
   return runtime;
 }
 
-Value Core::_flow_execution_verification_hash(Value binding) {
-  axir_coverage_mark("_flow_execution_verification_hash");
-  Value verification = Core::get(binding, Value("verification"), Value());
-  Value exists = Core::is_not_none(verification);
-  if (Core::truthy(exists)) {
-    // empty
+Value Core::_flow_rerank_insert(Value ranked, Value item, Value probability, Value limit) {
+  axir_coverage_mark("_flow_rerank_insert");
+  Value entry = Value::object();
+  Core::set(entry, Value("item"), item);
+  Core::set(entry, Value("probability"), probability);
+  Value next = Value::array();
+  Value inserted = Value(false);
+  for (auto row : Core::iter(ranked)) {
+    Value count = Core::len(next);
+    Value space = Core::lt(count, limit);
+    if (Core::truthy(space)) {
+      // empty
+    }
+    if (!Core::truthy(space)) {
+      return next;
+    }
+    Value score = Core::get(row, Value("probability"), Value());
+    Value higher = Core::gt(probability, score);
+    Value pending = Core::not_(inserted);
+    Value before = Core::and_(pending, higher);
+    if (Core::truthy(before)) {
+      Core::append(next, entry);
+      inserted = Value(true);
+    }
+    count = Core::len(next);
+    space = Core::lt(count, limit);
+    if (Core::truthy(space)) {
+      Core::append(next, row);
+    }
   }
-  if (!Core::truthy(exists)) {
-    return Value();
+  Value count = Core::len(next);
+  Value space = Core::lt(count, limit);
+  Value pending = Core::not_(inserted);
+  Value last = Core::and_(pending, space);
+  if (Core::truthy(last)) {
+    Core::append(next, entry);
   }
-  Value model = Core::get(binding, Value("decisionModel"), Value());
-  Value configured = Core::truthy_value(model);
-  Value evidence = Core::get(verification, Value("evidence"), Value());
-  Value callback = Core::is_not_none(evidence);
-  Value failure = Core::get(verification, Value("onFailure"), Value());
-  Value reject = Core::eq(failure, Value("reject"));
-  Value escalate = Core::eq(failure, Value("escalate"));
-  Value safe = Core::get(verification, Value("replaySafe"), Value());
-  Value authorized = Core::eq(safe, Value(true));
-  Value replay = Core::and_(escalate, authorized);
-  Value policy = Core::or_(reject, replay);
-  Value bound = Core::and_(configured, callback);
-  Value valid = Core::and_(bound, policy);
-  Core::_flow_execution_require(valid, Value("Verification requires a decision model, evidence callback, and failure policy"));
-  Value criteria = Core::get(verification, Value("checks"), Value());
-  Value threshold = Core::get(verification, Value("minProbability"), Value(0.5));
-  Core::_flow_check_decision_criteria(criteria, threshold);
-  Value payload = Value::array();
-  Core::append(payload, criteria);
-  Core::append(payload, threshold);
-  Core::append(payload, failure);
-  Value serialized = Core::json_stable_stringify(payload);
-  Value hash = Core::crypto_sha256_hex(serialized);
-  return hash;
+  return next;
+}
+
+Value Core::_flow_rerank_batch(Value client, Value query, Value batch, Value options, Value limit, Value ranked) {
+  axir_coverage_mark("_flow_rerank_batch");
+  Value criteria = Value::object();
+  Value previews = Value::array();
+  Value keys = Value::array();
+  Value index = Value(0);
+  for (auto item : Core::iter(batch)) {
+    Value prefix = Value("row");
+    Value under_ten = Core::lt(index, Value(10));
+    if (Core::truthy(under_ten)) {
+      prefix = Value("row0");
+    }
+    Value key = Core::string_format(Value("{}{}"), prefix, index);
+    Value question = Core::string_format(Value("Does candidate {} directly help answer or carry out the query?"), index);
+    Core::set(criteria, key, question);
+    Core::append(keys, key);
+    Value row = Value::object();
+    Value text = Core::get(item, Value("text"), Value());
+    Core::set(row, Value("index"), index);
+    Core::set(row, Value("text"), text);
+    Core::append(previews, row);
+    index = Core::add(index, Value(1));
+  }
+  Value evidence = Value::object();
+  Core::set(evidence, Value("query"), query);
+  Core::set(evidence, Value("candidates"), previews);
+  Value serialized = Core::json_stable_stringify(evidence);
+  Value answers = Core::_flow_public_decision_checks(client, serialized, criteria, options);
+  index = Value(0);
+  for (auto item : Core::iter(batch)) {
+    Value key = Core::list_get(keys, index, Value());
+    Value answer = Core::get(answers, key, Value());
+    Value status = Core::get(answer, Value("status"), Value());
+    Value answered = Core::eq(status, Value("answered"));
+    Value value = Core::get(answer, Value("value"), Value());
+    Value passes = Core::eq(value, Value(true));
+    Value positive = Core::and_(answered, passes);
+    if (Core::truthy(positive)) {
+      Value probability = Core::get(answer, Value("probability"), Value());
+      ranked = Core::_flow_rerank_insert(ranked, item, probability, limit);
+    }
+    index = Core::add(index, Value(1));
+  }
+  return ranked;
 }
 
 Value Core::_flow_logical_execution_plan(Value flow, Value revision) {
@@ -59143,40 +59164,6 @@ Value Core::_flow_execution_fresh_agent(Value factory, Value input, Value counte
   return flow;
 }
 
-Value Core::_flow_execution_decision_winner(Value answers, Value names) {
-  axir_coverage_mark("_flow_execution_decision_winner");
-  Value winner = Core::none();
-  Value high = Value(-1);
-  Value tied = Value(false);
-  for (auto name : Core::iter(names)) {
-    Value answer = Core::get(answers, name, Value());
-    Value status = Core::get(answer, Value("status"), Value());
-    Value answered = Core::eq(status, Value("answered"));
-    Value value = Core::get(answer, Value("value"), Value());
-    Value passed = Core::eq(value, Value(true));
-    Value positive = Core::and_(answered, passed);
-    if (Core::truthy(positive)) {
-      Value probability = Core::get(answer, Value("probability"), Value());
-      Value greater = Core::gt(probability, high);
-      if (Core::truthy(greater)) {
-        winner = name;
-        high = probability;
-        tied = Value(false);
-      }
-      if (!Core::truthy(greater)) {
-        Value equal = Core::eq(probability, high);
-        if (Core::truthy(equal)) {
-          tied = Value(true);
-        }
-      }
-    }
-  }
-  if (Core::truthy(tied)) {
-    return Value();
-  }
-  return winner;
-}
-
 Value Core::_flow_execution_specialization_limits(Value logical, Value bindings, Value limits) {
   axir_coverage_mark("_flow_execution_specialization_limits");
   Value permission = Core::get(bindings, Value("specialize"), Value());
@@ -59224,34 +59211,57 @@ Value Core::_flow_execution_specialization_limits(Value logical, Value bindings,
   return bounds;
 }
 
-Value Core::_flow_execution_verify_output(Value client, Value binding, Value row, Value options, Value verification) {
-  axir_coverage_mark("_flow_execution_verify_output");
-  Core::_flow_check_abort(options, Value("execution verification"));
-  Value project = Core::get(verification, Value("evidence"), Value());
-  Value evidence = Core::object_call_method(project, Value("call"), row);
-  Value model = Core::get(binding, Value("decisionModel"), Value());
-  Value criteria = Core::get(verification, Value("checks"), Value());
-  Value threshold = Core::get(verification, Value("minProbability"), Value(0.5));
-  Value empty = Value::object();
-  Value call = Core::map_merge(empty, options);
-  Core::set(call, Value("minProbability"), threshold);
-  Value answers = Core::_flow_decision_checks(client, model, evidence, criteria, Value("root/verification"), call);
-  Value names = Core::map_keys(criteria);
-  for (auto key : Core::iter(names)) {
-    Value answer = Core::get(answers, key, Value());
-    Value status = Core::get(answer, Value("status"), Value());
-    Value answered = Core::eq(status, Value("answered"));
-    Value value = Core::get(answer, Value("value"), Value());
-    Value positive = Core::eq(value, Value(true));
-    Value passed = Core::and_(answered, positive);
-    if (Core::truthy(passed)) {
-      // empty
-    }
-    if (!Core::truthy(passed)) {
-      return Value(false);
+Value Core::_flow_public_rerank(Value client, Value query, Value items, Value options) {
+  axir_coverage_mark("_flow_public_rerank");
+  Value list = Core::type_is(items, Value("list"));
+  Core::_flow_execution_require(list, Value("Expected rerank candidates"));
+  Value count = Core::len(items);
+  Value top_k = Core::get(options, Value("topK"), count);
+  Value limit = Core::_flow_execution_number(top_k, Value(9007199254740991), Value("topK"));
+  Value floor = Core::math_floor(limit);
+  Value integer = Core::eq(limit, floor);
+  Core::_flow_execution_require(integer, Value("Invalid topK"));
+  Value seen = Value::object();
+  for (auto item : Core::iter(items)) {
+    Value id = Core::get(item, Value("id"), Value());
+    Value string_id = Core::type_is(id, Value("string"));
+    Value present = Core::ne(id, Value(""));
+    Value unique = Core::map_contains(seen, id);
+    Value fresh = Core::not_(unique);
+    Value usable = Core::and_(string_id, present);
+    Value valid = Core::and_(usable, fresh);
+    Core::_flow_execution_require(valid, Value("Expected unique, nonempty candidate IDs"));
+    Core::set(seen, id, Value(true));
+    Value text = Core::get(item, Value("text"), Value());
+    Value string_text = Core::type_is(text, Value("string"));
+    Core::_flow_execution_require(string_text, Value("Expected candidate text"));
+  }
+  Value ranked = Value::array();
+  Value trimmed = Core::string_trim(query);
+  Value has_query = Core::ne(trimmed, Value(""));
+  Value enabled = Core::gt(limit, Value(0));
+  Value rerank = Core::and_(has_query, enabled);
+  if (Core::truthy(rerank)) {
+    // empty
+  }
+  if (!Core::truthy(rerank)) {
+    return ranked;
+  }
+  Value batch = Value::array();
+  for (auto item : Core::iter(items)) {
+    Core::append(batch, item);
+    Value size = Core::len(batch);
+    Value ready = Core::eq(size, Value(12));
+    if (Core::truthy(ready)) {
+      ranked = Core::_flow_rerank_batch(client, query, batch, options, limit, ranked);
+      batch = Value::array();
     }
   }
-  return Value(true);
+  Value remaining = Core::truthy_value(batch);
+  if (Core::truthy(remaining)) {
+    ranked = Core::_flow_rerank_batch(client, query, batch, options, limit, ranked);
+  }
+  return ranked;
 }
 
 Value Core::_flow_execution_targets(Value operations) {
@@ -59353,46 +59363,6 @@ Value Core::_flow_execution_specialist_spec(Value logical, Value bindings, Value
   return specs;
 }
 
-Value Core::_flow_execution_select_decision(Value client, Value binding, Value values, Value options, Value prepared) {
-  axir_coverage_mark("_flow_execution_select_decision");
-  Value routing = Core::get(prepared, Value("routing"), Value());
-  Value active = Core::is_not_none(routing);
-  if (Core::truthy(active)) {
-    // empty
-  }
-  if (!Core::truthy(active)) {
-    return Value();
-  }
-  Core::_flow_check_abort(options, Value("execution routing"));
-  Value config = Core::get(binding, Value("routing"), Value());
-  Value project = Core::get(config, Value("query"), Value());
-  Value input = Core::_flow_execution_copy(values);
-  Value evidence = Core::object_call_method(project, Value("call"), input);
-  Value model = Core::get(binding, Value("decisionModel"), Value());
-  Value criteria = Core::get(config, Value("when"), Value());
-  Value threshold = Core::get(config, Value("minProbability"), Value(0.5));
-  Value empty = Value::object();
-  Value call = Core::map_merge(empty, options);
-  Core::set(call, Value("minProbability"), threshold);
-  Value answers = Core::_flow_decision_checks(client, model, evidence, criteria, Value("root/routing"), call);
-  Value names = Core::get(routing, Value("names"), Value());
-  Value name = Core::_flow_execution_decision_winner(answers, names);
-  Value notify = Core::get(binding, Value("onRoute"), Value());
-  Value listening = Core::is_not_none(notify);
-  if (Core::truthy(listening)) {
-    Core::object_call_method(notify, Value("call"), name);
-  }
-  Value chosen = Core::is_not_none(name);
-  if (Core::truthy(chosen)) {
-    Value alternate = Core::get(prepared, Value("alternate"), Value());
-    Value routes = Core::get(alternate, name, Value());
-    Core::set(prepared, Value("nodeModels"), routes);
-    Core::set(prepared, Value("changed"), Value(true));
-  }
-  Core::_flow_check_abort(options, Value("execution routing"));
-  return name;
-}
-
 Value Core::_flow_factory(Value options) {
   axir_coverage_mark("_flow_factory");
   Value empty_map = Value::object();
@@ -59421,6 +59391,46 @@ Value Core::_flow_factory(Value options) {
   return state;
 }
 
+Value Core::_flow_execution_decision_metadata(Value binding) {
+  axir_coverage_mark("_flow_execution_decision_metadata");
+  Value routing = Core::get(binding, Value("routing"), Value());
+  Value exists = Core::is_not_none(routing);
+  if (Core::truthy(exists)) {
+    // empty
+  }
+  if (!Core::truthy(exists)) {
+    return Value();
+  }
+  Value model = Core::get(binding, Value("decisionModel"), Value());
+  Value configured = Core::truthy_value(model);
+  Value query = Core::get(routing, Value("query"), Value());
+  Value callback = Core::is_not_none(query);
+  Value valid = Core::and_(configured, callback);
+  Core::_flow_execution_require(valid, Value("Routing requires a decision model and a query callback"));
+  Value when = Core::get(routing, Value("when"), Value());
+  Value threshold = Core::get(routing, Value("minProbability"), Value(0.5));
+  Value names = Core::_flow_check_decision_criteria(when, threshold);
+  Value models = Core::get(binding, Value("models"), Value());
+  for (auto name : Core::iter(names)) {
+    Value bound = Core::get(models, name, Value());
+    exists = Core::truthy_value(bound);
+    Core::_flow_execution_require(exists, Value("Routing requires a decision model and named model bindings"));
+  }
+  Value path = Core::get(routing, Value("path"), Value());
+  Value path_text = Core::type_is(path, Value("string"));
+  Core::_flow_execution_require(path_text, Value("Invalid decision routing path"));
+  Value payload = Value::array();
+  Core::append(payload, when);
+  Core::append(payload, threshold);
+  Value serialized = Core::json_stable_stringify(payload);
+  Value hash = Core::crypto_sha256_hex(serialized);
+  Value metadata = Value::object();
+  Core::set(metadata, Value("path"), path);
+  Core::set(metadata, Value("names"), names);
+  Core::set(metadata, Value("hash"), hash);
+  return metadata;
+}
+
 Value Core::_flow_execution_merge_targets(Value paths, Value added) {
   axir_coverage_mark("_flow_execution_merge_targets");
   Value keys = Core::map_keys(added);
@@ -59434,16 +59444,6 @@ Value Core::_flow_execution_merge_targets(Value paths, Value added) {
     Core::set(paths, path, row);
   }
   return paths;
-}
-
-Value Core::_flow_execution_guard_row(Value values, Value output) {
-  axir_coverage_mark("_flow_execution_guard_row");
-  Value input_copy = Core::_flow_execution_copy(values);
-  Value output_copy = Core::_flow_execution_copy(output);
-  Value row = Value::object();
-  Core::set(row, Value("input"), input_copy);
-  Core::set(row, Value("output"), output_copy);
-  return row;
 }
 
 Value Core::_flow_execution_original() {
@@ -59644,6 +59644,42 @@ Value Core::_flow_execution_teacher_candidate(Value flow, Value client, Value pl
   return best;
 }
 
+Value Core::_flow_execution_verification_hash(Value binding) {
+  axir_coverage_mark("_flow_execution_verification_hash");
+  Value verification = Core::get(binding, Value("verification"), Value());
+  Value exists = Core::is_not_none(verification);
+  if (Core::truthy(exists)) {
+    // empty
+  }
+  if (!Core::truthy(exists)) {
+    return Value();
+  }
+  Value model = Core::get(binding, Value("decisionModel"), Value());
+  Value configured = Core::truthy_value(model);
+  Value evidence = Core::get(verification, Value("evidence"), Value());
+  Value callback = Core::is_not_none(evidence);
+  Value failure = Core::get(verification, Value("onFailure"), Value());
+  Value reject = Core::eq(failure, Value("reject"));
+  Value escalate = Core::eq(failure, Value("escalate"));
+  Value safe = Core::get(verification, Value("replaySafe"), Value());
+  Value authorized = Core::eq(safe, Value(true));
+  Value replay = Core::and_(escalate, authorized);
+  Value policy = Core::or_(reject, replay);
+  Value bound = Core::and_(configured, callback);
+  Value valid = Core::and_(bound, policy);
+  Core::_flow_execution_require(valid, Value("Verification requires a decision model, evidence callback, and failure policy"));
+  Value criteria = Core::get(verification, Value("checks"), Value());
+  Value threshold = Core::get(verification, Value("minProbability"), Value(0.5));
+  Core::_flow_check_decision_criteria(criteria, threshold);
+  Value payload = Value::array();
+  Core::append(payload, criteria);
+  Core::append(payload, threshold);
+  Core::append(payload, failure);
+  Value serialized = Core::json_stable_stringify(payload);
+  Value hash = Core::crypto_sha256_hex(serialized);
+  return hash;
+}
+
 Value Core::_flow_execution_artifact(Value logical, Value strategy, Value objective, Value constraints, Value guarded, Value verification) {
   axir_coverage_mark("_flow_execution_artifact");
   Value artifact = Value::object();
@@ -59682,6 +59718,40 @@ Value Core::_flow_execution_number(Value value, Value max, Value name) {
   return value;
 }
 
+Value Core::_flow_execution_decision_winner(Value answers, Value names) {
+  axir_coverage_mark("_flow_execution_decision_winner");
+  Value winner = Core::none();
+  Value high = Value(-1);
+  Value tied = Value(false);
+  for (auto name : Core::iter(names)) {
+    Value answer = Core::get(answers, name, Value());
+    Value status = Core::get(answer, Value("status"), Value());
+    Value answered = Core::eq(status, Value("answered"));
+    Value value = Core::get(answer, Value("value"), Value());
+    Value passed = Core::eq(value, Value(true));
+    Value positive = Core::and_(answered, passed);
+    if (Core::truthy(positive)) {
+      Value probability = Core::get(answer, Value("probability"), Value());
+      Value greater = Core::gt(probability, high);
+      if (Core::truthy(greater)) {
+        winner = name;
+        high = probability;
+        tied = Value(false);
+      }
+      if (!Core::truthy(greater)) {
+        Value equal = Core::eq(probability, high);
+        if (Core::truthy(equal)) {
+          tied = Value(true);
+        }
+      }
+    }
+  }
+  if (Core::truthy(tied)) {
+    return Value();
+  }
+  return winner;
+}
+
 Value Core::_flow_execution_constraints(Value objective, Value limits, Value targets) {
   axir_coverage_mark("_flow_execution_constraints");
   Value cost = Core::eq(objective, Value("cost"));
@@ -59702,6 +59772,36 @@ Value Core::_flow_execution_constraints(Value objective, Value limits, Value tar
   Value paths = Core::get(limits, Value("requiredPaths"), empty);
   Core::_flow_execution_validate_paths(paths, targets);
   return Value();
+}
+
+Value Core::_flow_execution_verify_output(Value client, Value binding, Value row, Value options, Value verification) {
+  axir_coverage_mark("_flow_execution_verify_output");
+  Core::_flow_check_abort(options, Value("execution verification"));
+  Value project = Core::get(verification, Value("evidence"), Value());
+  Value evidence = Core::object_call_method(project, Value("call"), row);
+  Value model = Core::get(binding, Value("decisionModel"), Value());
+  Value criteria = Core::get(verification, Value("checks"), Value());
+  Value threshold = Core::get(verification, Value("minProbability"), Value(0.5));
+  Value empty = Value::object();
+  Value call = Core::map_merge(empty, options);
+  Core::set(call, Value("minProbability"), threshold);
+  Value answers = Core::_flow_decision_checks(client, model, evidence, criteria, Value("root/verification"), call);
+  Value names = Core::map_keys(criteria);
+  for (auto key : Core::iter(names)) {
+    Value answer = Core::get(answers, key, Value());
+    Value status = Core::get(answer, Value("status"), Value());
+    Value answered = Core::eq(status, Value("answered"));
+    Value value = Core::get(answer, Value("value"), Value());
+    Value positive = Core::eq(value, Value(true));
+    Value passed = Core::and_(answered, positive);
+    if (Core::truthy(passed)) {
+      // empty
+    }
+    if (!Core::truthy(passed)) {
+      return Value(false);
+    }
+  }
+  return Value(true);
 }
 
 Value Core::_flow_execution_validate_paths(Value paths, Value targets) {
@@ -59777,6 +59877,46 @@ Value Core::_flow_execution_bind_routes(Value routes, Value services, Value targ
     Core::set(bound, path, service);
   }
   return bound;
+}
+
+Value Core::_flow_execution_select_decision(Value client, Value binding, Value values, Value options, Value prepared) {
+  axir_coverage_mark("_flow_execution_select_decision");
+  Value routing = Core::get(prepared, Value("routing"), Value());
+  Value active = Core::is_not_none(routing);
+  if (Core::truthy(active)) {
+    // empty
+  }
+  if (!Core::truthy(active)) {
+    return Value();
+  }
+  Core::_flow_check_abort(options, Value("execution routing"));
+  Value config = Core::get(binding, Value("routing"), Value());
+  Value project = Core::get(config, Value("query"), Value());
+  Value input = Core::_flow_execution_copy(values);
+  Value evidence = Core::object_call_method(project, Value("call"), input);
+  Value model = Core::get(binding, Value("decisionModel"), Value());
+  Value criteria = Core::get(config, Value("when"), Value());
+  Value threshold = Core::get(config, Value("minProbability"), Value(0.5));
+  Value empty = Value::object();
+  Value call = Core::map_merge(empty, options);
+  Core::set(call, Value("minProbability"), threshold);
+  Value answers = Core::_flow_decision_checks(client, model, evidence, criteria, Value("root/routing"), call);
+  Value names = Core::get(routing, Value("names"), Value());
+  Value name = Core::_flow_execution_decision_winner(answers, names);
+  Value notify = Core::get(binding, Value("onRoute"), Value());
+  Value listening = Core::is_not_none(notify);
+  if (Core::truthy(listening)) {
+    Core::object_call_method(notify, Value("call"), name);
+  }
+  Value chosen = Core::is_not_none(name);
+  if (Core::truthy(chosen)) {
+    Value alternate = Core::get(prepared, Value("alternate"), Value());
+    Value routes = Core::get(alternate, name, Value());
+    Core::set(prepared, Value("nodeModels"), routes);
+    Core::set(prepared, Value("changed"), Value(true));
+  }
+  Core::_flow_check_abort(options, Value("execution routing"));
+  return name;
 }
 
 Value Core::_flow_set_returns(Value flow, Value returns) {
@@ -59863,6 +60003,16 @@ Value Core::_flow_returns_node(Value flow, Value node) {
   Core::set(flow, Value("returns"), returns);
   Core::set(flow, Value("terminal_node"), node);
   return flow;
+}
+
+Value Core::_flow_execution_guard_row(Value values, Value output) {
+  axir_coverage_mark("_flow_execution_guard_row");
+  Value input_copy = Core::_flow_execution_copy(values);
+  Value output_copy = Core::_flow_execution_copy(output);
+  Value row = Value::object();
+  Core::set(row, Value("input"), input_copy);
+  Core::set(row, Value("output"), output_copy);
+  return row;
 }
 
 Value Core::_flow_execution_prepare(Value strategy, Value bindings, Value logical, Value targets, Value limits) {
@@ -74554,6 +74704,14 @@ Value optimize_execution(AxFlow& program, AIClient& client, Value options) {
 Value optimize_execution(AxAgent& program, AIClient& client, Value options) {
   auto flow = program.execution_flow();
   return optimize_execution(flow, client, std::move(options));
+}
+
+Value ax_decision_checks(AIClient& client, std::string evidence, Value checks, Value options) {
+  return Core::_flow_public_decision_checks(Core::client_ref(client), std::move(evidence), std::move(checks), std::move(options));
+}
+
+Value ax_rerank(AIClient& client, std::string query, Value candidates, Value options) {
+  return Core::_flow_public_rerank(Core::client_ref(client), std::move(query), std::move(candidates), std::move(options));
 }
 
 Value optimize(AxGen& program, AIClient& student, Value dataset, Value options, AIClient* teacher) {

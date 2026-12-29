@@ -13,6 +13,7 @@ import type {
   AxChatLogEntry,
   AxProgramUsage,
 } from '../../../src/ax/dsp/types.js';
+import { axDecisionChecks, axRerank } from '../../../src/ax/flow/decisions.js';
 import {
   axCompareFlowModels,
   axFlowPolicy,
@@ -3313,6 +3314,118 @@ const writeOptimizeExecutionPinnedFixture = async () => {
   });
 };
 
+const writeStandaloneDecisionFixtures = async () => {
+  for (const operation of ['decision_checks', 'rerank'] as const) {
+    const requests: string[] = [];
+    const responses: { content: string }[] = [];
+    const scores: readonly (readonly (number | null)[])[] =
+      operation === 'rerank'
+        ? [
+            [0.9, 0.2, null, 0.83, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.9, 0.88],
+            [0.93],
+          ]
+        : [[0.98, null, 0.2]];
+    const client = ai({
+      name: 'openai-decisions',
+      apiKey: 'fixture',
+      options: {
+        fetch: async (_, request) => {
+          const probabilities = scores[requests.length];
+          if (!probabilities) throw new Error('Unexpected decision request');
+          requests.push(String(request?.body));
+          const responsesForBatch = probabilities.map((probability, i) => [
+            `check${i}`,
+            probability === null
+              ? { status: 'refused' }
+              : { status: 'answered', probability },
+          ]);
+          responses.push({
+            content: JSON.stringify(Object.fromEntries(responsesForBatch)),
+          });
+          return Response.json({
+            model: 'gpt-6-luna',
+            answers: probabilities.map((probability, i) =>
+              probability === null
+                ? { name: `check${i}`, type: 'refusal', reason: 'Out of scope' }
+                : { name: `check${i}`, type: 'predicate', probability }
+            ),
+            usage: {
+              input_tokens: 8,
+              output_tokens: 2,
+              total_tokens: 10,
+              input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+              output_tokens_details: { reasoning_tokens: 0 },
+            },
+          });
+        },
+      },
+    });
+    const checks = {
+      amountPrivateKey: 'Is the amount supported?',
+      datePrivateKey: 'Is the invoice date supported?',
+      payerPrivateKey: 'Is the payer supported?',
+    };
+    const evidence = 'Invoice total is USD 12.00. The payer is unknown.';
+    const candidates = Array.from({ length: 13 }, (_, i) => ({
+      id: `private-id-${i}`,
+      text: `Preview ${i}`,
+      internal: 'hidden note',
+    }));
+    const query = 'Find the invoice with the matching total';
+    const options = { minProbability: 0.8, topK: 4 };
+    const expected =
+      operation === 'rerank'
+        ? await axRerank(client, query, candidates, options)
+        : Object.fromEntries(
+            Object.entries(
+              await axDecisionChecks(client, evidence, checks, options)
+            ).map(([field, { provenance: _provenance, ...answer }]) => [
+              field,
+              answer,
+            ])
+          );
+    const privateText =
+      operation === 'rerank'
+        ? ['private-id-', 'hidden note']
+        : Object.keys(checks);
+    if (
+      requests.length !== scores.length ||
+      privateText.some((secret) =>
+        requests.some((body) => body.includes(secret))
+      )
+    ) {
+      throw new Error(
+        'Decision requests leaked local data or used the wrong number of batches'
+      );
+    }
+    const name =
+      operation === 'rerank'
+        ? 'decision-rerank-keeps-candidate-metadata-local'
+        : 'decision-checks-include-refusal-and-threshold';
+    writeFixture(flowDir, `${name}.json`, {
+      kind: 'flow',
+      name,
+      operation,
+      ...(operation === 'rerank'
+        ? { query, candidates }
+        : { evidence, checks }),
+      decision_options: options,
+      client_features: { structured_outputs: true },
+      responses,
+      expected_output: expected,
+      expected_request_count: requests.length,
+      private_text: privateText,
+      source: {
+        ...source(name, { output: expected, count: requests.length }),
+        reference: [
+          'src/ax/flow/decisions.ts',
+          'src/ax/flow/decisions.test.ts',
+        ],
+      },
+    });
+  }
+};
+
 writeProgramFixtures();
 writePlanFixtures();
 await runSimpleForward();
@@ -3330,5 +3443,6 @@ await writeExecutionSearchFixtures();
 await writeDecisionExecutionFixtures();
 await writeAgentSpecializationFixture();
 await writeOptimizeExecutionPinnedFixture();
+await writeStandaloneDecisionFixtures();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

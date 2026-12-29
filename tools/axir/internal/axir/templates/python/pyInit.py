@@ -72,7 +72,7 @@ from .ai import (
 from .gen import AxDecisionRefusalError, AxGenerateError, AxGen, AxMemory, ax
 from .session import AxChatSession, AxRunControl, run_control
 from .agent import AxAgent, AxAgentClarificationError, AxBootstrapFewShot, AxCodeRuntime, AxCodeSession, AxGEPA, AxPlaybook, OptimizerEngine, OptimizerEvaluator, agent, optimize, playbook
-from .flow import AxFlow, AxFlowPolicy, AxProgram, ax_compare_flow_models, ax_flow_policy, flow, set_decision_model
+from .flow import AxFlow, AxFlowPolicy, AxProgram, ax_compare_flow_models, ax_decision_checks, ax_flow_policy, ax_rerank, flow, set_decision_model
 from .mcp import AxEventCancellationToken, AxEventClock, AxEventCommand, AxEventContinuation, AxEventDeadLetter, AxEventEnvelope, AxEventInputBuilder, AxEventInputError, AxEventInputPlan, AxEventPath, AxEventPublishReceipt, AxEventRoute, AxEventRouteBuilder, AxEventRun, AxEventRuntime, AxEventSink, AxEventSource, AxEventStore, AxEventTarget, AxEventTargetBuilder, AxExecutionContext, AxInMemoryEventStore, AxManualEventClock, AxMCPClient, AxMCPContinuationState, AxMCPEventSource, AxMCPOAuthOptions, AxMCPScriptedTransport, AxMCPStdioTransport, AxMCPWebSocketTransport, AxMCPStreamableHTTPTransport, AxMCPTokenSet, AxMCPTransport, AxPushEventSource, AxSystemEventClock, AxUCPBinding, AxUCPClient, event_input, event_path, event_route, event_target
 from .prompt import AxPromptTemplate, TemplateError, render_template_content, validate_prompt_template_syntax
 from .runtime import ProcessCodeRuntime, ProcessCodeSession, RuntimeCapabilities, RuntimeEnvelope
@@ -121,6 +121,8 @@ __all__ = [
     "AxFlow",
     "AxFlowPolicy",
     "ax_flow_policy",
+    "ax_decision_checks",
+    "ax_rerank",
     "ax_compare_flow_models",
     "AxAgent",
     "AxAgentClarificationError",

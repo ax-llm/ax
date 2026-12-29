@@ -29,12 +29,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/actorLoop.ts`, `src/ax/agent/agentInternal/decisionRanking.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/initialization.ts`, `src/ax/agent/agentInternal/relevanceRanker.ts`
   - Impact: Share one advisory decision model for catalog and namespace relevance, narrow tools inside shortlisted namespaces, count usage, preserve local fallback on timeout and propagate cancellation and denials.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-15-score-decision-checks-for-routing-and-verified-escalation` [axflow] Score decision checks for routing and verified escalation
-  - Status: open
-  - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
-  - TS paths: `src/ax/flow/decisions.ts`, `src/ax/flow/decisions.test.ts`, `src/ax/flow/index.ts`, `src/ax/flow/executionPlan.ts`, `src/ax/flow/optimization.ts`
-  - Impact: Saved execution plans already batch evidence checks, compare allowlisted routes, count decision usage and recheck one replay-safe escalation before delivery. The standalone decision checks and document preview reranking APIs remain open.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-stream-axagent-through-the-shared-stage-graph` [axagent] Stream AxAgent through the shared stage graph
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
@@ -2016,6 +2010,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-29
   - Completed by: `working-tree`
   - Verification: `Five-SDK release verification and TypeScript-derived optimizer fixture preserving constructor model pins`
+- `axir-2026-12-15-score-decision-checks-for-routing-and-verified-escalation` [axflow] Score decision checks for routing and verified escalation
+  - Status: done
+  - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
+  - TS paths: `src/ax/flow/decisions.ts`, `src/ax/flow/decisions.test.ts`, `src/ax/flow/index.ts`, `src/ax/flow/executionPlan.ts`, `src/ax/flow/optimization.ts`
+  - Impact: Saved execution plans already batch evidence checks, compare allowlisted routes, count decision usage and recheck one replay-safe escalation before delivery. The standalone decision checks and document preview reranking APIs remain open.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-29
+  - Completed by: `working-tree`
+  - Verification: `Five SDK release verification includes standalone checks with refusal and reranking across 12-preview batches, plus saved routing and verified fallback`
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: done
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`

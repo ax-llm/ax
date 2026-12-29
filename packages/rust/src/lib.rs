@@ -11472,6 +11472,42 @@ fn attach_execution_callbacks(
     Ok(())
 }
 
+/// Ask several independent questions about the supplied evidence.
+pub fn ax_decision_checks<C: AxAIClient>(
+    client: &mut C,
+    evidence: &str,
+    checks: &Value,
+    options: &Value,
+) -> AxResult<Value> {
+    with_flow_client(client, || {
+        _flow_public_decision_checks(&[
+            CoreValue::Null,
+            CoreValue::from(evidence),
+            core_value_from_json(checks),
+            core_value_from_json(options),
+        ])
+        .map(|result| core_value_to_json(&result))
+    })
+}
+
+/// Rank previews by relevance while keeping their IDs and metadata local.
+pub fn ax_rerank<C: AxAIClient>(
+    client: &mut C,
+    query: &str,
+    candidates: &Value,
+    options: &Value,
+) -> AxResult<Value> {
+    with_flow_client(client, || {
+        _flow_public_rerank(&[
+            CoreValue::Null,
+            CoreValue::from(query),
+            core_value_from_json(candidates),
+            core_value_from_json(options),
+        ])
+        .map(|result| core_value_to_json(&result))
+    })
+}
+
 pub fn flow(source: &str) -> AxFlow {
     if source.trim_start().starts_with("flowchart ") || source.trim_start().starts_with("graph ") {
         return flow_with_bindings(source, Value::Object(serde_json::Map::new()));
@@ -20337,7 +20373,51 @@ fn run_agent_playbook_evolve_fixture(fixture: &Value) -> AxResult<()> {
 }
 
 fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
-    if fixture["operation"] == "execution_search" {
+    let operation = fixture["operation"].as_str().unwrap_or_default();
+    if operation == "decision_checks" || operation == "rerank" {
+        let features = fixture["client_features"].clone();
+        let mut client = FixtureClient::scripted(
+            fixture["responses"].as_array().cloned().unwrap_or_default(),
+            features,
+        );
+        let options = &fixture["decision_options"];
+        let result = if operation == "decision_checks" {
+            ax_decision_checks(
+                &mut client,
+                fixture["evidence"].as_str().unwrap_or_default(),
+                &fixture["checks"],
+                options,
+            )?
+        } else {
+            ax_rerank(
+                &mut client,
+                fixture["query"].as_str().unwrap_or_default(),
+                &fixture["candidates"],
+                options,
+            )?
+        };
+        if operation == "decision_checks" {
+            expect_json_subset("decision result", &result, &fixture["expected_output"])?;
+        } else {
+            expect_json_equal("rerank result", &result, &fixture["expected_output"])?;
+        }
+        expect_json_equal(
+            "decision requests",
+            &json!(client.requests.len()),
+            &fixture["expected_request_count"],
+        )?;
+        let requests = json!(client.requests).to_string();
+        for forbidden in fixture["private_text"].as_array().into_iter().flatten() {
+            if requests.contains(forbidden.as_str().unwrap_or_default()) {
+                return Err(AxError::new(
+                    "fixture",
+                    "private decision data leaked into a model request",
+                ));
+            }
+        }
+        return Ok(());
+    }
+    if operation == "execution_search" {
         fn build_agent_execution(spec: &Value) -> AxResult<AxFlow> {
             let signature = spec["signature"].as_str().unwrap_or_default();
             let runtime = ScriptedCodeRuntime::new(
@@ -159057,6 +159137,9 @@ fn _flow_decision_checks(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_append(&v_keys, CoreValue::from("usageContext"))?;
     core_append(&v_keys, CoreValue::from("usage_context"))?;
     core_append(&v_keys, CoreValue::from("traceContext"))?;
+    core_append(&v_keys, CoreValue::from("rateLimiter"))?;
+    core_append(&v_keys, CoreValue::from("tracer"))?;
+    core_append(&v_keys, CoreValue::from("meter"))?;
     for v_key in core_iter(&v_keys)? {
         let mut v_key = v_key;
         v_value = core_get(&v_options, &v_key.clone(), CoreValue::Null);
@@ -159705,80 +159788,30 @@ fn _flow_forward_agent_adapter(args: &[CoreValue]) -> Result<CoreValue, AxError>
     unreachable_code,
     clippy::all
 )]
-fn _flow_execution_decision_metadata(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_execution_decision_metadata");
-    let mut v_binding = core_arg(args, 0);
-    let mut v_bound = CoreValue::Null;
-    let mut v_callback = CoreValue::Null;
-    let mut v_configured = CoreValue::Null;
-    let mut v_exists = CoreValue::Null;
-    let mut v_hash = CoreValue::Null;
-    let mut v_metadata = CoreValue::Null;
+fn _flow_public_decision_checks(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_public_decision_checks");
+    let mut v_client = core_arg(args, 0);
+    let mut v_evidence = core_arg(args, 1);
+    let mut v_criteria = core_arg(args, 2);
+    let mut v_options = core_arg(args, 3);
+    let mut v_answers = CoreValue::Null;
     let mut v_model = CoreValue::Null;
-    let mut v_models = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_names = CoreValue::Null;
     let mut v_path = CoreValue::Null;
-    let mut v_path_text = CoreValue::Null;
-    let mut v_payload = CoreValue::Null;
-    let mut v_query = CoreValue::Null;
-    let mut v_routing = CoreValue::Null;
-    let mut v_serialized = CoreValue::Null;
-    let mut v_threshold = CoreValue::Null;
-    let mut v_valid = CoreValue::Null;
-    let mut v_when = CoreValue::Null;
-    v_routing = core_get(&v_binding, &CoreValue::from("routing"), CoreValue::Null);
-    v_exists = core_is_not_none(&[v_routing.clone()])?;
-    if core_truthy(&v_exists) {
-    } else {
-        return Ok(CoreValue::Null);
-    }
-    v_model = core_get(
-        &v_binding,
-        &CoreValue::from("decisionModel"),
-        CoreValue::Null,
+    v_path = core_get(
+        &v_options,
+        &CoreValue::from("executionPath"),
+        CoreValue::from("root/decisions"),
     );
-    v_configured = core_truthy_value(&[v_model.clone()])?;
-    v_query = core_get(&v_routing, &CoreValue::from("query"), CoreValue::Null);
-    v_callback = core_is_not_none(&[v_query.clone()])?;
-    v_valid = core_and(&[v_configured.clone(), v_callback.clone()])?;
-    _flow_execution_require(&[
-        v_valid.clone(),
-        CoreValue::from("Routing requires a decision model and a query callback"),
+    v_model = core_get(&v_options, &CoreValue::from("model"), v_client.clone());
+    v_answers = _flow_decision_checks(&[
+        v_client.clone(),
+        v_model.clone(),
+        v_evidence.clone(),
+        v_criteria.clone(),
+        v_path.clone(),
+        v_options.clone(),
     ])?;
-    v_when = core_get(&v_routing, &CoreValue::from("when"), CoreValue::Null);
-    v_threshold = core_get(
-        &v_routing,
-        &CoreValue::from("minProbability"),
-        CoreValue::Num(0.5f64),
-    );
-    v_names = _flow_check_decision_criteria(&[v_when.clone(), v_threshold.clone()])?;
-    v_models = core_get(&v_binding, &CoreValue::from("models"), CoreValue::Null);
-    for v_name in core_iter(&v_names)? {
-        let mut v_name = v_name;
-        v_bound = core_get(&v_models, &v_name.clone(), CoreValue::Null);
-        v_exists = core_truthy_value(&[v_bound.clone()])?;
-        _flow_execution_require(&[
-            v_exists.clone(),
-            CoreValue::from("Routing requires a decision model and named model bindings"),
-        ])?;
-    }
-    v_path = core_get(&v_routing, &CoreValue::from("path"), CoreValue::Null);
-    v_path_text = core_type_is(&v_path, CoreValue::from("string"));
-    _flow_execution_require(&[
-        v_path_text.clone(),
-        CoreValue::from("Invalid decision routing path"),
-    ])?;
-    v_payload = CoreValue::new_list();
-    core_append(&v_payload, v_when.clone())?;
-    core_append(&v_payload, v_threshold.clone())?;
-    v_serialized = core_json_stable_stringify(&[v_payload.clone()])?;
-    v_hash = core_crypto_sha256_hex(&[v_serialized.clone()])?;
-    v_metadata = CoreValue::new_map();
-    core_set(&v_metadata, CoreValue::from("path"), v_path.clone())?;
-    core_set(&v_metadata, CoreValue::from("names"), v_names.clone())?;
-    core_set(&v_metadata, CoreValue::from("hash"), v_hash.clone())?;
-    return Ok(v_metadata.clone());
+    return Ok(v_answers.clone());
 }
 
 #[allow(
@@ -160064,88 +160097,161 @@ fn _flow_decision_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn _flow_execution_verification_hash(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_execution_verification_hash");
-    let mut v_binding = core_arg(args, 0);
-    let mut v_authorized = CoreValue::Null;
-    let mut v_bound = CoreValue::Null;
-    let mut v_callback = CoreValue::Null;
-    let mut v_configured = CoreValue::Null;
-    let mut v_criteria = CoreValue::Null;
-    let mut v_escalate = CoreValue::Null;
-    let mut v_evidence = CoreValue::Null;
-    let mut v_exists = CoreValue::Null;
-    let mut v_failure = CoreValue::Null;
-    let mut v_hash = CoreValue::Null;
-    let mut v_model = CoreValue::Null;
-    let mut v_payload = CoreValue::Null;
-    let mut v_policy = CoreValue::Null;
-    let mut v_reject = CoreValue::Null;
-    let mut v_replay = CoreValue::Null;
-    let mut v_safe = CoreValue::Null;
-    let mut v_serialized = CoreValue::Null;
-    let mut v_threshold = CoreValue::Null;
-    let mut v_valid = CoreValue::Null;
-    let mut v_verification = CoreValue::Null;
-    v_verification = core_get(
-        &v_binding,
-        &CoreValue::from("verification"),
-        CoreValue::Null,
-    );
-    v_exists = core_is_not_none(&[v_verification.clone()])?;
-    if core_truthy(&v_exists) {
-    } else {
-        return Ok(CoreValue::Null);
+fn _flow_rerank_insert(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_rerank_insert");
+    let mut v_ranked = core_arg(args, 0);
+    let mut v_item = core_arg(args, 1);
+    let mut v_probability = core_arg(args, 2);
+    let mut v_limit = core_arg(args, 3);
+    let mut v_before = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_entry = CoreValue::Null;
+    let mut v_higher = CoreValue::Null;
+    let mut v_inserted = CoreValue::Null;
+    let mut v_last = CoreValue::Null;
+    let mut v_next = CoreValue::Null;
+    let mut v_pending = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_score = CoreValue::Null;
+    let mut v_space = CoreValue::Null;
+    v_entry = CoreValue::new_map();
+    core_set(&v_entry, CoreValue::from("item"), v_item.clone())?;
+    core_set(
+        &v_entry,
+        CoreValue::from("probability"),
+        v_probability.clone(),
+    )?;
+    v_next = CoreValue::new_list();
+    v_inserted = CoreValue::Bool(false);
+    for v_row in core_iter(&v_ranked)? {
+        let mut v_row = v_row;
+        v_count = core_len(&[v_next.clone()])?;
+        v_space = core_lt(&[v_count.clone(), v_limit.clone()])?;
+        if core_truthy(&v_space) {
+        } else {
+            return Ok(v_next.clone());
+        }
+        v_score = core_get(&v_row, &CoreValue::from("probability"), CoreValue::Null);
+        v_higher = core_gt(&[v_probability.clone(), v_score.clone()])?;
+        v_pending = core_not(&[v_inserted.clone()])?;
+        v_before = core_and(&[v_pending.clone(), v_higher.clone()])?;
+        if core_truthy(&v_before) {
+            core_append(&v_next, v_entry.clone())?;
+            v_inserted = CoreValue::Bool(true);
+        }
+        v_count = core_len(&[v_next.clone()])?;
+        v_space = core_lt(&[v_count.clone(), v_limit.clone()])?;
+        if core_truthy(&v_space) {
+            core_append(&v_next, v_row.clone())?;
+        }
     }
-    v_model = core_get(
-        &v_binding,
-        &CoreValue::from("decisionModel"),
-        CoreValue::Null,
-    );
-    v_configured = core_truthy_value(&[v_model.clone()])?;
-    v_evidence = core_get(
-        &v_verification,
-        &CoreValue::from("evidence"),
-        CoreValue::Null,
-    );
-    v_callback = core_is_not_none(&[v_evidence.clone()])?;
-    v_failure = core_get(
-        &v_verification,
-        &CoreValue::from("onFailure"),
-        CoreValue::Null,
-    );
-    v_reject = core_eq(&[v_failure.clone(), CoreValue::from("reject")])?;
-    v_escalate = core_eq(&[v_failure.clone(), CoreValue::from("escalate")])?;
-    v_safe = core_get(
-        &v_verification,
-        &CoreValue::from("replaySafe"),
-        CoreValue::Null,
-    );
-    v_authorized = core_eq(&[v_safe.clone(), CoreValue::Bool(true)])?;
-    v_replay = core_and(&[v_escalate.clone(), v_authorized.clone()])?;
-    v_policy = core_or(&[v_reject.clone(), v_replay.clone()])?;
-    v_bound = core_and(&[v_configured.clone(), v_callback.clone()])?;
-    v_valid = core_and(&[v_bound.clone(), v_policy.clone()])?;
-    _flow_execution_require(&[
-        v_valid.clone(),
-        CoreValue::from(
-            "Verification requires a decision model, evidence callback, and failure policy",
-        ),
+    v_count = core_len(&[v_next.clone()])?;
+    v_space = core_lt(&[v_count.clone(), v_limit.clone()])?;
+    v_pending = core_not(&[v_inserted.clone()])?;
+    v_last = core_and(&[v_pending.clone(), v_space.clone()])?;
+    if core_truthy(&v_last) {
+        core_append(&v_next, v_entry.clone())?;
+    }
+    return Ok(v_next.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_rerank_batch(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_rerank_batch");
+    let mut v_client = core_arg(args, 0);
+    let mut v_query = core_arg(args, 1);
+    let mut v_batch = core_arg(args, 2);
+    let mut v_options = core_arg(args, 3);
+    let mut v_limit = core_arg(args, 4);
+    let mut v_ranked = core_arg(args, 5);
+    let mut v_answer = CoreValue::Null;
+    let mut v_answered = CoreValue::Null;
+    let mut v_answers = CoreValue::Null;
+    let mut v_criteria = CoreValue::Null;
+    let mut v_evidence = CoreValue::Null;
+    let mut v_index = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_passes = CoreValue::Null;
+    let mut v_positive = CoreValue::Null;
+    let mut v_prefix = CoreValue::Null;
+    let mut v_previews = CoreValue::Null;
+    let mut v_probability = CoreValue::Null;
+    let mut v_question = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_serialized = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_under_ten = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_criteria = CoreValue::new_map();
+    v_previews = CoreValue::new_list();
+    v_keys = CoreValue::new_list();
+    v_index = CoreValue::Num(0f64);
+    for v_item in core_iter(&v_batch)? {
+        let mut v_item = v_item;
+        v_prefix = CoreValue::from("row");
+        v_under_ten = core_lt(&[v_index.clone(), CoreValue::Num(10f64)])?;
+        if core_truthy(&v_under_ten) {
+            v_prefix = CoreValue::from("row0");
+        }
+        v_key = core_string_format(&[CoreValue::from("{}{}"), v_prefix.clone(), v_index.clone()])?;
+        v_question = core_string_format(&[
+            CoreValue::from("Does candidate {} directly help answer or carry out the query?"),
+            v_index.clone(),
+        ])?;
+        core_set(&v_criteria, v_key.clone(), v_question.clone())?;
+        core_append(&v_keys, v_key.clone())?;
+        v_row = CoreValue::new_map();
+        v_text = core_get(&v_item, &CoreValue::from("text"), CoreValue::Null);
+        core_set(&v_row, CoreValue::from("index"), v_index.clone())?;
+        core_set(&v_row, CoreValue::from("text"), v_text.clone())?;
+        core_append(&v_previews, v_row.clone())?;
+        v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
+    }
+    v_evidence = CoreValue::new_map();
+    core_set(&v_evidence, CoreValue::from("query"), v_query.clone())?;
+    core_set(
+        &v_evidence,
+        CoreValue::from("candidates"),
+        v_previews.clone(),
+    )?;
+    v_serialized = core_json_stable_stringify(&[v_evidence.clone()])?;
+    v_answers = _flow_public_decision_checks(&[
+        v_client.clone(),
+        v_serialized.clone(),
+        v_criteria.clone(),
+        v_options.clone(),
     ])?;
-    v_criteria = core_get(&v_verification, &CoreValue::from("checks"), CoreValue::Null);
-    v_threshold = core_get(
-        &v_verification,
-        &CoreValue::from("minProbability"),
-        CoreValue::Num(0.5f64),
-    );
-    _flow_check_decision_criteria(&[v_criteria.clone(), v_threshold.clone()])?;
-    v_payload = CoreValue::new_list();
-    core_append(&v_payload, v_criteria.clone())?;
-    core_append(&v_payload, v_threshold.clone())?;
-    core_append(&v_payload, v_failure.clone())?;
-    v_serialized = core_json_stable_stringify(&[v_payload.clone()])?;
-    v_hash = core_crypto_sha256_hex(&[v_serialized.clone()])?;
-    return Ok(v_hash.clone());
+    v_index = CoreValue::Num(0f64);
+    for v_item in core_iter(&v_batch)? {
+        let mut v_item = v_item;
+        v_key = core_list_get(&[v_keys.clone(), v_index.clone(), CoreValue::Null])?;
+        v_answer = core_get(&v_answers, &v_key.clone(), CoreValue::Null);
+        v_status = core_get(&v_answer, &CoreValue::from("status"), CoreValue::Null);
+        v_answered = core_eq(&[v_status.clone(), CoreValue::from("answered")])?;
+        v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
+        v_passes = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
+        v_positive = core_and(&[v_answered.clone(), v_passes.clone()])?;
+        if core_truthy(&v_positive) {
+            v_probability = core_get(&v_answer, &CoreValue::from("probability"), CoreValue::Null);
+            v_ranked = _flow_rerank_insert(&[
+                v_ranked.clone(),
+                v_item.clone(),
+                v_probability.clone(),
+                v_limit.clone(),
+            ])?;
+        }
+        v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
+    }
+    return Ok(v_ranked.clone());
 }
 
 #[allow(
@@ -160349,62 +160455,6 @@ fn _flow_execution_fresh_agent(args: &[CoreValue]) -> Result<CoreValue, AxError>
     unreachable_code,
     clippy::all
 )]
-fn _flow_execution_decision_winner(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_execution_decision_winner");
-    let mut v_answers = core_arg(args, 0);
-    let mut v_names = core_arg(args, 1);
-    let mut v_answer = CoreValue::Null;
-    let mut v_answered = CoreValue::Null;
-    let mut v_equal = CoreValue::Null;
-    let mut v_greater = CoreValue::Null;
-    let mut v_high = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_passed = CoreValue::Null;
-    let mut v_positive = CoreValue::Null;
-    let mut v_probability = CoreValue::Null;
-    let mut v_status = CoreValue::Null;
-    let mut v_tied = CoreValue::Null;
-    let mut v_value = CoreValue::Null;
-    let mut v_winner = CoreValue::Null;
-    v_winner = core_none(&[])?;
-    v_high = CoreValue::Num(-1f64);
-    v_tied = CoreValue::Bool(false);
-    for v_name in core_iter(&v_names)? {
-        let mut v_name = v_name;
-        v_answer = core_get(&v_answers, &v_name.clone(), CoreValue::Null);
-        v_status = core_get(&v_answer, &CoreValue::from("status"), CoreValue::Null);
-        v_answered = core_eq(&[v_status.clone(), CoreValue::from("answered")])?;
-        v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
-        v_passed = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
-        v_positive = core_and(&[v_answered.clone(), v_passed.clone()])?;
-        if core_truthy(&v_positive) {
-            v_probability = core_get(&v_answer, &CoreValue::from("probability"), CoreValue::Null);
-            v_greater = core_gt(&[v_probability.clone(), v_high.clone()])?;
-            if core_truthy(&v_greater) {
-                v_winner = v_name.clone();
-                v_high = v_probability.clone();
-                v_tied = CoreValue::Bool(false);
-            } else {
-                v_equal = core_eq(&[v_probability.clone(), v_high.clone()])?;
-                if core_truthy(&v_equal) {
-                    v_tied = CoreValue::Bool(true);
-                }
-            }
-        }
-    }
-    if core_truthy(&v_tied) {
-        return Ok(CoreValue::Null);
-    }
-    return Ok(v_winner.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _flow_execution_specialization_limits(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_execution_specialization_limits");
     let mut v_logical = core_arg(args, 0);
@@ -160531,78 +160581,114 @@ fn _flow_execution_specialization_limits(args: &[CoreValue]) -> Result<CoreValue
     unreachable_code,
     clippy::all
 )]
-fn _flow_execution_verify_output(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_execution_verify_output");
+fn _flow_public_rerank(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_public_rerank");
     let mut v_client = core_arg(args, 0);
-    let mut v_binding = core_arg(args, 1);
-    let mut v_row = core_arg(args, 2);
+    let mut v_query = core_arg(args, 1);
+    let mut v_items = core_arg(args, 2);
     let mut v_options = core_arg(args, 3);
-    let mut v_verification = core_arg(args, 4);
-    let mut v_answer = CoreValue::Null;
-    let mut v_answered = CoreValue::Null;
-    let mut v_answers = CoreValue::Null;
-    let mut v_call = CoreValue::Null;
-    let mut v_criteria = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
-    let mut v_evidence = CoreValue::Null;
-    let mut v_key = CoreValue::Null;
-    let mut v_model = CoreValue::Null;
-    let mut v_names = CoreValue::Null;
-    let mut v_passed = CoreValue::Null;
-    let mut v_positive = CoreValue::Null;
-    let mut v_project = CoreValue::Null;
-    let mut v_status = CoreValue::Null;
-    let mut v_threshold = CoreValue::Null;
-    let mut v_value = CoreValue::Null;
-    _flow_check_abort(&[v_options.clone(), CoreValue::from("execution verification")])?;
-    v_project = core_get(
-        &v_verification,
-        &CoreValue::from("evidence"),
-        CoreValue::Null,
-    );
-    v_evidence =
-        core_object_call_method(&[v_project.clone(), CoreValue::from("call"), v_row.clone()])?;
-    v_model = core_get(
-        &v_binding,
-        &CoreValue::from("decisionModel"),
-        CoreValue::Null,
-    );
-    v_criteria = core_get(&v_verification, &CoreValue::from("checks"), CoreValue::Null);
-    v_threshold = core_get(
-        &v_verification,
-        &CoreValue::from("minProbability"),
-        CoreValue::Num(0.5f64),
-    );
-    v_empty = CoreValue::new_map();
-    v_call = core_map_merge(&[v_empty.clone(), v_options.clone()])?;
-    core_set(
-        &v_call,
-        CoreValue::from("minProbability"),
-        v_threshold.clone(),
-    )?;
-    v_answers = _flow_decision_checks(&[
-        v_client.clone(),
-        v_model.clone(),
-        v_evidence.clone(),
-        v_criteria.clone(),
-        CoreValue::from("root/verification"),
-        v_call.clone(),
+    let mut v_batch = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_enabled = CoreValue::Null;
+    let mut v_floor = CoreValue::Null;
+    let mut v_fresh = CoreValue::Null;
+    let mut v_has_query = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_integer = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_limit = CoreValue::Null;
+    let mut v_list = CoreValue::Null;
+    let mut v_present = CoreValue::Null;
+    let mut v_ranked = CoreValue::Null;
+    let mut v_ready = CoreValue::Null;
+    let mut v_remaining = CoreValue::Null;
+    let mut v_rerank = CoreValue::Null;
+    let mut v_seen = CoreValue::Null;
+    let mut v_size = CoreValue::Null;
+    let mut v_string_id = CoreValue::Null;
+    let mut v_string_text = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_top_k = CoreValue::Null;
+    let mut v_trimmed = CoreValue::Null;
+    let mut v_unique = CoreValue::Null;
+    let mut v_usable = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_list = core_type_is(&v_items, CoreValue::from("list"));
+    _flow_execution_require(&[
+        v_list.clone(),
+        CoreValue::from("Expected rerank candidates"),
     ])?;
-    v_names = core_map_keys(&[v_criteria.clone()])?;
-    for v_key in core_iter(&v_names)? {
-        let mut v_key = v_key;
-        v_answer = core_get(&v_answers, &v_key.clone(), CoreValue::Null);
-        v_status = core_get(&v_answer, &CoreValue::from("status"), CoreValue::Null);
-        v_answered = core_eq(&[v_status.clone(), CoreValue::from("answered")])?;
-        v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
-        v_positive = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
-        v_passed = core_and(&[v_answered.clone(), v_positive.clone()])?;
-        if core_truthy(&v_passed) {
-        } else {
-            return Ok(CoreValue::Bool(false));
+    v_count = core_len(&[v_items.clone()])?;
+    v_top_k = core_get(&v_options, &CoreValue::from("topK"), v_count.clone());
+    v_limit = _flow_execution_number(&[
+        v_top_k.clone(),
+        CoreValue::Num(9.007199254740991e+15f64),
+        CoreValue::from("topK"),
+    ])?;
+    v_floor = core_math_floor(&[v_limit.clone()])?;
+    v_integer = core_eq(&[v_limit.clone(), v_floor.clone()])?;
+    _flow_execution_require(&[v_integer.clone(), CoreValue::from("Invalid topK")])?;
+    v_seen = CoreValue::new_map();
+    for v_item in core_iter(&v_items)? {
+        let mut v_item = v_item;
+        v_id = core_get(&v_item, &CoreValue::from("id"), CoreValue::Null);
+        v_string_id = core_type_is(&v_id, CoreValue::from("string"));
+        v_present = core_ne(&[v_id.clone(), CoreValue::from("")])?;
+        v_unique = core_map_contains(&[v_seen.clone(), v_id.clone()])?;
+        v_fresh = core_not(&[v_unique.clone()])?;
+        v_usable = core_and(&[v_string_id.clone(), v_present.clone()])?;
+        v_valid = core_and(&[v_usable.clone(), v_fresh.clone()])?;
+        _flow_execution_require(&[
+            v_valid.clone(),
+            CoreValue::from("Expected unique, nonempty candidate IDs"),
+        ])?;
+        core_set(&v_seen, v_id.clone(), CoreValue::Bool(true))?;
+        v_text = core_get(&v_item, &CoreValue::from("text"), CoreValue::Null);
+        v_string_text = core_type_is(&v_text, CoreValue::from("string"));
+        _flow_execution_require(&[
+            v_string_text.clone(),
+            CoreValue::from("Expected candidate text"),
+        ])?;
+    }
+    v_ranked = CoreValue::new_list();
+    v_trimmed = core_string_trim(&v_query);
+    v_has_query = core_ne(&[v_trimmed.clone(), CoreValue::from("")])?;
+    v_enabled = core_gt(&[v_limit.clone(), CoreValue::Num(0f64)])?;
+    v_rerank = core_and(&[v_has_query.clone(), v_enabled.clone()])?;
+    if core_truthy(&v_rerank) {
+    } else {
+        return Ok(v_ranked.clone());
+    }
+    v_batch = CoreValue::new_list();
+    for v_item in core_iter(&v_items)? {
+        let mut v_item = v_item;
+        core_append(&v_batch, v_item.clone())?;
+        v_size = core_len(&[v_batch.clone()])?;
+        v_ready = core_eq(&[v_size.clone(), CoreValue::Num(12f64)])?;
+        if core_truthy(&v_ready) {
+            v_ranked = _flow_rerank_batch(&[
+                v_client.clone(),
+                v_query.clone(),
+                v_batch.clone(),
+                v_options.clone(),
+                v_limit.clone(),
+                v_ranked.clone(),
+            ])?;
+            v_batch = CoreValue::new_list();
         }
     }
-    return Ok(CoreValue::Bool(true));
+    v_remaining = core_truthy_value(&[v_batch.clone()])?;
+    if core_truthy(&v_remaining) {
+        v_ranked = _flow_rerank_batch(&[
+            v_client.clone(),
+            v_query.clone(),
+            v_batch.clone(),
+            v_options.clone(),
+            v_limit.clone(),
+            v_ranked.clone(),
+        ])?;
+    }
+    return Ok(v_ranked.clone());
 }
 
 #[allow(
@@ -160837,99 +160923,6 @@ fn _flow_execution_specialist_spec(args: &[CoreValue]) -> Result<CoreValue, AxEr
     unreachable_code,
     clippy::all
 )]
-fn _flow_execution_select_decision(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_execution_select_decision");
-    let mut v_client = core_arg(args, 0);
-    let mut v_binding = core_arg(args, 1);
-    let mut v_values = core_arg(args, 2);
-    let mut v_options = core_arg(args, 3);
-    let mut v_prepared = core_arg(args, 4);
-    let mut v_active = CoreValue::Null;
-    let mut v_alternate = CoreValue::Null;
-    let mut v_answers = CoreValue::Null;
-    let mut v_call = CoreValue::Null;
-    let mut v_chosen = CoreValue::Null;
-    let mut v_config = CoreValue::Null;
-    let mut v_criteria = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
-    let mut v_evidence = CoreValue::Null;
-    let mut v_input = CoreValue::Null;
-    let mut v_listening = CoreValue::Null;
-    let mut v_model = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_names = CoreValue::Null;
-    let mut v_notify = CoreValue::Null;
-    let mut v_project = CoreValue::Null;
-    let mut v_routes = CoreValue::Null;
-    let mut v_routing = CoreValue::Null;
-    let mut v_threshold = CoreValue::Null;
-    v_routing = core_get(&v_prepared, &CoreValue::from("routing"), CoreValue::Null);
-    v_active = core_is_not_none(&[v_routing.clone()])?;
-    if core_truthy(&v_active) {
-    } else {
-        return Ok(CoreValue::Null);
-    }
-    _flow_check_abort(&[v_options.clone(), CoreValue::from("execution routing")])?;
-    v_config = core_get(&v_binding, &CoreValue::from("routing"), CoreValue::Null);
-    v_project = core_get(&v_config, &CoreValue::from("query"), CoreValue::Null);
-    v_input = _flow_execution_copy(&[v_values.clone()])?;
-    v_evidence =
-        core_object_call_method(&[v_project.clone(), CoreValue::from("call"), v_input.clone()])?;
-    v_model = core_get(
-        &v_binding,
-        &CoreValue::from("decisionModel"),
-        CoreValue::Null,
-    );
-    v_criteria = core_get(&v_config, &CoreValue::from("when"), CoreValue::Null);
-    v_threshold = core_get(
-        &v_config,
-        &CoreValue::from("minProbability"),
-        CoreValue::Num(0.5f64),
-    );
-    v_empty = CoreValue::new_map();
-    v_call = core_map_merge(&[v_empty.clone(), v_options.clone()])?;
-    core_set(
-        &v_call,
-        CoreValue::from("minProbability"),
-        v_threshold.clone(),
-    )?;
-    v_answers = _flow_decision_checks(&[
-        v_client.clone(),
-        v_model.clone(),
-        v_evidence.clone(),
-        v_criteria.clone(),
-        CoreValue::from("root/routing"),
-        v_call.clone(),
-    ])?;
-    v_names = core_get(&v_routing, &CoreValue::from("names"), CoreValue::Null);
-    v_name = _flow_execution_decision_winner(&[v_answers.clone(), v_names.clone()])?;
-    v_notify = core_get(&v_binding, &CoreValue::from("onRoute"), CoreValue::Null);
-    v_listening = core_is_not_none(&[v_notify.clone()])?;
-    if core_truthy(&v_listening) {
-        core_object_call_method(&[v_notify.clone(), CoreValue::from("call"), v_name.clone()])?;
-    }
-    v_chosen = core_is_not_none(&[v_name.clone()])?;
-    if core_truthy(&v_chosen) {
-        v_alternate = core_get(&v_prepared, &CoreValue::from("alternate"), CoreValue::Null);
-        v_routes = core_get(&v_alternate, &v_name.clone(), CoreValue::Null);
-        core_set(&v_prepared, CoreValue::from("nodeModels"), v_routes.clone())?;
-        core_set(
-            &v_prepared,
-            CoreValue::from("changed"),
-            CoreValue::Bool(true),
-        )?;
-    }
-    _flow_check_abort(&[v_options.clone(), CoreValue::from("execution routing")])?;
-    return Ok(v_name.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _flow_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_factory");
     let mut v_options = core_arg(args, 0);
@@ -160985,6 +160978,89 @@ fn _flow_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _flow_execution_decision_metadata(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_execution_decision_metadata");
+    let mut v_binding = core_arg(args, 0);
+    let mut v_bound = CoreValue::Null;
+    let mut v_callback = CoreValue::Null;
+    let mut v_configured = CoreValue::Null;
+    let mut v_exists = CoreValue::Null;
+    let mut v_hash = CoreValue::Null;
+    let mut v_metadata = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_models = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_path = CoreValue::Null;
+    let mut v_path_text = CoreValue::Null;
+    let mut v_payload = CoreValue::Null;
+    let mut v_query = CoreValue::Null;
+    let mut v_routing = CoreValue::Null;
+    let mut v_serialized = CoreValue::Null;
+    let mut v_threshold = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    let mut v_when = CoreValue::Null;
+    v_routing = core_get(&v_binding, &CoreValue::from("routing"), CoreValue::Null);
+    v_exists = core_is_not_none(&[v_routing.clone()])?;
+    if core_truthy(&v_exists) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_model = core_get(
+        &v_binding,
+        &CoreValue::from("decisionModel"),
+        CoreValue::Null,
+    );
+    v_configured = core_truthy_value(&[v_model.clone()])?;
+    v_query = core_get(&v_routing, &CoreValue::from("query"), CoreValue::Null);
+    v_callback = core_is_not_none(&[v_query.clone()])?;
+    v_valid = core_and(&[v_configured.clone(), v_callback.clone()])?;
+    _flow_execution_require(&[
+        v_valid.clone(),
+        CoreValue::from("Routing requires a decision model and a query callback"),
+    ])?;
+    v_when = core_get(&v_routing, &CoreValue::from("when"), CoreValue::Null);
+    v_threshold = core_get(
+        &v_routing,
+        &CoreValue::from("minProbability"),
+        CoreValue::Num(0.5f64),
+    );
+    v_names = _flow_check_decision_criteria(&[v_when.clone(), v_threshold.clone()])?;
+    v_models = core_get(&v_binding, &CoreValue::from("models"), CoreValue::Null);
+    for v_name in core_iter(&v_names)? {
+        let mut v_name = v_name;
+        v_bound = core_get(&v_models, &v_name.clone(), CoreValue::Null);
+        v_exists = core_truthy_value(&[v_bound.clone()])?;
+        _flow_execution_require(&[
+            v_exists.clone(),
+            CoreValue::from("Routing requires a decision model and named model bindings"),
+        ])?;
+    }
+    v_path = core_get(&v_routing, &CoreValue::from("path"), CoreValue::Null);
+    v_path_text = core_type_is(&v_path, CoreValue::from("string"));
+    _flow_execution_require(&[
+        v_path_text.clone(),
+        CoreValue::from("Invalid decision routing path"),
+    ])?;
+    v_payload = CoreValue::new_list();
+    core_append(&v_payload, v_when.clone())?;
+    core_append(&v_payload, v_threshold.clone())?;
+    v_serialized = core_json_stable_stringify(&[v_payload.clone()])?;
+    v_hash = core_crypto_sha256_hex(&[v_serialized.clone()])?;
+    v_metadata = CoreValue::new_map();
+    core_set(&v_metadata, CoreValue::from("path"), v_path.clone())?;
+    core_set(&v_metadata, CoreValue::from("names"), v_names.clone())?;
+    core_set(&v_metadata, CoreValue::from("hash"), v_hash.clone())?;
+    return Ok(v_metadata.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_execution_merge_targets(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_execution_merge_targets");
     let mut v_paths = core_arg(args, 0);
@@ -161005,28 +161081,6 @@ fn _flow_execution_merge_targets(args: &[CoreValue]) -> Result<CoreValue, AxErro
         core_set(&v_paths, v_path.clone(), v_row.clone())?;
     }
     return Ok(v_paths.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _flow_execution_guard_row(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_execution_guard_row");
-    let mut v_values = core_arg(args, 0);
-    let mut v_output = core_arg(args, 1);
-    let mut v_input_copy = CoreValue::Null;
-    let mut v_output_copy = CoreValue::Null;
-    let mut v_row = CoreValue::Null;
-    v_input_copy = _flow_execution_copy(&[v_values.clone()])?;
-    v_output_copy = _flow_execution_copy(&[v_output.clone()])?;
-    v_row = CoreValue::new_map();
-    core_set(&v_row, CoreValue::from("input"), v_input_copy.clone())?;
-    core_set(&v_row, CoreValue::from("output"), v_output_copy.clone())?;
-    return Ok(v_row.clone());
 }
 
 #[allow(
@@ -161413,6 +161467,97 @@ fn _flow_execution_teacher_candidate(args: &[CoreValue]) -> Result<CoreValue, Ax
     unreachable_code,
     clippy::all
 )]
+fn _flow_execution_verification_hash(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_execution_verification_hash");
+    let mut v_binding = core_arg(args, 0);
+    let mut v_authorized = CoreValue::Null;
+    let mut v_bound = CoreValue::Null;
+    let mut v_callback = CoreValue::Null;
+    let mut v_configured = CoreValue::Null;
+    let mut v_criteria = CoreValue::Null;
+    let mut v_escalate = CoreValue::Null;
+    let mut v_evidence = CoreValue::Null;
+    let mut v_exists = CoreValue::Null;
+    let mut v_failure = CoreValue::Null;
+    let mut v_hash = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_payload = CoreValue::Null;
+    let mut v_policy = CoreValue::Null;
+    let mut v_reject = CoreValue::Null;
+    let mut v_replay = CoreValue::Null;
+    let mut v_safe = CoreValue::Null;
+    let mut v_serialized = CoreValue::Null;
+    let mut v_threshold = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    let mut v_verification = CoreValue::Null;
+    v_verification = core_get(
+        &v_binding,
+        &CoreValue::from("verification"),
+        CoreValue::Null,
+    );
+    v_exists = core_is_not_none(&[v_verification.clone()])?;
+    if core_truthy(&v_exists) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_model = core_get(
+        &v_binding,
+        &CoreValue::from("decisionModel"),
+        CoreValue::Null,
+    );
+    v_configured = core_truthy_value(&[v_model.clone()])?;
+    v_evidence = core_get(
+        &v_verification,
+        &CoreValue::from("evidence"),
+        CoreValue::Null,
+    );
+    v_callback = core_is_not_none(&[v_evidence.clone()])?;
+    v_failure = core_get(
+        &v_verification,
+        &CoreValue::from("onFailure"),
+        CoreValue::Null,
+    );
+    v_reject = core_eq(&[v_failure.clone(), CoreValue::from("reject")])?;
+    v_escalate = core_eq(&[v_failure.clone(), CoreValue::from("escalate")])?;
+    v_safe = core_get(
+        &v_verification,
+        &CoreValue::from("replaySafe"),
+        CoreValue::Null,
+    );
+    v_authorized = core_eq(&[v_safe.clone(), CoreValue::Bool(true)])?;
+    v_replay = core_and(&[v_escalate.clone(), v_authorized.clone()])?;
+    v_policy = core_or(&[v_reject.clone(), v_replay.clone()])?;
+    v_bound = core_and(&[v_configured.clone(), v_callback.clone()])?;
+    v_valid = core_and(&[v_bound.clone(), v_policy.clone()])?;
+    _flow_execution_require(&[
+        v_valid.clone(),
+        CoreValue::from(
+            "Verification requires a decision model, evidence callback, and failure policy",
+        ),
+    ])?;
+    v_criteria = core_get(&v_verification, &CoreValue::from("checks"), CoreValue::Null);
+    v_threshold = core_get(
+        &v_verification,
+        &CoreValue::from("minProbability"),
+        CoreValue::Num(0.5f64),
+    );
+    _flow_check_decision_criteria(&[v_criteria.clone(), v_threshold.clone()])?;
+    v_payload = CoreValue::new_list();
+    core_append(&v_payload, v_criteria.clone())?;
+    core_append(&v_payload, v_threshold.clone())?;
+    core_append(&v_payload, v_failure.clone())?;
+    v_serialized = core_json_stable_stringify(&[v_payload.clone()])?;
+    v_hash = core_crypto_sha256_hex(&[v_serialized.clone()])?;
+    return Ok(v_hash.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_execution_artifact(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_execution_artifact");
     let mut v_logical = core_arg(args, 0);
@@ -161509,6 +161654,62 @@ fn _flow_execution_number(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _flow_execution_decision_winner(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_execution_decision_winner");
+    let mut v_answers = core_arg(args, 0);
+    let mut v_names = core_arg(args, 1);
+    let mut v_answer = CoreValue::Null;
+    let mut v_answered = CoreValue::Null;
+    let mut v_equal = CoreValue::Null;
+    let mut v_greater = CoreValue::Null;
+    let mut v_high = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_passed = CoreValue::Null;
+    let mut v_positive = CoreValue::Null;
+    let mut v_probability = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
+    let mut v_tied = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    let mut v_winner = CoreValue::Null;
+    v_winner = core_none(&[])?;
+    v_high = CoreValue::Num(-1f64);
+    v_tied = CoreValue::Bool(false);
+    for v_name in core_iter(&v_names)? {
+        let mut v_name = v_name;
+        v_answer = core_get(&v_answers, &v_name.clone(), CoreValue::Null);
+        v_status = core_get(&v_answer, &CoreValue::from("status"), CoreValue::Null);
+        v_answered = core_eq(&[v_status.clone(), CoreValue::from("answered")])?;
+        v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
+        v_passed = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
+        v_positive = core_and(&[v_answered.clone(), v_passed.clone()])?;
+        if core_truthy(&v_positive) {
+            v_probability = core_get(&v_answer, &CoreValue::from("probability"), CoreValue::Null);
+            v_greater = core_gt(&[v_probability.clone(), v_high.clone()])?;
+            if core_truthy(&v_greater) {
+                v_winner = v_name.clone();
+                v_high = v_probability.clone();
+                v_tied = CoreValue::Bool(false);
+            } else {
+                v_equal = core_eq(&[v_probability.clone(), v_high.clone()])?;
+                if core_truthy(&v_equal) {
+                    v_tied = CoreValue::Bool(true);
+                }
+            }
+        }
+    }
+    if core_truthy(&v_tied) {
+        return Ok(CoreValue::Null);
+    }
+    return Ok(v_winner.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_execution_constraints(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_execution_constraints");
     let mut v_objective = core_arg(args, 0);
@@ -161574,6 +161775,87 @@ fn _flow_execution_constraints(args: &[CoreValue]) -> Result<CoreValue, AxError>
     );
     _flow_execution_validate_paths(&[v_paths.clone(), v_targets.clone()])?;
     return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_execution_verify_output(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_execution_verify_output");
+    let mut v_client = core_arg(args, 0);
+    let mut v_binding = core_arg(args, 1);
+    let mut v_row = core_arg(args, 2);
+    let mut v_options = core_arg(args, 3);
+    let mut v_verification = core_arg(args, 4);
+    let mut v_answer = CoreValue::Null;
+    let mut v_answered = CoreValue::Null;
+    let mut v_answers = CoreValue::Null;
+    let mut v_call = CoreValue::Null;
+    let mut v_criteria = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_evidence = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_passed = CoreValue::Null;
+    let mut v_positive = CoreValue::Null;
+    let mut v_project = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
+    let mut v_threshold = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    _flow_check_abort(&[v_options.clone(), CoreValue::from("execution verification")])?;
+    v_project = core_get(
+        &v_verification,
+        &CoreValue::from("evidence"),
+        CoreValue::Null,
+    );
+    v_evidence =
+        core_object_call_method(&[v_project.clone(), CoreValue::from("call"), v_row.clone()])?;
+    v_model = core_get(
+        &v_binding,
+        &CoreValue::from("decisionModel"),
+        CoreValue::Null,
+    );
+    v_criteria = core_get(&v_verification, &CoreValue::from("checks"), CoreValue::Null);
+    v_threshold = core_get(
+        &v_verification,
+        &CoreValue::from("minProbability"),
+        CoreValue::Num(0.5f64),
+    );
+    v_empty = CoreValue::new_map();
+    v_call = core_map_merge(&[v_empty.clone(), v_options.clone()])?;
+    core_set(
+        &v_call,
+        CoreValue::from("minProbability"),
+        v_threshold.clone(),
+    )?;
+    v_answers = _flow_decision_checks(&[
+        v_client.clone(),
+        v_model.clone(),
+        v_evidence.clone(),
+        v_criteria.clone(),
+        CoreValue::from("root/verification"),
+        v_call.clone(),
+    ])?;
+    v_names = core_map_keys(&[v_criteria.clone()])?;
+    for v_key in core_iter(&v_names)? {
+        let mut v_key = v_key;
+        v_answer = core_get(&v_answers, &v_key.clone(), CoreValue::Null);
+        v_status = core_get(&v_answer, &CoreValue::from("status"), CoreValue::Null);
+        v_answered = core_eq(&[v_status.clone(), CoreValue::from("answered")])?;
+        v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
+        v_positive = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
+        v_passed = core_and(&[v_answered.clone(), v_positive.clone()])?;
+        if core_truthy(&v_passed) {
+        } else {
+            return Ok(CoreValue::Bool(false));
+        }
+    }
+    return Ok(CoreValue::Bool(true));
 }
 
 #[allow(
@@ -161748,6 +162030,99 @@ fn _flow_execution_bind_routes(args: &[CoreValue]) -> Result<CoreValue, AxError>
     unreachable_code,
     clippy::all
 )]
+fn _flow_execution_select_decision(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_execution_select_decision");
+    let mut v_client = core_arg(args, 0);
+    let mut v_binding = core_arg(args, 1);
+    let mut v_values = core_arg(args, 2);
+    let mut v_options = core_arg(args, 3);
+    let mut v_prepared = core_arg(args, 4);
+    let mut v_active = CoreValue::Null;
+    let mut v_alternate = CoreValue::Null;
+    let mut v_answers = CoreValue::Null;
+    let mut v_call = CoreValue::Null;
+    let mut v_chosen = CoreValue::Null;
+    let mut v_config = CoreValue::Null;
+    let mut v_criteria = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_evidence = CoreValue::Null;
+    let mut v_input = CoreValue::Null;
+    let mut v_listening = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_notify = CoreValue::Null;
+    let mut v_project = CoreValue::Null;
+    let mut v_routes = CoreValue::Null;
+    let mut v_routing = CoreValue::Null;
+    let mut v_threshold = CoreValue::Null;
+    v_routing = core_get(&v_prepared, &CoreValue::from("routing"), CoreValue::Null);
+    v_active = core_is_not_none(&[v_routing.clone()])?;
+    if core_truthy(&v_active) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    _flow_check_abort(&[v_options.clone(), CoreValue::from("execution routing")])?;
+    v_config = core_get(&v_binding, &CoreValue::from("routing"), CoreValue::Null);
+    v_project = core_get(&v_config, &CoreValue::from("query"), CoreValue::Null);
+    v_input = _flow_execution_copy(&[v_values.clone()])?;
+    v_evidence =
+        core_object_call_method(&[v_project.clone(), CoreValue::from("call"), v_input.clone()])?;
+    v_model = core_get(
+        &v_binding,
+        &CoreValue::from("decisionModel"),
+        CoreValue::Null,
+    );
+    v_criteria = core_get(&v_config, &CoreValue::from("when"), CoreValue::Null);
+    v_threshold = core_get(
+        &v_config,
+        &CoreValue::from("minProbability"),
+        CoreValue::Num(0.5f64),
+    );
+    v_empty = CoreValue::new_map();
+    v_call = core_map_merge(&[v_empty.clone(), v_options.clone()])?;
+    core_set(
+        &v_call,
+        CoreValue::from("minProbability"),
+        v_threshold.clone(),
+    )?;
+    v_answers = _flow_decision_checks(&[
+        v_client.clone(),
+        v_model.clone(),
+        v_evidence.clone(),
+        v_criteria.clone(),
+        CoreValue::from("root/routing"),
+        v_call.clone(),
+    ])?;
+    v_names = core_get(&v_routing, &CoreValue::from("names"), CoreValue::Null);
+    v_name = _flow_execution_decision_winner(&[v_answers.clone(), v_names.clone()])?;
+    v_notify = core_get(&v_binding, &CoreValue::from("onRoute"), CoreValue::Null);
+    v_listening = core_is_not_none(&[v_notify.clone()])?;
+    if core_truthy(&v_listening) {
+        core_object_call_method(&[v_notify.clone(), CoreValue::from("call"), v_name.clone()])?;
+    }
+    v_chosen = core_is_not_none(&[v_name.clone()])?;
+    if core_truthy(&v_chosen) {
+        v_alternate = core_get(&v_prepared, &CoreValue::from("alternate"), CoreValue::Null);
+        v_routes = core_get(&v_alternate, &v_name.clone(), CoreValue::Null);
+        core_set(&v_prepared, CoreValue::from("nodeModels"), v_routes.clone())?;
+        core_set(
+            &v_prepared,
+            CoreValue::from("changed"),
+            CoreValue::Bool(true),
+        )?;
+    }
+    _flow_check_abort(&[v_options.clone(), CoreValue::from("execution routing")])?;
+    return Ok(v_name.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_set_returns(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_set_returns");
     let mut v_flow = core_arg(args, 0);
@@ -161891,6 +162266,28 @@ fn _flow_returns_node(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_flow, CoreValue::from("returns"), v_returns.clone())?;
     core_set(&v_flow, CoreValue::from("terminal_node"), v_node.clone())?;
     return Ok(v_flow.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_execution_guard_row(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_execution_guard_row");
+    let mut v_values = core_arg(args, 0);
+    let mut v_output = core_arg(args, 1);
+    let mut v_input_copy = CoreValue::Null;
+    let mut v_output_copy = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    v_input_copy = _flow_execution_copy(&[v_values.clone()])?;
+    v_output_copy = _flow_execution_copy(&[v_output.clone()])?;
+    v_row = CoreValue::new_map();
+    core_set(&v_row, CoreValue::from("input"), v_input_copy.clone())?;
+    core_set(&v_row, CoreValue::from("output"), v_output_copy.clone())?;
+    return Ok(v_row.clone());
 }
 
 #[allow(
@@ -178631,7 +179028,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1378 of 1378 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1382 of 1382 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

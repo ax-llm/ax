@@ -664,6 +664,16 @@ def ax_flow_policy(version, decide):
     return AxFlowPolicy(version, decide)
 
 
+def ax_decision_checks(client, evidence: str, checks, options=None):
+    """Ask several independent questions about the supplied evidence."""
+    return _flow_public_decision_checks(client, evidence, checks, options or {})
+
+
+def ax_rerank(client, query: str, candidates, options=None):
+    """Rank previews by relevance while keeping their IDs and metadata local."""
+    return _flow_public_rerank(client, query, candidates, options or {})
+
+
 def ax_compare_flow_models(program, ai, *, path, candidates, examples, score, price, accept, forward_options=None):
     """Compare explicit model choices using held-out examples and caller scoring."""
     return _flow_compare_models(program.state, ai, {
@@ -1223,6 +1233,9 @@ def _flow_decision_checks(primary: Any, model: Any, evidence: Any, criteria: Any
     keys.append("usageContext")
     keys.append("usage_context")
     keys.append("traceContext")
+    keys.append("rateLimiter")
+    keys.append("tracer")
+    keys.append("meter")
     for key in keys:
         value = _core_get(options, key, None)
         present = _core_is_not_none(value)
@@ -1528,41 +1541,12 @@ def _flow_forward_agent_adapter(owner: Any, agent: Any, client: Any, values: Any
     return projected
 
 
-def _flow_execution_decision_metadata(binding: Any) -> Any:
-    _core_coverage_mark("_flow_execution_decision_metadata")
-    routing = _core_get(binding, "routing", None)
-    exists = _core_is_not_none(routing)
-    if exists:
-        pass
-    else:
-        return None
-    model = _core_get(binding, "decisionModel", None)
-    configured = _core_truthy(model)
-    query = _core_get(routing, "query", None)
-    callback = _core_is_not_none(query)
-    valid = _core_and(configured, callback)
-    _flow_execution_require(valid, "Routing requires a decision model and a query callback")
-    when = _core_get(routing, "when", None)
-    threshold = _core_get(routing, "minProbability", 0.5)
-    names = _flow_check_decision_criteria(when, threshold)
-    models = _core_get(binding, "models", None)
-    for name in names:
-        bound = _core_get(models, name, None)
-        exists = _core_truthy(bound)
-        _flow_execution_require(exists, "Routing requires a decision model and named model bindings")
-    path = _core_get(routing, "path", None)
-    path_text = _core_type_is(path, "string")
-    _flow_execution_require(path_text, "Invalid decision routing path")
-    payload = []
-    payload.append(when)
-    payload.append(threshold)
-    serialized = _core_json_stable_stringify(payload)
-    hash = _core_crypto_sha256_hex(serialized)
-    metadata = {}
-    metadata["path"] = path
-    metadata["names"] = names
-    metadata["hash"] = hash
-    return metadata
+def _flow_public_decision_checks(client: Any, evidence: Any, criteria: Any, options: Any) -> Any:
+    _core_coverage_mark("_flow_public_decision_checks")
+    path = _core_get(options, "executionPath", "root/decisions")
+    model = _core_get(options, "model", client)
+    answers = _flow_decision_checks(client, model, evidence, criteria, path, options)
+    return answers
 
 
 def _flow_decision_options(program: Any, state: Any, node: Any, runtime: Any, policy: Any) -> Any:
@@ -1725,38 +1709,90 @@ def _flow_decision_options(program: Any, state: Any, node: Any, runtime: Any, po
     return runtime
 
 
-def _flow_execution_verification_hash(binding: Any) -> Any:
-    _core_coverage_mark("_flow_execution_verification_hash")
-    verification = _core_get(binding, "verification", None)
-    exists = _core_is_not_none(verification)
-    if exists:
-        pass
+def _flow_rerank_insert(ranked: list[Any], item: Any, probability: float, limit: float) -> list[Any]:
+    _core_coverage_mark("_flow_rerank_insert")
+    entry = {}
+    entry["item"] = item
+    entry["probability"] = probability
+    next = []
+    inserted = False
+    for row in ranked:
+        count = _core_len(next)
+        space = _core_lt(count, limit)
+        if space:
+            pass
+        else:
+            return next
+        score = _core_get(row, "probability", None)
+        higher = _core_gt(probability, score)
+        pending = _core_not(inserted)
+        before = _core_and(pending, higher)
+        if before:
+            next.append(entry)
+            inserted = True
+        else:
+            pass
+        count = _core_len(next)
+        space = _core_lt(count, limit)
+        if space:
+            next.append(row)
+        else:
+            pass
+    count = _core_len(next)
+    space = _core_lt(count, limit)
+    pending = _core_not(inserted)
+    last = _core_and(pending, space)
+    if last:
+        next.append(entry)
     else:
-        return None
-    model = _core_get(binding, "decisionModel", None)
-    configured = _core_truthy(model)
-    evidence = _core_get(verification, "evidence", None)
-    callback = _core_is_not_none(evidence)
-    failure = _core_get(verification, "onFailure", None)
-    reject = _core_eq(failure, "reject")
-    escalate = _core_eq(failure, "escalate")
-    safe = _core_get(verification, "replaySafe", None)
-    authorized = _core_eq(safe, True)
-    replay = _core_and(escalate, authorized)
-    policy = _core_or(reject, replay)
-    bound = _core_and(configured, callback)
-    valid = _core_and(bound, policy)
-    _flow_execution_require(valid, "Verification requires a decision model, evidence callback, and failure policy")
-    criteria = _core_get(verification, "checks", None)
-    threshold = _core_get(verification, "minProbability", 0.5)
-    _flow_check_decision_criteria(criteria, threshold)
-    payload = []
-    payload.append(criteria)
-    payload.append(threshold)
-    payload.append(failure)
-    serialized = _core_json_stable_stringify(payload)
-    hash = _core_crypto_sha256_hex(serialized)
-    return hash
+        pass
+    return next
+
+
+def _flow_rerank_batch(client: Any, query: str, batch: list[Any], options: Any, limit: float, ranked: list[Any]) -> list[Any]:
+    _core_coverage_mark("_flow_rerank_batch")
+    criteria = {}
+    previews = []
+    keys = []
+    index = 0
+    for item in batch:
+        prefix = "row"
+        under_ten = _core_lt(index, 10)
+        if under_ten:
+            prefix = "row0"
+        else:
+            pass
+        key = _core_string_format("{}{}", prefix, index)
+        question = _core_string_format("Does candidate {} directly help answer or carry out the query?", index)
+        criteria[key] = question
+        keys.append(key)
+        row = {}
+        text = _core_get(item, "text", None)
+        row["index"] = index
+        row["text"] = text
+        previews.append(row)
+        index = _core_add(index, 1)
+    evidence = {}
+    evidence["query"] = query
+    evidence["candidates"] = previews
+    serialized = _core_json_stable_stringify(evidence)
+    answers = _flow_public_decision_checks(client, serialized, criteria, options)
+    index = 0
+    for item in batch:
+        key = _core_list_get(keys, index, None)
+        answer = _core_get(answers, key, None)
+        status = _core_get(answer, "status", None)
+        answered = _core_eq(status, "answered")
+        value = _core_get(answer, "value", None)
+        passes = _core_eq(value, True)
+        positive = _core_and(answered, passes)
+        if positive:
+            probability = _core_get(answer, "probability", None)
+            ranked = _flow_rerank_insert(ranked, item, probability, limit)
+        else:
+            pass
+        index = _core_add(index, 1)
+    return ranked
 
 
 def _flow_logical_execution_plan(flow: Any, revision: Any) -> Any:
@@ -1839,40 +1875,6 @@ def _flow_execution_fresh_agent(factory: Any, input: Any, counter: Any) -> Any:
     return flow
 
 
-def _flow_execution_decision_winner(answers: Any, names: list[Any]) -> Any:
-    _core_coverage_mark("_flow_execution_decision_winner")
-    winner = _core_none()
-    high = -1
-    tied = False
-    for name in names:
-        answer = _core_get(answers, name, None)
-        status = _core_get(answer, "status", None)
-        answered = _core_eq(status, "answered")
-        value = _core_get(answer, "value", None)
-        passed = _core_eq(value, True)
-        positive = _core_and(answered, passed)
-        if positive:
-            probability = _core_get(answer, "probability", None)
-            greater = _core_gt(probability, high)
-            if greater:
-                winner = name
-                high = probability
-                tied = False
-            else:
-                equal = _core_eq(probability, high)
-                if equal:
-                    tied = True
-                else:
-                    pass
-        else:
-            pass
-    if tied:
-        return None
-    else:
-        pass
-    return winner
-
-
 def _flow_execution_specialization_limits(logical: Any, bindings: Any, limits: Any) -> Any:
     _core_coverage_mark("_flow_execution_specialization_limits")
     permission = _core_get(bindings, "specialize", None)
@@ -1918,31 +1920,55 @@ def _flow_execution_specialization_limits(logical: Any, bindings: Any, limits: A
     return bounds
 
 
-def _flow_execution_verify_output(client: Any, binding: Any, row: Any, options: Any, verification: Any) -> bool:
-    _core_coverage_mark("_flow_execution_verify_output")
-    _flow_check_abort(options, "execution verification")
-    project = _core_get(verification, "evidence", None)
-    evidence = _core_object_call_method(project, "call", row)
-    model = _core_get(binding, "decisionModel", None)
-    criteria = _core_get(verification, "checks", None)
-    threshold = _core_get(verification, "minProbability", 0.5)
-    empty = {}
-    call = _core_map_merge(empty, options)
-    call["minProbability"] = threshold
-    answers = _flow_decision_checks(client, model, evidence, criteria, "root/verification", call)
-    names = _core_map_keys(criteria)
-    for key in names:
-        answer = _core_get(answers, key, None)
-        status = _core_get(answer, "status", None)
-        answered = _core_eq(status, "answered")
-        value = _core_get(answer, "value", None)
-        positive = _core_eq(value, True)
-        passed = _core_and(answered, positive)
-        if passed:
-            pass
+def _flow_public_rerank(client: Any, query: str, items: Any, options: Any) -> list[Any]:
+    _core_coverage_mark("_flow_public_rerank")
+    list = _core_type_is(items, "list")
+    _flow_execution_require(list, "Expected rerank candidates")
+    count = _core_len(items)
+    top_k = _core_get(options, "topK", count)
+    limit = _flow_execution_number(top_k, 9007199254740991, "topK")
+    floor = _core_math_floor(limit)
+    integer = _core_eq(limit, floor)
+    _flow_execution_require(integer, "Invalid topK")
+    seen = {}
+    for item in items:
+        id = _core_get(item, "id", None)
+        string_id = _core_type_is(id, "string")
+        present = _core_ne(id, "")
+        unique = _core_map_contains(seen, id)
+        fresh = _core_not(unique)
+        usable = _core_and(string_id, present)
+        valid = _core_and(usable, fresh)
+        _flow_execution_require(valid, "Expected unique, nonempty candidate IDs")
+        seen[id] = True
+        text = _core_get(item, "text", None)
+        string_text = _core_type_is(text, "string")
+        _flow_execution_require(string_text, "Expected candidate text")
+    ranked = []
+    trimmed = str(query).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    has_query = _core_ne(trimmed, "")
+    enabled = _core_gt(limit, 0)
+    rerank = _core_and(has_query, enabled)
+    if rerank:
+        pass
+    else:
+        return ranked
+    batch = []
+    for item in items:
+        batch.append(item)
+        size = _core_len(batch)
+        ready = _core_eq(size, 12)
+        if ready:
+            ranked = _flow_rerank_batch(client, query, batch, options, limit, ranked)
+            batch = []
         else:
-            return False
-    return True
+            pass
+    remaining = _core_truthy(batch)
+    if remaining:
+        ranked = _flow_rerank_batch(client, query, batch, options, limit, ranked)
+    else:
+        pass
+    return ranked
 
 
 def _flow_execution_targets(operations: list[Any]) -> Any:
@@ -2039,46 +2065,6 @@ def _flow_execution_specialist_spec(logical: Any, bindings: Any, limits: Any, re
     return specs
 
 
-def _flow_execution_select_decision(client: Any, binding: Any, values: Any, options: Any, prepared: Any) -> Any:
-    _core_coverage_mark("_flow_execution_select_decision")
-    routing = _core_get(prepared, "routing", None)
-    active = _core_is_not_none(routing)
-    if active:
-        pass
-    else:
-        return None
-    _flow_check_abort(options, "execution routing")
-    config = _core_get(binding, "routing", None)
-    project = _core_get(config, "query", None)
-    input = _flow_execution_copy(values)
-    evidence = _core_object_call_method(project, "call", input)
-    model = _core_get(binding, "decisionModel", None)
-    criteria = _core_get(config, "when", None)
-    threshold = _core_get(config, "minProbability", 0.5)
-    empty = {}
-    call = _core_map_merge(empty, options)
-    call["minProbability"] = threshold
-    answers = _flow_decision_checks(client, model, evidence, criteria, "root/routing", call)
-    names = _core_get(routing, "names", None)
-    name = _flow_execution_decision_winner(answers, names)
-    notify = _core_get(binding, "onRoute", None)
-    listening = _core_is_not_none(notify)
-    if listening:
-        _core_object_call_method(notify, "call", name)
-    else:
-        pass
-    chosen = _core_is_not_none(name)
-    if chosen:
-        alternate = _core_get(prepared, "alternate", None)
-        routes = _core_get(alternate, name, None)
-        prepared["nodeModels"] = routes
-        prepared["changed"] = True
-    else:
-        pass
-    _flow_check_abort(options, "execution routing")
-    return name
-
-
 def _flow_factory(options: Any) -> Any:
     _core_coverage_mark("_flow_factory")
     empty_map = {}
@@ -2108,6 +2094,43 @@ def _flow_factory(options: Any) -> Any:
     return state
 
 
+def _flow_execution_decision_metadata(binding: Any) -> Any:
+    _core_coverage_mark("_flow_execution_decision_metadata")
+    routing = _core_get(binding, "routing", None)
+    exists = _core_is_not_none(routing)
+    if exists:
+        pass
+    else:
+        return None
+    model = _core_get(binding, "decisionModel", None)
+    configured = _core_truthy(model)
+    query = _core_get(routing, "query", None)
+    callback = _core_is_not_none(query)
+    valid = _core_and(configured, callback)
+    _flow_execution_require(valid, "Routing requires a decision model and a query callback")
+    when = _core_get(routing, "when", None)
+    threshold = _core_get(routing, "minProbability", 0.5)
+    names = _flow_check_decision_criteria(when, threshold)
+    models = _core_get(binding, "models", None)
+    for name in names:
+        bound = _core_get(models, name, None)
+        exists = _core_truthy(bound)
+        _flow_execution_require(exists, "Routing requires a decision model and named model bindings")
+    path = _core_get(routing, "path", None)
+    path_text = _core_type_is(path, "string")
+    _flow_execution_require(path_text, "Invalid decision routing path")
+    payload = []
+    payload.append(when)
+    payload.append(threshold)
+    serialized = _core_json_stable_stringify(payload)
+    hash = _core_crypto_sha256_hex(serialized)
+    metadata = {}
+    metadata["path"] = path
+    metadata["names"] = names
+    metadata["hash"] = hash
+    return metadata
+
+
 def _flow_execution_merge_targets(paths: Any, added: Any) -> Any:
     _core_coverage_mark("_flow_execution_merge_targets")
     keys = _core_map_keys(added)
@@ -2121,16 +2144,6 @@ def _flow_execution_merge_targets(paths: Any, added: Any) -> Any:
             pass
         paths[path] = row
     return paths
-
-
-def _flow_execution_guard_row(values: Any, output: Any) -> Any:
-    _core_coverage_mark("_flow_execution_guard_row")
-    input_copy = _flow_execution_copy(values)
-    output_copy = _flow_execution_copy(output)
-    row = {}
-    row["input"] = input_copy
-    row["output"] = output_copy
-    return row
 
 
 def _flow_execution_original() -> Any:
@@ -2341,6 +2354,40 @@ def _flow_execution_teacher_candidate(flow: Any, client: Any, plan: Any, options
     return best
 
 
+def _flow_execution_verification_hash(binding: Any) -> Any:
+    _core_coverage_mark("_flow_execution_verification_hash")
+    verification = _core_get(binding, "verification", None)
+    exists = _core_is_not_none(verification)
+    if exists:
+        pass
+    else:
+        return None
+    model = _core_get(binding, "decisionModel", None)
+    configured = _core_truthy(model)
+    evidence = _core_get(verification, "evidence", None)
+    callback = _core_is_not_none(evidence)
+    failure = _core_get(verification, "onFailure", None)
+    reject = _core_eq(failure, "reject")
+    escalate = _core_eq(failure, "escalate")
+    safe = _core_get(verification, "replaySafe", None)
+    authorized = _core_eq(safe, True)
+    replay = _core_and(escalate, authorized)
+    policy = _core_or(reject, replay)
+    bound = _core_and(configured, callback)
+    valid = _core_and(bound, policy)
+    _flow_execution_require(valid, "Verification requires a decision model, evidence callback, and failure policy")
+    criteria = _core_get(verification, "checks", None)
+    threshold = _core_get(verification, "minProbability", 0.5)
+    _flow_check_decision_criteria(criteria, threshold)
+    payload = []
+    payload.append(criteria)
+    payload.append(threshold)
+    payload.append(failure)
+    serialized = _core_json_stable_stringify(payload)
+    hash = _core_crypto_sha256_hex(serialized)
+    return hash
+
+
 def _flow_execution_artifact(logical: Any, strategy: Any, objective: Any, constraints: Any, guarded: bool, verification: Any) -> Any:
     _core_coverage_mark("_flow_execution_artifact")
     artifact = {}
@@ -2380,6 +2427,40 @@ def _flow_execution_number(value: Any, max: float, name: str) -> f64:
     return value
 
 
+def _flow_execution_decision_winner(answers: Any, names: list[Any]) -> Any:
+    _core_coverage_mark("_flow_execution_decision_winner")
+    winner = _core_none()
+    high = -1
+    tied = False
+    for name in names:
+        answer = _core_get(answers, name, None)
+        status = _core_get(answer, "status", None)
+        answered = _core_eq(status, "answered")
+        value = _core_get(answer, "value", None)
+        passed = _core_eq(value, True)
+        positive = _core_and(answered, passed)
+        if positive:
+            probability = _core_get(answer, "probability", None)
+            greater = _core_gt(probability, high)
+            if greater:
+                winner = name
+                high = probability
+                tied = False
+            else:
+                equal = _core_eq(probability, high)
+                if equal:
+                    tied = True
+                else:
+                    pass
+        else:
+            pass
+    if tied:
+        return None
+    else:
+        pass
+    return winner
+
+
 def _flow_execution_constraints(objective: Any, limits: Any, targets: Any) -> None:
     _core_coverage_mark("_flow_execution_constraints")
     cost = _core_eq(objective, "cost")
@@ -2400,6 +2481,33 @@ def _flow_execution_constraints(objective: Any, limits: Any, targets: Any) -> No
     paths = _core_get(limits, "requiredPaths", empty)
     _flow_execution_validate_paths(paths, targets)
     return None
+
+
+def _flow_execution_verify_output(client: Any, binding: Any, row: Any, options: Any, verification: Any) -> bool:
+    _core_coverage_mark("_flow_execution_verify_output")
+    _flow_check_abort(options, "execution verification")
+    project = _core_get(verification, "evidence", None)
+    evidence = _core_object_call_method(project, "call", row)
+    model = _core_get(binding, "decisionModel", None)
+    criteria = _core_get(verification, "checks", None)
+    threshold = _core_get(verification, "minProbability", 0.5)
+    empty = {}
+    call = _core_map_merge(empty, options)
+    call["minProbability"] = threshold
+    answers = _flow_decision_checks(client, model, evidence, criteria, "root/verification", call)
+    names = _core_map_keys(criteria)
+    for key in names:
+        answer = _core_get(answers, key, None)
+        status = _core_get(answer, "status", None)
+        answered = _core_eq(status, "answered")
+        value = _core_get(answer, "value", None)
+        positive = _core_eq(value, True)
+        passed = _core_and(answered, positive)
+        if passed:
+            pass
+        else:
+            return False
+    return True
 
 
 def _flow_execution_validate_paths(paths: Any, targets: Any) -> None:
@@ -2476,6 +2584,46 @@ def _flow_execution_bind_routes(routes: Any, services: Any, targets: Any, paths:
             pass
         bound[path] = service
     return bound
+
+
+def _flow_execution_select_decision(client: Any, binding: Any, values: Any, options: Any, prepared: Any) -> Any:
+    _core_coverage_mark("_flow_execution_select_decision")
+    routing = _core_get(prepared, "routing", None)
+    active = _core_is_not_none(routing)
+    if active:
+        pass
+    else:
+        return None
+    _flow_check_abort(options, "execution routing")
+    config = _core_get(binding, "routing", None)
+    project = _core_get(config, "query", None)
+    input = _flow_execution_copy(values)
+    evidence = _core_object_call_method(project, "call", input)
+    model = _core_get(binding, "decisionModel", None)
+    criteria = _core_get(config, "when", None)
+    threshold = _core_get(config, "minProbability", 0.5)
+    empty = {}
+    call = _core_map_merge(empty, options)
+    call["minProbability"] = threshold
+    answers = _flow_decision_checks(client, model, evidence, criteria, "root/routing", call)
+    names = _core_get(routing, "names", None)
+    name = _flow_execution_decision_winner(answers, names)
+    notify = _core_get(binding, "onRoute", None)
+    listening = _core_is_not_none(notify)
+    if listening:
+        _core_object_call_method(notify, "call", name)
+    else:
+        pass
+    chosen = _core_is_not_none(name)
+    if chosen:
+        alternate = _core_get(prepared, "alternate", None)
+        routes = _core_get(alternate, name, None)
+        prepared["nodeModels"] = routes
+        prepared["changed"] = True
+    else:
+        pass
+    _flow_check_abort(options, "execution routing")
+    return name
 
 
 def _flow_set_returns(flow: Any, returns: Any) -> Any:
@@ -2556,6 +2704,16 @@ def _flow_returns_node(flow: Any, node: str) -> Any:
     flow["returns"] = returns
     flow["terminal_node"] = node
     return flow
+
+
+def _flow_execution_guard_row(values: Any, output: Any) -> Any:
+    _core_coverage_mark("_flow_execution_guard_row")
+    input_copy = _flow_execution_copy(values)
+    output_copy = _flow_execution_copy(output)
+    row = {}
+    row["input"] = input_copy
+    row["output"] = output_copy
+    return row
 
 
 def _flow_execution_prepare(strategy: Any, bindings: Any, logical: Any, targets: Any, limits: Any) -> Any:
