@@ -224,6 +224,13 @@ def set_decision_model(model: str | dict | None) -> None:
 
 
 class AxFlow(AxProgram):
+    @classmethod
+    def _from_agent(cls, agent):
+        program = cls(hooks=agent.runtime_hooks)
+        program.state = _flow_execution_agent_owner(agent)
+        program.options = program.state["options"]
+        return program
+
     def owned_worker_factory(self):
         if self.execution_context is not None: return None
         factories = {}
@@ -802,7 +809,12 @@ def _core_flow_now():
 
 
 def _core_flow_forward_rewrite(owner, client, values, options, specs):
-    nodes = [{**spec, "program": ax(spec["signature"])} for spec in specs]
+    nodes = []
+    for spec in specs:
+        program = ax(spec["signature"])
+        if examples := spec.get("examples"):
+            program.set_examples(examples)
+        nodes.append({**spec, "program": program})
     return _flow_execution_synthetic_forward(owner, client, values, options, nodes)
 
 

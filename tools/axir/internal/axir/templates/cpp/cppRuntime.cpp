@@ -2367,6 +2367,8 @@ Value Core::flow_forward_rewrite(Value owner, Value client, Value values, Value 
   Value nodes = Value::array();
   for (const auto& spec : Core::iter(specs)) {
     programs.push_back(std::make_unique<AxGen>(Core::parse_signature(Core::get(spec, "signature"))));
+    const auto examples = Core::get(spec, "examples");
+    if (Core::truthy(examples)) programs.back()->set_examples(examples);
     Value node = Core::map_merge(Value::object(), spec);
     Core::set(node, "program", Core::agent_stage_ref(*programs.back()));
     Core::append(nodes, node);

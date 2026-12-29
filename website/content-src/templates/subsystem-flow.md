@@ -288,6 +288,23 @@ Use paths from the run trace to assign models for a single call. In TypeScript, 
 
 Python, Go, Java, C++ and Rust also search and save plans, try supported graph rewrites, and bind named model choices. Use the execution-plan example above for each language’s API.
 
+### Try a shorter run for a read-only agent
+
+If a three-stage agent often answers the same kind of question, Ax can try
+teaching one generator to answer it in one model call. Give Ax a separate
+set of teacher examples. It runs the full agent on them and uses examples
+from the most common successful run. Ax recommends the shorter run only if
+it meets your quality target and improves your chosen metric on fresh
+validation examples. If the shorter answer fails your guard, Ax uses the
+full agent for that request.
+
+In Python, Go, Java, C++ and Rust, use the agent’s execution flow with
+`createProgram`, `specializationExamples` and `specialize.stateless`.
+Return a fresh agent execution flow from the factory for each evaluation.
+Keep the returned `demos` with your local bindings. They stay out of the
+saved plan and go into the specialist’s prompt. Use this only for read-only
+tasks that can be answered from the supplied inputs.
+
 ### Use a decision model before and after generation
 
 A question about a code change might need a coding model. A long investigation might need a stronger reasoning model. To try this in TypeScript, add one `decisionModel` and a `routing` policy to the bindings passed to both `optimize` and `axApplyExecutionPlan`. Only named services are eligible. If no route clears the threshold or the top scores tie, the original model handles the request.

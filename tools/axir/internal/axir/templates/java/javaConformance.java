@@ -2115,7 +2115,13 @@ public final class Conformance {
 
   static void runFlow(Map<String, Object> fixture) {
     if ("execution_search".equals(fixture.get("operation"))) {
-      AxFlow program = buildFlow(fixture);
+      var agentSpec = Core.asMap(fixture.get("agent_execution"));
+      AxFlow.Mapper createProgram = ignored -> {
+        var config = new LinkedHashMap<>(Core.asMap(agentSpec.get("options")));
+        config.put("runtime", new ScriptedCodeRuntime(Core.asList(agentSpec.get("runtime_script"))));
+        return Ax.agent(String.valueOf(agentSpec.get("signature")), config).executionFlow();
+      };
+      AxFlow program = agentSpec.isEmpty() ? buildFlow(fixture) : (AxFlow) createProgram.apply(Map.of());
       var client = new ConformanceScriptedAI(Core.asList(fixture.get("responses")), List.of(), Core.asMap(fixture.get("client_features")));
       var bindings = new LinkedHashMap<>(Core.asMap(fixture.get("execution_search")));
       if (Core.truthy(fixture.get("search_features"))) {
@@ -2140,6 +2146,7 @@ public final class Conformance {
         bindings.put("verification", rule);
       }
       var options = new LinkedHashMap<>(bindings);
+      if (!agentSpec.isEmpty()) options.put("createProgram", createProgram);
       options.put("metric", (AxFlow.Mapper) row -> "correct".equals(Core.get(row.get("output"), "answer", null)) ? 1 : 0);
       options.put("price", (AxFlow.Mapper) report -> Core.asList(report.get("events")).stream()
           .anyMatch(event -> "candidate".equals(Core.get(event, "route", null))
@@ -2152,6 +2159,7 @@ public final class Conformance {
         assertEqual(program.getLogicalExecutionPlan(String.valueOf(bindings.get("revision"))),
             Core.get(saved, "logical", null), "logical plan");
         var input = Core.asMap(fixture.get("apply_input"));
+        if (!agentSpec.isEmpty()) bindings.put("demos", result.get("demos"));
         var call = Map.of("model", "scripted-chat", "executionPlan", saved, "executionBindings", bindings);
         if (fixture.containsKey("expected_deltas")) {
           var deltas = new ArrayList<Map<String,Object>>();
@@ -2184,6 +2192,14 @@ public final class Conformance {
         for (Object index : Core.asList(excluded.get("indices"))) {
           if (Json.stableStringify(client.requests.get(Core.asInt(index))).contains(String.valueOf(excluded.get("text")))) {
             throw new FixtureError("local data leaked into a model request");
+          }
+        }
+      }
+      if (fixture.containsKey("expected_request_includes")) {
+        var required = Core.asMap(fixture.get("expected_request_includes"));
+        for (var index : Core.asList(required.get("indices"))) {
+          if (!Json.stableStringify(client.requests.get(Core.asInt(index))).contains(String.valueOf(required.get("text")))) {
+            throw new FixtureError("private demonstrations missing from the specialist request");
           }
         }
       }

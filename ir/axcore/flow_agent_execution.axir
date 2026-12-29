@@ -216,10 +216,10 @@ module @ax.flow_agent_execution version "0.1" {
       %guarded = core.call intrinsic.and(%replay_safe, %callback)
       core.call @flow_execution_require(%guarded, "Specialization requires a replay-safe guard")
       %required = core.get %limits["requiredPaths"]
-      %protected = core.call intrinsic.truthy(%required)
+      %required_stages = core.call intrinsic.truthy(%required)
       %paths = core.get %bindings["paths"]
       %restricted = core.call intrinsic.is_not_none(%paths)
-      %restricted = core.call intrinsic.or(%protected, %restricted)
+      %restricted = core.call intrinsic.or(%required_stages, %restricted)
       %free = core.call intrinsic.not(%restricted)
       core.call @flow_execution_require(%free, "Specialization cannot replace required or restricted stages")
       %stages = core.get %logical["operations"]
@@ -264,9 +264,15 @@ module @ax.flow_agent_execution version "0.1" {
       %valid = core.call intrinsic.and(%bounded, %present)
       core.call @flow_execution_require(%valid, "Specialization requires matching private demos")
       %support = core.get %rewrite["support"]
+      %support = core.call @flow_execution_number(%support, 9007199254740991.0, "teacher support")
+      %integer = core.call intrinsic.math.floor(%support)
+      %whole = core.call intrinsic.eq(%integer, %support)
       %minimum = core.get %bounds["minSupport"]
       %enough = core.call intrinsic.gte(%support, %minimum)
-      core.call @flow_execution_require(%enough, "Specialization has insufficient teacher support")
+      %consistent = core.call intrinsic.gte(%support, %count)
+      %enough = core.call intrinsic.and(%enough, %consistent)
+      %valid = core.call intrinsic.and(%whole, %enough)
+      core.call @flow_execution_require(%valid, "Specialization has insufficient teacher support")
       %trajectory = core.get %rewrite["trajectory"]
       %observed = core.call intrinsic.truthy(%trajectory)
       core.call @flow_execution_require(%observed, "Specialization requires a teacher trajectory")
@@ -287,7 +293,17 @@ module @ax.flow_agent_execution version "0.1" {
         core.set %identity[%name] = %name
       }
       %spec = core.call @flow_execution_synthetic_spec("specialist", %contract, %identity)
-      core.set %spec["examples"] = %demos
+      %outputs = core.get %contract["output_fields"]
+      %examples = core.list
+      core.for %demo in %demos {
+        %input = core.call @flow_project_fields(%fields, %demo, "input")
+        %output = core.call @flow_project_fields(%outputs, %demo, "output")
+        %example = core.map
+        core.set %example["input"] = %input
+        core.set %example["output"] = %output
+        core.append %examples, %example
+      }
+      core.set %spec["examples"] = %examples
       %specs = core.list
       core.append %specs, %spec
       core.return %specs
@@ -306,6 +322,9 @@ module @ax.flow_agent_execution version "0.1" {
       core.set %collect["_ax_capture_teacher"] = true
       %measured = core.call @flow_execution_measure(%flow, %client, %plan, %collect, %teacher, %counter)
       %rows = core.get %measured["observations"]
+      %logical = core.get %plan["logical"]
+      %operations = core.get %logical["operations"]
+      %stages = core.call @flow_execution_targets(%operations)
       %limits = core.get %plan["constraints"]
       %min_quality = core.get %limits["minQuality"]
       %max_demos = core.get %bounds["maxDemos"]
@@ -324,9 +343,8 @@ module @ax.flow_agent_execution version "0.1" {
             %status = core.get %event["status"]
             %completed = core.call intrinsic.eq(%status, "completed")
             %path = core.get %event["path"]
-            %known = core.call intrinsic.contains(%trajectory, %path)
-            %fresh = core.call intrinsic.not(%known)
-            %kept = core.call intrinsic.and(%completed, %fresh)
+            %known = core.call intrinsic.map.contains(%stages, %path)
+            %kept = core.call intrinsic.and(%completed, %known)
             core.if %kept { core.append %trajectory, %path }
           }
           %nonempty = core.call intrinsic.truthy(%trajectory)

@@ -1482,9 +1482,7 @@ module @ax.flow_execution version "0.1" {
       %features = core.get %bindings["features"]
       %fit = core.call intrinsic.is_not_none(%features)
       %has_trials = core.call intrinsic.truthy(%observed_trials)
-      %can_fit = core.call intrinsic.and(%fit, %has_trials)
-      %router_fit = core.call intrinsic.not(%teaching)
-      %try_router = core.call intrinsic.and(%can_fit, %router_fit)
+      %try_router = core.call intrinsic.and(%fit, %has_trials)
       core.if %try_router {
         %fitted = core.call @flow_execution_fit_router(%baseline_sample, %observed_trials, %training, %base, %features, %valid_leaf)
         %router = core.get %fitted["router"]
@@ -1532,11 +1530,20 @@ module @ax.flow_execution version "0.1" {
           core.set %out["status"] = "recommended"
           core.set %out["plan"] = %winner
           %physical = core.get %winner["physical"]
-          %strategy = core.get %physical["default"]
-          %rewrite = core.get %strategy["rewrite"]
-          %kind = core.get %rewrite["kind"]
-          %needs_demos = core.call intrinsic.eq(%kind, "specialize")
-          core.if %needs_demos { core.set %out["demos"] = %demos }
+          %router = core.get %physical["router"]
+          %strategies = core.list
+          %default_strategy = core.get %physical["default"]
+          core.append %strategies, %default_strategy
+          %low = core.get %router["low"]
+          core.append %strategies, %low
+          %high = core.get %router["high"]
+          core.append %strategies, %high
+          core.for %strategy in %strategies {
+            %rewrite = core.get %strategy["rewrite"]
+            %kind = core.get %rewrite["kind"]
+            %needs_demos = core.call intrinsic.eq(%kind, "specialize")
+            core.if %needs_demos { core.set %out["demos"] = %demos }
+          }
         }
         %reason = core.get %choice["reason"]
         core.if %covered {} else { %reason = core.let "unobserved path" }

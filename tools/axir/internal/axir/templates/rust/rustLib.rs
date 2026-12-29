@@ -6944,6 +6944,14 @@ pub(crate) fn agent_with_core_options(spec: &str, options: CoreValue) -> AxResul
 }
 
 impl AxAgent {
+    /// Use this agent as the original for a saved execution plan.
+    pub fn into_execution_flow(self) -> AxResult<AxFlow> {
+        let runtime_hooks = self.runtime_hooks.clone();
+        let state = _flow_execution_agent_owner(&[AgentHost::new(self)])?;
+        init_flow_namespace(&state);
+        Ok(AxFlow { state, execution_context: None, runtime_hooks })
+    }
+
     pub fn with_child_agent(mut self, namespace: &str, name: &str, child: AxAgent) -> AxResult<Self> {
         let child_signature = core_get(&child.state, &CoreValue::from("signature"), CoreValue::Null);
         let options = core_deep_clone(&self.configured_options);
@@ -8230,6 +8238,7 @@ pub struct AxExecutionBindings {
     pub routing_query: Option<AxExecutionCallback>,
     pub verification_evidence: Option<AxExecutionCallback>,
     pub on_route: Option<AxExecutionCallback>,
+    pub create_program: Option<Box<dyn Fn(Value) -> AxResult<AxFlow>>>,
 }
 
 impl From<AxExecutionCallbacks> for AxExecutionBindings {
@@ -8635,8 +8644,16 @@ impl AxFlow {
         if let Some(price) = price {
             core_set(&options, CoreValue::from("price"), flow_callback(price))?;
         }
+        let mut callbacks = callbacks.into();
+        if let Some(factory) = callbacks.create_program.take() {
+            let host = SearchCallbackHost {
+                label: "ExecutionProgramFactory",
+                f: Box::new(move |args| factory(core_value_to_json(&core_arg(args, 0))).map(FlowHost::new)),
+            };
+            core_set(&options, CoreValue::from("createProgram"), CoreValue::Host(Rc::new(host)))?;
+        }
         let bindings = core_get(&options, &CoreValue::from("bindings"), options.clone());
-        attach_execution_callbacks(&bindings, callbacks.into())?;
+        attach_execution_callbacks(&bindings, callbacks)?;
         let result = with_flow_client(client, || {
             _flow_optimize_execution(&[self.state.clone(), CoreValue::Null, options])
         })?;
@@ -13601,8 +13618,22 @@ fn run_agent_playbook_evolve_fixture(fixture: &Value) -> AxResult<()> {
 
 fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
     if fixture["operation"] == "execution_search" {
-        let state = conformance_build_flow_state(fixture)?;
-        let mut program = AxFlow { state, execution_context: None, runtime_hooks: AxRuntimeHooks::default() };
+        fn build_agent_execution(spec: &Value) -> AxResult<AxFlow> {
+            let signature = spec["signature"].as_str().unwrap_or_default();
+            let runtime = ScriptedCodeRuntime::new(
+                spec["runtime_script"].as_array().cloned().unwrap_or_default(),
+                "JavaScript".into(), String::new());
+            agent_with_options(signature, spec["options"].clone())?
+                .with_runtime(Box::new(runtime))?
+                .into_execution_flow()
+        }
+        let agent_spec = fixture.get("agent_execution");
+        let mut program = if let Some(spec) = agent_spec {
+            build_agent_execution(spec)?
+        } else {
+            let state = conformance_build_flow_state(fixture)?;
+            AxFlow { state, execution_context: None, runtime_hooks: AxRuntimeHooks::default() }
+        };
         let features = fixture.get("client_features").cloned().unwrap_or_else(router_default_features);
         let mut client = FixtureClient::scripted(
             fixture["responses"].as_array().cloned().unwrap_or_default(), features);
@@ -13627,6 +13658,9 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
                 Some(Box::new(|row| json!(row["output"].to_string())))
             } else { None },
             on_route: None,
+            create_program: agent_spec.cloned().map(|spec| -> Box<dyn Fn(Value) -> AxResult<AxFlow>> {
+                Box::new(move |_| build_agent_execution(&spec))
+            }),
         };
         let routed = bindings.get("routing").is_some();
         let result = program.optimize_execution_with_callbacks(
@@ -13646,7 +13680,10 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
                 .map_err(|error| AxError::new("fixture", error.to_string()))?;
             let logical = program.get_logical_execution_plan(bindings["revision"].as_str().unwrap_or(""))?;
             expect_json_equal("logical plan", &logical, &saved["logical"])?;
-            let call = json!({"model": "scripted-chat", "executionPlan": saved, "executionBindings": bindings});
+            let mut call = json!({"model": "scripted-chat", "executionPlan": saved, "executionBindings": bindings});
+            if agent_spec.is_some() {
+                call["executionBindings"]["demos"] = result["demos"].clone();
+            }
             if let Some(expected) = fixture.get("expected_deltas") {
                 let deltas = Rc::new(RefCell::new(Vec::new()));
                 let sink = deltas.clone();
@@ -13682,6 +13719,17 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
                     .ok_or_else(|| AxError::new("fixture", "missing execution request"))?;
                 if request.to_string().contains(text) {
                     return Err(AxError::new("fixture", "local data leaked into a model request"));
+                }
+            }
+        }
+        if let Some(required) = fixture.get("expected_request_includes") {
+            let text = required["text"].as_str().unwrap_or_default();
+            for index in required["indices"].as_array().into_iter().flatten() {
+                let index = index.as_u64().unwrap_or_default() as usize;
+                let request = client.requests.get(index)
+                    .ok_or_else(|| AxError::new("fixture", "missing execution request"))?;
+                if !request.to_string().contains(text) {
+                    return Err(AxError::new("fixture", "private demonstrations missing from the specialist request"));
                 }
             }
         }
@@ -28118,6 +28166,7 @@ impl CoreHost for AgentHost {
                     .forward_with_options(&mut client, values, options)?;
                 Ok(core_value_from_json(&output))
             }
+            "agent_execution_state" => Ok(self.agent.borrow().state.clone()),
             "get_chat_log" => Ok(core_value_from_json(&Value::Array(self.agent.borrow().get_chat_log()))),
             "signature_text" => {
                 let signature = core_get(&self.agent.borrow().state, &CoreValue::from("signature"), CoreValue::Null);
@@ -28314,6 +28363,11 @@ fn core_flow_nested_state(args: &[CoreValue]) -> AxResult<CoreValue> {
     Ok(core_host_try(&program, "execution_state", &[]).and_then(Result::ok).unwrap_or(CoreValue::Null))
 }
 
+fn core_flow_agent_state(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let agent = core_arg(args, 0);
+    Ok(core_host_try(&agent, "agent_execution_state", &[]).and_then(Result::ok).unwrap_or(CoreValue::Null))
+}
+
 fn core_flow_now(_args: &[CoreValue]) -> AxResult<CoreValue> {
     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     Ok(CoreValue::Num(EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as f64))
@@ -28323,8 +28377,13 @@ fn core_flow_forward_rewrite(args: &[CoreValue]) -> AxResult<CoreValue> {
     let mut nodes = Vec::new();
     for spec in core_iter(&core_arg(args, 4))? {
         let signature = core_get(&spec, &CoreValue::from("signature"), CoreValue::Null).text();
+        let examples = core_value_to_json(&core_get(&spec, &CoreValue::from("examples"), CoreValue::Null));
+        let mut program = ax(&signature)?;
+        if let Value::Array(examples) = examples {
+            program.set_examples(examples);
+        }
         let node = core_map_merge(&[CoreValue::new_map(), spec])?;
-        core_set(&node, CoreValue::from("program"), GenHost::new(ax(&signature)?))?;
+        core_set(&node, CoreValue::from("program"), GenHost::new(program))?;
         nodes.push(node);
     }
     _flow_execution_synthetic_forward(&[

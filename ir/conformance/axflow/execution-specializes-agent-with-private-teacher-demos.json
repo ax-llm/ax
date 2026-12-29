@@ -1,0 +1,459 @@
+{
+  "kind": "flow",
+  "name": "execution-specializes-agent-with-private-teacher-demos",
+  "operation": "execution_search",
+  "agent_execution": {
+    "signature": "question:string -> answer:string",
+    "options": {
+      "directResponse": "off",
+      "maxTurns": 3
+    },
+    "runtime_script": [
+      {
+        "expected_code": "final(\"Answer the question\", {})",
+        "result": {
+          "type": "final",
+          "args": [
+            "Answer the question",
+            {}
+          ]
+        }
+      },
+      {
+        "expected_code": "final(\"Answer the question\", {})",
+        "result": {
+          "type": "final",
+          "args": [
+            "Answer the question",
+            {}
+          ]
+        }
+      }
+    ]
+  },
+  "execution_search": {
+    "revision": "v1",
+    "replaySafe": true,
+    "examples": [
+      {
+        "input": {
+          "question": "train 1"
+        }
+      },
+      {
+        "input": {
+          "question": "train 2"
+        }
+      }
+    ],
+    "validationExamples": [
+      {
+        "input": {
+          "question": "test 1"
+        }
+      },
+      {
+        "input": {
+          "question": "test 2"
+        }
+      }
+    ],
+    "specializationExamples": [
+      {
+        "input": {
+          "question": "private teacher 1"
+        }
+      },
+      {
+        "input": {
+          "question": "private teacher 2"
+        }
+      }
+    ],
+    "specialize": {
+      "stateless": true
+    },
+    "constraints": {
+      "minQuality": 1,
+      "maxQualityRegression": 0
+    },
+    "budget": {
+      "maxEvaluations": 14
+    },
+    "objective": "tokens",
+    "escalation": {
+      "replaySafe": true
+    },
+    "forwardOptions": {
+      "model": "scripted-chat"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: discarded",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    },
+    {
+      "content": "Answer: correct",
+      "usage": {
+        "prompt_tokens": 19,
+        "completion_tokens": 1,
+        "total_tokens": 20
+      }
+    }
+  ],
+  "expected_search": {
+    "status": "recommended",
+    "evaluations": 10,
+    "training": {
+      "baseline": {
+        "tokens": 60
+      },
+      "selected": {
+        "tokens": 20
+      }
+    },
+    "validation": {
+      "baseline": {
+        "tokens": 60
+      },
+      "selected": {
+        "tokens": 20
+      }
+    },
+    "plan": {
+      "version": 1,
+      "physical": {
+        "default": {
+          "rewrite": {
+            "kind": "specialize",
+            "trajectory": [
+              "root/distiller",
+              "root/executor",
+              "root/responder"
+            ],
+            "support": 2
+          }
+        }
+      }
+    },
+    "demos": [
+      {
+        "question": "private teacher 1",
+        "answer": "correct"
+      },
+      {
+        "question": "private teacher 2",
+        "answer": "correct"
+      }
+    ]
+  },
+  "expected_request_models": [
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat"
+  ],
+  "expected_request_includes": {
+    "indices": [
+      22
+    ],
+    "text": "private teacher 1"
+  },
+  "apply_input": {
+    "question": "needs original"
+  },
+  "expected_deltas": [
+    {
+      "version": 1,
+      "index": 0,
+      "delta": {
+        "answer": "correct"
+      }
+    }
+  ],
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/optimization.ts",
+      "src/ax/flow/executionPlan.ts"
+    ],
+    "name": "execution-specializes-agent-with-private-teacher-demos",
+    "observed": {
+      "result": {
+        "status": "recommended",
+        "evaluations": 10,
+        "training": {
+          "baseline": {
+            "tokens": 60
+          },
+          "selected": {
+            "tokens": 20
+          }
+        },
+        "validation": {
+          "baseline": {
+            "tokens": 60
+          },
+          "selected": {
+            "tokens": 20
+          }
+        },
+        "plan": {
+          "version": 1,
+          "physical": {
+            "default": {
+              "rewrite": {
+                "kind": "specialize",
+                "trajectory": [
+                  "root/distiller",
+                  "root/executor",
+                  "root/responder"
+                ],
+                "support": 2
+              }
+            }
+          }
+        },
+        "demos": [
+          {
+            "question": "private teacher 1",
+            "answer": "correct"
+          },
+          {
+            "question": "private teacher 2",
+            "answer": "correct"
+          }
+        ]
+      },
+      "deltas": [
+        {
+          "version": 1,
+          "index": 0,
+          "delta": {
+            "answer": "correct"
+          }
+        }
+      ]
+    }
+  }
+}

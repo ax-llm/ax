@@ -2208,7 +2208,9 @@ func _core_flow_forward_rewrite(owner, client, values, options, specs Value) (Va
 	nodes := Array()
 	for _, spec := range coreIter(specs) {
 		node := cloneMap(asMap(spec))
-		node["program"] = NewAx(display(node["signature"]), nil)
+		program := NewAx(display(node["signature"]), nil)
+		program.Examples = node["examples"]
+		node["program"] = program
 		nodes = append(nodes, node)
 	}
 	return _flow_execution_synthetic_forward(owner, client, values, options, nodes)
@@ -17435,7 +17437,19 @@ var conformanceNodeControl Value
 
 func runConformanceFlow(fixture map[string]Value) {
 	if display(coreGet(fixture, "operation", "")) == "execution_search" {
-		flow := conformanceBuildFlow(fixture)
+		var flow *AxFlow
+		var createProgram func(Value) Value
+		if spec := fixture["agent_execution"]; spec != nil {
+			createProgram = func(_ Value) Value {
+				config := cloneMap(asMap(coreGet(spec, "options", nil)))
+				config["runtime"] = newConformanceScriptedCodeRuntime(coreGet(spec, "runtime_script", nil), nil)
+				owner := NewAgent(display(coreGet(spec, "signature", "")), config)
+				return mustCore(owner.ExecutionFlow())
+			}
+			flow = createProgram(nil).(*AxFlow)
+		} else {
+			flow = conformanceBuildFlow(fixture)
+		}
 		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array())), Features: asMap(fixture["client_features"])}
 		bindings := cloneMap(asMap(fixture["execution_search"]))
 		if coreTruthy(fixture["search_features"]) {
@@ -17466,6 +17480,9 @@ func runConformanceFlow(fixture map[string]Value) {
 			bindings["verification"] = rule
 		}
 		options := cloneMap(bindings)
+		if createProgram != nil {
+			options["createProgram"] = createProgram
+		}
 		options["metric"] = func(row Value) Value {
 			if display(coreGet(coreGet(row, "output", nil), "answer", nil)) == "correct" { return 1 }
 			return 0
@@ -17487,6 +17504,9 @@ func runConformanceFlow(fixture map[string]Value) {
 			logical, err := flow.GetLogicalExecutionPlan(display(bindings["revision"]))
 			assertEqual(mustCore(logical, err), coreGet(saved, "logical", nil), "logical plan")
 			call := Object("model", "scripted-chat", "executionPlan", saved, "executionBindings", bindings)
+			if createProgram != nil {
+				bindings["demos"] = coreGet(result, "demos", nil)
+			}
 			if expected, ok := fixture["expected_deltas"]; ok {
 				deltas := Array()
 				var streamError error
@@ -17525,6 +17545,14 @@ func runConformanceFlow(fixture map[string]Value) {
 				request := client.Requests[int(num(index))]
 				if strings.Contains(stableStringify(request), display(coreGet(excluded, "text", nil))) {
 					panic("local data leaked into a model request")
+				}
+			}
+		}
+		if required, ok := fixture["expected_request_includes"]; ok {
+			for _, index := range coreIter(coreGet(required, "indices", nil)) {
+				request := client.Requests[int(num(index))]
+				if !strings.Contains(stableStringify(request), display(coreGet(required, "text", nil))) {
+					panic("private demonstrations missing from the specialist request")
 				}
 			}
 		}

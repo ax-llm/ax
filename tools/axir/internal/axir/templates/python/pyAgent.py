@@ -1899,12 +1899,9 @@ class AxAgent:
 
     def execution_flow(self):
         """Use the shared execution plan API for this agent."""
-        from .flow import AxFlow, _flow_execution_agent_owner
+        from .flow import AxFlow
 
-        program = AxFlow()
-        program.state = _flow_execution_agent_owner(self)
-        program.options = program.state["options"]
-        return program
+        return AxFlow._from_agent(self)
 
     def set_instruction(self, instruction: str):
         composed = _agent_set_instruction(self.state, str(instruction or ""))

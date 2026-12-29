@@ -132,6 +132,38 @@ Keep the decision service and callbacks in local bindings. Plans record
 fingerprints of criteria and thresholds. Search includes decision calls
 in usage, latency, and caller-supplied pricing.
 
+### Specialize a read-only agent
+
+Use an agent’s execution flow to search the same versioned plans across
+its distiller, executor and responder. The original still runs through
+the agent’s existing pipeline. To let search try one generator in its
+place, set `specialize: {stateless: true}` and supply independent
+`specializationExamples`. Use this option for read-only requests the
+single generator can answer from the public inputs alone.
+
+Provide a `createProgram(input)` callback that returns an execution flow
+for a fresh agent on each evaluation. The teacher examples must be
+separate from the search and validation examples. Ax groups successful
+teacher runs by their completed stages and uses the biggest group with
+at least `minSupport` successes. The defaults are two successes and at
+most four demonstrations. The candidate must beat the original on
+separate validation examples.
+
+Specialization requires a replay-safe acceptance guard. Keep the original
+when any stage is pinned or required. Pass the returned `demos` back in
+local `executionBindings` when applying a recommended specialist plan.
+The saved plan contains a fingerprint of the demonstrations. The specialist
+receives them as examples in its prompt. If the guard rejects its answer,
+Ax runs the original once and releases only that result.
+
+| SDK | Get an execution flow from an agent |
+| --- | --- |
+| Python | `agent.execution_flow()` |
+| Go | `agent.ExecutionFlow()` |
+| Java | `agent.executionFlow()` |
+| C++ | `agent.execution_flow()`, with the agent kept alive for the flow’s lifetime |
+| Rust | `agent.into_execution_flow()`, with the factory passed via `AxExecutionBindings.create_program` |
+
 ### Selecting a measured execution plan
 
 `flow_select_execution` compares aggregate scores from an equal number of
