@@ -313,8 +313,8 @@ module @ax.flow_execution version "0.1" {
     attr core_kind = "func"
     attr emit_module = "flow"
     attr private = true
-    type signature = "(json, json, json, json, bool) -> json throws"
-    body @entry(%logical: json, %strategy: json, %objective: json, %constraints: json, %guarded: bool) {
+    type signature = "(json, json, json, json, bool, json) -> json throws"
+    body @entry(%logical: json, %strategy: json, %objective: json, %constraints: json, %guarded: bool, %verification: json) {
       %artifact = core.map
       %physical = core.map
       %normalized = core.call intrinsic.json.stable_stringify(%logical)
@@ -325,6 +325,8 @@ module @ax.flow_execution version "0.1" {
       core.set %artifact["objective"] = %objective
       core.set %artifact["constraints"] = %constraints
       core.set %artifact["guarded"] = %guarded
+      %verified = core.call intrinsic.is_not_none(%verification)
+      core.if %verified { core.set %artifact["verificationHash"] = %verification }
       core.set %physical["default"] = %strategy
       core.set %artifact["physical"] = %physical
       %copy = core.call @flow_execution_copy(%artifact)
@@ -454,6 +456,7 @@ module @ax.flow_execution version "0.1" {
       core.append %allowed_keys, "rewrite"
       core.append %allowed_keys, "models"
       core.append %allowed_keys, "decisions"
+      core.append %allowed_keys, "routing"
       core.for %key in %keys {
         %allowed_key = core.call intrinsic.contains(%allowed_keys, %key)
         %message = core.call intrinsic.string.format("Unknown execution strategy option {}", %key)
@@ -509,6 +512,29 @@ module @ax.flow_execution version "0.1" {
       core.set %result["changed"] = %different
       core.set %result["omit"] = %omit
       core.set %result["specs"] = %specs
+      %routing = core.get %strategy["routing"]
+      %is_dynamic = core.call intrinsic.is_not_none(%routing)
+      core.if %is_dynamic {
+        %unused_routes = core.call intrinsic.not(%any)
+        %unmodified = core.call intrinsic.and(%original, %unused_routes)
+        core.call @flow_execution_require(%unmodified, "Decision routing requires the original strategy")
+        %allowed = core.call @flow_execution_decision_metadata(%bindings)
+        %trusted = core.call intrinsic.json.stable_stringify(%allowed)
+        %saved = core.call intrinsic.json.stable_stringify(%routing)
+        %matches = core.call intrinsic.eq(%trusted, %saved)
+        core.call @flow_execution_require(%matches, "Execution routing mismatch")
+        %path = core.get %routing["path"]
+        %names = core.get %routing["names"]
+        %alternate = core.map
+        core.for %name in %names {
+          %assignment = core.map
+          core.set %assignment[%path] = %name
+          %route = core.call @flow_execution_bind_routes(%assignment, %models, %targets, %paths, false, %empty)
+          core.set %alternate[%name] = %route
+        }
+        core.set %result["routing"] = %routing
+        core.set %result["alternate"] = %alternate
+      }
       core.return %result
     }
   }
@@ -692,9 +718,8 @@ module @ax.flow_execution version "0.1" {
       core.call @flow_check_abort(%options, "execution plan")
       %plan = core.call @flow_execution_copy(%artifact)
       %binding = core.get %options["executionBindings"]
-      %verification = core.get %plan["verificationHash"]
-      %unverified = core.call intrinsic.is_none(%verification)
-      core.call @flow_execution_require(%unverified, "Execution verification bindings are required")
+      %verification = core.get %binding["verification"]
+      %verified = core.call intrinsic.is_not_none(%verification)
       %revision = core.get %binding["revision"]
       %logical = core.call @flow_logical_execution_plan(%flow, %revision)
       %current = core.call intrinsic.json.stable_stringify(%logical)
@@ -709,6 +734,10 @@ module @ax.flow_execution version "0.1" {
       %compatible = core.call intrinsic.and(%same, %matches)
       %valid = core.call intrinsic.and(%compatible, %v1)
       core.call @flow_execution_require(%valid, "Execution plan version, revision or graph mismatch")
+      %bound_hash = core.call @flow_execution_verification_hash(%binding)
+      %saved_hash = core.get %plan["verificationHash"]
+      %same_checks = core.call intrinsic.eq(%bound_hash, %saved_hash)
+      core.call @flow_execution_require(%same_checks, "Execution verification mismatch")
       %steps = core.get %logical["operations"]
       %targets = core.call @flow_execution_targets(%steps)
       %limits = core.get %plan["constraints"]
@@ -739,7 +768,10 @@ module @ax.flow_execution version "0.1" {
       core.if %has_router {
         %changed = core.get %prepared["changed"]
         %original = core.call intrinsic.not(%changed)
-        core.call @flow_execution_require(%original, "Execution router requires an original fallback")
+        %alternates = core.get %prepared["alternate"]
+        %fixed = core.call intrinsic.is_none(%alternates)
+        %fallback_is_original = core.call intrinsic.and(%original, %fixed)
+        core.call @flow_execution_require(%fallback_is_original, "Execution router requires an original fallback")
         %prepared = core.call @flow_execution_route(%router, %prepared, %binding, %logical, %targets, %limits, %values)
       }
       %observation = core.get %options["_ax_execution_observation"]
@@ -755,31 +787,60 @@ module @ax.flow_execution version "0.1" {
       core.call intrinsic.map.delete(%call, "executionBindings")
       core.call intrinsic.map.delete(%call, "_ax_flow_cache_lookup")
       core.set %call["_ax_bypass_result_cache"] = true
+      %decision_name = core.call @flow_execution_select_decision(%client, %binding, %values, %call, %prepared)
       %required = core.get %limits["requiredPaths"] default %empty_list
       %changed = core.get %prepared["changed"]
       %check = core.call intrinsic.and(%guarded, %changed)
       %has_required = core.call intrinsic.truthy(%required)
-      %buffered = core.call intrinsic.or(%has_required, %check)
+      %pre_delivery = core.call intrinsic.or(%has_required, %check)
+      %buffered = core.call intrinsic.or(%pre_delivery, %verified)
       core.if %buffered { core.call intrinsic.map.delete(%call, "_ax_flow_stream_sink") }
       %output = core.call @flow_execute_prepared_plan(%flow, %client, %values, %call, %prepared, %required)
+      %routed_by_decision = core.call intrinsic.is_not_none(%decision_name)
+      %measure_route = core.call intrinsic.and(%measured, %routed_by_decision)
+      core.if %measure_route {
+        %routing = core.get %prepared["routing"]
+        %assigned_path = core.get %routing["path"]
+        %report = core.get %flow["last_run_report"]
+        %covered = core.call @flow_execution_covered(%report, %assigned_path, "candidate")
+        core.if %covered { core.set %observation["decisionChoice"] = %decision_name }
+      }
+      %inspect = core.call intrinsic.or(%check, %verified)
+      core.if %inspect {} else { core.return %output }
+      %row = core.call @flow_execution_guard_row(%values, %output)
+      %rejected = core.let false
       core.if %check {
-        %input_copy = core.call @flow_execution_copy(%values)
-        %output_copy = core.call @flow_execution_copy(%output)
-        %row = core.map
-        core.set %row["input"] = %input_copy
-        core.set %row["output"] = %output_copy
         %callback = core.get %guard["accept"]
         %result = core.call intrinsic.object.call_method(%callback, "call", %row)
         %accepted = core.call intrinsic.eq(%result, true)
+        %rejected = core.call intrinsic.not(%accepted)
         core.call @flow_check_abort(%call, "execution guard")
-        core.if %accepted {} else {
-          %on_escalate = core.get %binding["onEscalate"]
-          %notify = core.call intrinsic.is_not_none(%on_escalate)
-          core.if %notify { core.call intrinsic.object.call_method(%on_escalate, "call", %row) }
-          %baseline = core.call @flow_execution_original()
-          %original_run = core.call @flow_execution_prepare(%baseline, %binding, %logical, %targets, %limits)
-          %output = core.call @flow_execute_prepared_plan(%flow, %client, %values, %call, %original_run, %required)
+      }
+      %still_eligible = core.call intrinsic.not(%rejected)
+      %verify_draft = core.call intrinsic.and(%still_eligible, %verified)
+      core.if %verify_draft {
+        %fresh = core.call @flow_execution_guard_row(%values, %output)
+        %accepted = core.call @flow_execution_verify_output(%client, %binding, %fresh, %call, %verification)
+        %rejected = core.call intrinsic.not(%accepted)
+        core.if %rejected {
+          %failure = core.get %verification["onFailure"]
+          %retry = core.call intrinsic.eq(%failure, "escalate")
+          %can_retry = core.call intrinsic.and(%retry, %changed)
+          core.call @flow_execution_require(%can_retry, "Output verification failed")
         }
+      }
+      core.if %rejected {} else { core.return %output }
+      %on_escalate = core.get %binding["onEscalate"]
+      %notify = core.call intrinsic.is_not_none(%on_escalate)
+      core.if %notify { core.call intrinsic.object.call_method(%on_escalate, "call", %row) }
+      core.call @flow_check_abort(%call, "execution escalation")
+      %baseline = core.call @flow_execution_original()
+      %original_run = core.call @flow_execution_prepare(%baseline, %binding, %logical, %targets, %limits)
+      %output = core.call @flow_execute_prepared_plan(%flow, %client, %values, %call, %original_run, %required)
+      core.if %verified {
+        %fresh = core.call @flow_execution_guard_row(%values, %output)
+        %accepted = core.call @flow_execution_verify_output(%client, %binding, %fresh, %call, %verification)
+        core.call @flow_execution_require(%accepted, "Output verification failed")
       }
       core.return %output
     }
@@ -845,6 +906,17 @@ module @ax.flow_execution version "0.1" {
     type signature = "(json, json, json, json, i64) -> list<json> throws"
     body @entry(%logical: json, %targets: json, %bindings: json, %limits: json, %max: i64) {
       %strategies = core.list
+      %routing = core.call @flow_execution_decision_metadata(%bindings)
+      %choices = core.call intrinsic.is_not_none(%routing)
+      core.if %choices {
+        %strategy = core.call @flow_execution_original()
+        core.set %strategy["routing"] = %routing
+        core.call @flow_execution_prepare(%strategy, %bindings, %logical, %targets, %limits)
+        core.append %strategies, %strategy
+      }
+      %count = core.call intrinsic.len(%strategies)
+      %full = core.call intrinsic.gte(%count, %max)
+      core.if %full { core.return %strategies }
       %omit = core.call @flow_execution_reduction(%logical, %bindings, %limits)
       %reduces = core.call intrinsic.truthy(%omit)
       core.if %reduces {
@@ -1130,6 +1202,7 @@ module @ax.flow_execution version "0.1" {
       %has_price = core.let true
       %times = core.list
       %events = core.list
+      %selected_models = core.list
       core.for %observation in %observations {
         %quality = core.get %observation["quality"]
         %quality_sum = core.call intrinsic.add(%quality_sum, %quality)
@@ -1146,6 +1219,9 @@ module @ax.flow_execution version "0.1" {
         core.append %times, %duration
         %progress = core.get %observation["events"]
         core.for %event in %progress { core.append %events, %event }
+        %choice = core.get %observation["decisionChoice"]
+        %named = core.call intrinsic.is_not_none(%choice)
+        core.if %named { core.append %selected_models, %choice }
       }
       %score = core.map
       %quality = core.call intrinsic.div(%quality_sum, %count)
@@ -1162,6 +1238,7 @@ module @ax.flow_execution version "0.1" {
       %result = core.map
       core.set %result["score"] = %score
       core.set %result["events"] = %events
+      core.set %result["decisionChoices"] = %selected_models
       core.return %result
     }
   }
@@ -1172,6 +1249,16 @@ module @ax.flow_execution version "0.1" {
     attr private = true
     type signature = "(json, json) -> bool"
     body @entry(%strategy: json, %row: json) {
+      %routing = core.get %strategy["routing"]
+      %dynamic = core.call intrinsic.is_not_none(%routing)
+      core.if %dynamic {
+        %names = core.get %routing["names"]
+        %used = core.get %row["decisionChoices"]
+        core.for %name in %names {
+          %observed = core.call intrinsic.contains(%used, %name)
+          core.if %observed {} else { core.return false }
+        }
+      }
       %models = core.get %strategy["models"]
       %model_paths = core.call intrinsic.map.keys(%models)
       core.for %path in %model_paths {
@@ -1204,6 +1291,10 @@ module @ax.flow_execution version "0.1" {
       %validation = core.get %options["validationExamples"]
       core.call @flow_execution_partitions(%training, %validation)
       %bindings = core.get %options["bindings"] default %options
+      %verification_hash = core.call @flow_execution_verification_hash(%bindings)
+      %verification = core.get %bindings["verification"]
+      %failure = core.get %verification["onFailure"]
+      %replay = core.call intrinsic.eq(%failure, "escalate")
       %revision = core.get %bindings["revision"]
       %logical = core.call @flow_logical_execution_plan(%flow, %revision)
       %operations = core.get %logical["operations"]
@@ -1222,11 +1313,12 @@ module @ax.flow_execution version "0.1" {
       core.call @flow_execution_require(%has_metric, "Execution search requires a metric callback")
       %escalation = core.get %bindings["escalation"]
       %guarded = core.call intrinsic.is_not_none(%escalation)
+      %may_retry = core.call intrinsic.or(%guarded, %replay)
       %batch = core.call intrinsic.len(%training)
       %validation_rows = core.call intrinsic.len(%validation)
       %candidate_cost = core.let %batch
       %reserve = core.call intrinsic.mul(%validation_rows, 2)
-      core.if %guarded {
+      core.if %may_retry {
         %candidate_cost = core.call intrinsic.mul(%batch, 2)
         %reserve = core.call intrinsic.mul(%validation_rows, 3)
       }
@@ -1256,7 +1348,7 @@ module @ax.flow_execution version "0.1" {
       core.set %counter["evaluations"] = 0
       core.set %counter["max"] = %max
       %original = core.call @flow_execution_original()
-      %base = core.call @flow_execution_artifact(%logical, %original, %objective, %limits, %guarded)
+      %base = core.call @flow_execution_artifact(%logical, %original, %objective, %limits, %guarded, %verification_hash)
       %baseline_sample = core.call @flow_execution_measure(%flow, %client, %base, %options, %training, %counter)
       core.set %baseline_sample["strategy"] = %original
       %reference = core.get %baseline_sample["score"]
@@ -1279,7 +1371,7 @@ module @ax.flow_execution version "0.1" {
         %trial = core.map
         core.set %trial["strategy"] = %strategy
         core.set %trial["eligible"] = false
-        %plan = core.call @flow_execution_artifact(%logical, %strategy, %objective, %limits, %guarded)
+        %plan = core.call @flow_execution_artifact(%logical, %strategy, %objective, %limits, %guarded, %verification_hash)
         core.try {
           %measure = core.call @flow_execution_measure(%flow, %client, %plan, %options, %training, %counter)
           %score = core.get %measure["score"]

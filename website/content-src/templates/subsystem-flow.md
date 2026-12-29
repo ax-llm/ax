@@ -224,6 +224,12 @@ Run the invoice currency example in [Python](/python/examples/flows/#save-an-axf
 model that gets the answers right with fewer tokens. When the search keeps
 the original, the example runs the original workflow.
 
+The example also gives a decision model one question to answer before a
+saved plan returns an answer. It asks whether the currency matches the
+invoice. A rejected draft stays out of the response stream. A repeatable
+workflow can opt into a single retry on the original model, and Ax checks
+that retry too.
+
 ### Apply the same search to an agent
 
 The TypeScript agent runs its distiller, executor and responder through AxFlow for both `forward()` and `streamingForward()`. Streamed answers arrive from the responder. A direct answer marks the executor as skipped. Both modes support `onProgress` and `onRun`.

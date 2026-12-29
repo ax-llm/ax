@@ -2831,6 +2831,247 @@ const writeExecutionSearchFixtures = async () => {
   }
 };
 
+const writeDecisionExecutionFixtures = async () => {
+  const signature = 'question:string -> answer:string';
+  const names = { question: 'question' };
+  const program = flow({ signature })
+    .node('reply', signature)
+    .executeFields('reply', names)
+    .returnsNode('reply');
+  for (const variant of [
+    'routes-or-falls-back',
+    'rechecks-escalation',
+    'blocks-unverified-fallback',
+  ]) {
+    const routing = variant === 'routes-or-falls-back';
+    const blocks = variant === 'blocks-unverified-fallback';
+    const replies: { content: string }[] = [];
+    const requestModels: string[] = [];
+    function record(model: string, content: string) {
+      replies.push({ content });
+      requestModels.push(model);
+    }
+    const scripted = (model: string) =>
+      new AxMockAIService({
+        name: model,
+        features: { functions: false, streaming: false },
+        chatResponse: async (request) => {
+          const text = JSON.stringify(request.chatPrompt);
+          const rejected =
+            text.includes('block delivery') ||
+            (!routing &&
+              model === 'small-model' &&
+              text.includes('production'));
+          const content = rejected ? 'Answer: wrong' : 'Answer: correct';
+          record(model, content);
+          return { results: [{ index: 0, content }] };
+        },
+      });
+    const primary = scripted('scripted-chat');
+    const small = scripted('small-model');
+    const long = scripted('long-model');
+    const judge = ai({
+      name: 'openai-decisions',
+      apiKey: 'fixture',
+      options: {
+        fetch: async (_, request) => {
+          const prompt = String(request?.body);
+          const values = routing
+            ? prompt.includes('tie trial')
+              ? [0.8, 0.8]
+              : prompt.includes('long case train') ||
+                  prompt.includes('long case test')
+                ? [0.9, 0.2]
+                : [0.2, 0.9]
+            : [prompt.includes('wrong') ? 0.1 : 0.9];
+          const answers = values.map((probability, i) => ({
+            name: `check${i}`,
+            type: 'predicate',
+            probability,
+          }));
+          record(
+            'judge-model',
+            JSON.stringify(
+              Object.fromEntries(
+                answers.map(({ name, probability }) => [
+                  name,
+                  { status: 'answered', probability },
+                ])
+              )
+            )
+          );
+          return Response.json({
+            model: 'gpt-6-luna',
+            answers,
+            usage: {
+              input_tokens: 8,
+              output_tokens: 2,
+              total_tokens: 10,
+              input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+              output_tokens_details: { reasoning_tokens: 0 },
+            },
+          });
+        },
+      },
+    });
+    const checks = routing
+      ? { long: 'Is this a long case?', small: 'Is this a short case?' }
+      : { localVerificationId: 'Is the answer supported by the evidence?' };
+    const choices = routing ? { long, small } : { small };
+    const routeBinding = {
+      path: 'root/reply',
+      when: checks,
+      query: (input: { question: string }) => input.question,
+    };
+    const verificationBinding = {
+      checks,
+      onFailure: 'escalate' as const,
+      replaySafe: true as const,
+      evidence: (_input: { question: string }, output: { answer: string }) =>
+        JSON.stringify(output),
+    };
+    const bindings = {
+      revision: 'reply-v1',
+      models: choices,
+      decisionModel: judge,
+      ...(routing
+        ? { routing: routeBinding }
+        : { verification: verificationBinding }),
+    };
+    const examples = (
+      routing ? ['short case train', 'long case train'] : ['train']
+    ).map((question) => ({ input: { question } }));
+    const validationExamples = (
+      routing ? ['short case test', 'long case test'] : ['test']
+    ).map((question) => ({ input: { question } }));
+    const settings = {
+      replaySafe: true as const,
+      examples,
+      validationExamples,
+      objective: 'cost' as const,
+      constraints: { minQuality: 1, requiredPaths: ['root/reply'] },
+      budget: { maxEvaluations: routing ? 8 : 6 },
+    };
+    const result = await axOptimizeExecution(program, {
+      ...bindings,
+      ...settings,
+      ai: primary,
+      metric: (answer) => Number(answer.answer === 'correct'),
+      price: (report) =>
+        report.events.some(
+          (event) =>
+            event.route === 'candidate' || event.path === 'root/routing/check'
+        )
+          ? 1
+          : routing
+            ? 3
+            : 2,
+    });
+    if (!result.plan)
+      throw new Error(
+        `Expected a recommended decision plan for ${variant}: ${JSON.stringify(result)}`
+      );
+    const plan = axApplyExecutionPlan(program, result.plan, bindings);
+    const applyInput = {
+      question: routing
+        ? 'tie trial'
+        : blocks
+          ? 'block delivery'
+          : 'production',
+    };
+    const deltas = [];
+    let streamError: string | undefined;
+    try {
+      for await (const delta of plan.streamingForward(primary, applyInput))
+        deltas.push(delta);
+    } catch (error) {
+      if (!blocks) throw error;
+      streamError = (error as Error).message;
+    }
+    if (blocks && (!streamError || deltas.length))
+      throw new Error('Expected verification to block every delta');
+    const strategy = result.plan.physical.default;
+    const expectedSearch = {
+      status: result.status,
+      evaluations: result.evaluations,
+      validationReason: result.validationReason,
+      training: {
+        baseline: { cost: result.training.baseline.cost },
+        selected: { cost: result.training.selected?.cost },
+      },
+      plan: {
+        version: result.plan.version,
+        physical: {
+          default: {
+            models: strategy.models,
+            decisions: strategy.decisions,
+            ...(strategy.routing
+              ? {
+                  routing: {
+                    path: strategy.routing.path,
+                    names: strategy.routing.names,
+                  },
+                }
+              : {}),
+          },
+        },
+      },
+    };
+    const name = `execution-decisions-${variant}`;
+    writeFixture(flowDir, `${name}.json`, {
+      kind: 'flow',
+      name,
+      operation: 'execution_search',
+      flow_options: { signature },
+      steps: [{ name: 'reply', signature, options: { bindings: names } }],
+      returns_node: 'reply',
+      client_features: { structured_outputs: true },
+      execution_search: {
+        ...settings,
+        revision: bindings.revision,
+        models: routing
+          ? { long: 'long-model', small: 'small-model' }
+          : { small: 'small-model' },
+        decisionModel: 'judge-model',
+        forwardOptions: { model: 'scripted-chat' },
+        ...(routing
+          ? { routing: { path: routeBinding.path, when: checks } }
+          : {
+              verification: {
+                checks,
+                onFailure: verificationBinding.onFailure,
+                replaySafe: true,
+              },
+            }),
+      },
+      responses: replies,
+      expected_search: expectedSearch,
+      expected_request_models: requestModels,
+      apply_input: applyInput,
+      expected_deltas: deltas,
+      expected_stream_error: streamError,
+      ...(!routing
+        ? {
+            expected_request_excludes: {
+              indices: requestModels.flatMap((model, index) =>
+                model === 'judge-model' ? [index] : []
+              ),
+              text: 'localVerificationId',
+            },
+          }
+        : {}),
+      source: {
+        ...source(name, { result: expectedSearch, deltas, streamError }),
+        reference: [
+          'src/ax/flow/decisions.ts',
+          'src/ax/flow/executionPlan.ts',
+          'src/ax/flow/optimization.ts',
+        ],
+      },
+    });
+  }
+};
+
 writeProgramFixtures();
 writePlanFixtures();
 await runSimpleForward();
@@ -2845,5 +3086,6 @@ await writeNodeControlPathFixtures();
 await writeMermaidForwardFixtures();
 await writePublicRuntimeFixtures();
 await writeExecutionSearchFixtures();
+await writeDecisionExecutionFixtures();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

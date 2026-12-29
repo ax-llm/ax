@@ -1,0 +1,227 @@
+{
+  "kind": "flow",
+  "name": "execution-decisions-routes-or-falls-back",
+  "operation": "execution_search",
+  "flow_options": {
+    "signature": "question:string -> answer:string"
+  },
+  "steps": [
+    {
+      "name": "reply",
+      "signature": "question:string -> answer:string",
+      "options": {
+        "bindings": {
+          "question": "question"
+        }
+      }
+    }
+  ],
+  "returns_node": "reply",
+  "client_features": {
+    "structured_outputs": true
+  },
+  "execution_search": {
+    "replaySafe": true,
+    "examples": [
+      {
+        "input": {
+          "question": "short case train"
+        }
+      },
+      {
+        "input": {
+          "question": "long case train"
+        }
+      }
+    ],
+    "validationExamples": [
+      {
+        "input": {
+          "question": "short case test"
+        }
+      },
+      {
+        "input": {
+          "question": "long case test"
+        }
+      }
+    ],
+    "objective": "cost",
+    "constraints": {
+      "minQuality": 1,
+      "requiredPaths": [
+        "root/reply"
+      ]
+    },
+    "budget": {
+      "maxEvaluations": 8
+    },
+    "revision": "reply-v1",
+    "models": {
+      "long": "long-model",
+      "small": "small-model"
+    },
+    "decisionModel": "judge-model",
+    "forwardOptions": {
+      "model": "scripted-chat"
+    },
+    "routing": {
+      "path": "root/reply",
+      "when": {
+        "long": "Is this a long case?",
+        "small": "Is this a short case?"
+      }
+    }
+  },
+  "responses": [
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.2},\"check1\":{\"status\":\"answered\",\"probability\":0.9}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9},\"check1\":{\"status\":\"answered\",\"probability\":0.2}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.2},\"check1\":{\"status\":\"answered\",\"probability\":0.9}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9},\"check1\":{\"status\":\"answered\",\"probability\":0.2}}"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.8},\"check1\":{\"status\":\"answered\",\"probability\":0.8}}"
+    },
+    {
+      "content": "Answer: correct"
+    }
+  ],
+  "expected_search": {
+    "status": "recommended",
+    "evaluations": 8,
+    "validationReason": "improved",
+    "training": {
+      "baseline": {
+        "cost": 3
+      },
+      "selected": {
+        "cost": 2
+      }
+    },
+    "plan": {
+      "version": 1,
+      "physical": {
+        "default": {
+          "models": {},
+          "decisions": {},
+          "routing": {
+            "path": "root/reply",
+            "names": [
+              "long",
+              "small"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "expected_request_models": [
+    "scripted-chat",
+    "scripted-chat",
+    "judge-model",
+    "small-model",
+    "judge-model",
+    "long-model",
+    "scripted-chat",
+    "scripted-chat",
+    "judge-model",
+    "small-model",
+    "judge-model",
+    "long-model",
+    "judge-model",
+    "scripted-chat"
+  ],
+  "apply_input": {
+    "question": "tie trial"
+  },
+  "expected_deltas": [
+    {
+      "version": 1,
+      "index": 0,
+      "delta": {
+        "answer": "correct"
+      }
+    }
+  ],
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/decisions.ts",
+      "src/ax/flow/executionPlan.ts",
+      "src/ax/flow/optimization.ts"
+    ],
+    "name": "execution-decisions-routes-or-falls-back",
+    "observed": {
+      "result": {
+        "status": "recommended",
+        "evaluations": 8,
+        "validationReason": "improved",
+        "training": {
+          "baseline": {
+            "cost": 3
+          },
+          "selected": {
+            "cost": 2
+          }
+        },
+        "plan": {
+          "version": 1,
+          "physical": {
+            "default": {
+              "models": {},
+              "decisions": {},
+              "routing": {
+                "path": "root/reply",
+                "names": [
+                  "long",
+                  "small"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "deltas": [
+        {
+          "version": 1,
+          "index": 0,
+          "delta": {
+            "answer": "correct"
+          }
+        }
+      ]
+    }
+  }
+}

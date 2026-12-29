@@ -33,7 +33,22 @@ func main() {
 	program := ax.NewFlow(ax.Object("signature", signature)).
 		ExecuteFields("readCurrency", ax.NewAx(signature, nil), ax.Object("invoiceText", "invoiceText")).
 		ReturnsNode("readCurrency")
-	bindings := ax.Object("revision", "invoice-v1", "models", ax.Object("small", "gpt-5.4-nano"))
+	bindings := ax.Object(
+		"revision", "invoice-v1",
+		"models", ax.Object("small", "gpt-5.4-nano"),
+		"decisionModel", "gpt-5.4-mini",
+		"verification", ax.Object(
+			"checks", ax.Object("currencyMatches", "Does the answer match the currency in the invoice?"),
+			"evidence", func(row ax.Value) ax.Value {
+				evidence, err := json.Marshal(row)
+				if err != nil {
+					panic(err)
+				}
+				return string(evidence)
+			},
+			"onFailure", "reject",
+		),
+	)
 	result, err := program.OptimizeExecution(ctx, client, ax.Object(
 		"bindings", bindings,
 		"replaySafe", true,

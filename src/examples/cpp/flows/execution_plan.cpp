@@ -20,7 +20,16 @@ int main() {
   AxGen read = ax(signature);
   AxFlow program = flow(object({{"signature", signature}}));
   program.execute_fields("readCurrency", read, object({{"invoiceText", "invoiceText"}})).returns_node("readCurrency");
-  Value bindings = object({{"revision", "invoice-v1"}, {"models", object({{"small", "gpt-5.4-nano"}})}});
+  Value bindings = object({
+      {"revision", "invoice-v1"},
+      {"models", object({{"small", "gpt-5.4-nano"}})},
+      {"decisionModel", "gpt-5.4-mini"},
+      {"verification", object({
+          {"checks", object({{"currencyMatches", "Does the answer match the currency in the invoice?"}})},
+          {"evidence", flow_callback([](Value row) { return stringify(row); })},
+          {"onFailure", "reject"},
+      })},
+  });
   Value metric = flow_callback([](Value row) {
     auto expected = Core::get(Core::get(row, "example"), "expected");
     auto actual = Core::get(Core::get(row, "output"), "currency");

@@ -8222,6 +8222,9 @@ pub struct AxExecutionCallbacks {
     pub features: Option<AxExecutionCallback>,
     pub accept: Option<AxExecutionCallback>,
     pub on_escalate: Option<AxExecutionCallback>,
+    pub routing_query: Option<AxExecutionCallback>,
+    pub verification_evidence: Option<AxExecutionCallback>,
+    pub on_route: Option<AxExecutionCallback>,
 }
 
 fn attach_execution_callbacks(bindings: &CoreValue, callbacks: AxExecutionCallbacks) -> AxResult<()> {
@@ -8234,6 +8237,17 @@ fn attach_execution_callbacks(bindings: &CoreValue, callbacks: AxExecutionCallba
     }
     if let Some(on_escalate) = callbacks.on_escalate {
         core_set(bindings, CoreValue::from("onEscalate"), flow_callback(on_escalate))?;
+    }
+    if let Some(query) = callbacks.routing_query {
+        let routing = core_get(bindings, &CoreValue::from("routing"), CoreValue::Null);
+        core_set(&routing, CoreValue::from("query"), flow_callback(query))?;
+    }
+    if let Some(evidence) = callbacks.verification_evidence {
+        let validation = core_get(bindings, &CoreValue::from("verification"), CoreValue::Null);
+        core_set(&validation, CoreValue::from("evidence"), flow_callback(evidence))?;
+    }
+    if let Some(on_route) = callbacks.on_route {
+        core_set(bindings, CoreValue::from("onRoute"), flow_callback(on_route))?;
     }
     Ok(())
 }
@@ -13580,8 +13594,9 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
     if fixture["operation"] == "execution_search" {
         let state = conformance_build_flow_state(fixture)?;
         let mut program = AxFlow { state, execution_context: None, runtime_hooks: AxRuntimeHooks::default() };
+        let features = fixture.get("client_features").cloned().unwrap_or_else(router_default_features);
         let mut client = FixtureClient::scripted(
-            fixture["responses"].as_array().cloned().unwrap_or_default(), router_default_features());
+            fixture["responses"].as_array().cloned().unwrap_or_default(), features);
         let bindings = &fixture["execution_search"];
         let callbacks = || AxExecutionCallbacks {
             features: if fixture["search_features"] == true {
@@ -13594,15 +13609,23 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
                 Some(Box::new(|row| json!(row["output"]["answer"] == "correct")))
             } else { None },
             on_escalate: None,
+            routing_query: if bindings.get("routing").is_some() {
+                Some(Box::new(|row| row["question"].clone()))
+            } else { None },
+            verification_evidence: if bindings.get("verification").is_some() {
+                Some(Box::new(|row| json!(row["output"].to_string())))
+            } else { None },
+            on_route: None,
         };
+        let routed = bindings.get("routing").is_some();
         let result = program.optimize_execution_with_callbacks(
             &mut client,
             bindings,
             |row| json!(if row["output"]["answer"] == "correct" { 1 } else { 0 }),
-            Some(Box::new(|report| {
+            Some(Box::new(move |report| {
                 let candidate = report["events"].as_array().into_iter().flatten()
-                    .any(|event| event["route"] == "candidate" || event["path"] == "root/fused" || event["path"] == "root/first");
-                json!(if candidate { 1 } else { 2 })
+                    .any(|event| event["route"] == "candidate" || event["path"] == "root/fused" || event["path"] == "root/first" || event["path"] == "root/routing/check");
+                json!(if candidate { 1 } else if routed { 3 } else { 2 })
             })),
             callbacks(),
         )?;
@@ -13616,8 +13639,14 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
             if let Some(expected) = fixture.get("expected_deltas") {
                 let deltas = Rc::new(RefCell::new(Vec::new()));
                 let sink = deltas.clone();
-                program.streaming_forward_with_execution_callbacks(&mut client, input.clone(), call,
-                    callbacks(), move |envelope| { sink.borrow_mut().push(envelope); Ok(()) })?;
+                let output = program.streaming_forward_with_execution_callbacks(&mut client, input.clone(), call,
+                    callbacks(), move |envelope| { sink.borrow_mut().push(envelope); Ok(()) });
+                if let Some(message) = fixture["expected_stream_error"].as_str() {
+                    match output {
+                        Err(error) if error.to_string().contains(message) => (),
+                        actual => return Err(AxError::new("fixture", format!("expected verification failure, got {actual:?}"))),
+                    }
+                } else { output?; }
                 expect_json_equal("guarded execution stream", &json!(deltas.take()), expected)?;
             } else {
                 let output = program.forward_with_execution_callbacks(&mut client, input.clone(), call, callbacks())?;
@@ -13641,7 +13670,7 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
                 let request = client.requests.get(index)
                     .ok_or_else(|| AxError::new("fixture", "missing execution request"))?;
                 if request.to_string().contains(text) {
-                    return Err(AxError::new("fixture", "optional input leaked into a rewritten request"));
+                    return Err(AxError::new("fixture", "local data leaked into a model request"));
                 }
             }
         }

@@ -6,7 +6,7 @@
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
 // ax-example:end
-use axllm::{ai, ax, flow, AxError, AxResult};
+use axllm::{ai, ax, flow, AxError, AxExecutionCallbacks, AxResult};
 use serde_json::{json, Value};
 use std::env;
 
@@ -25,8 +25,20 @@ fn main() -> AxResult<()> {
             &json!({"invoiceText": "invoiceText"}),
         )?
         .returns_node("readCurrency")?;
-    let bindings = json!({"revision": "invoice-v1", "models": {"small": "gpt-5.4-nano"}});
-    let search = program.optimize_execution(
+    let bindings = json!({
+        "revision": "invoice-v1",
+        "models": {"small": "gpt-5.4-nano"},
+        "decisionModel": "gpt-5.4-mini",
+        "verification": {
+            "checks": {"currencyMatches": "Does the answer match the currency in the invoice?"},
+            "onFailure": "reject"
+        }
+    });
+    let callbacks = || AxExecutionCallbacks {
+        verification_evidence: Some(Box::new(|row| json!(row.to_string()))),
+        ..Default::default()
+    };
+    let search = program.optimize_execution_with_callbacks(
         &mut client,
         &json!({
             "bindings": bindings,
@@ -39,18 +51,17 @@ fn main() -> AxResult<()> {
         }),
         |row| json!(i32::from(row["output"]["currency"] == row["example"]["expected"])),
         None,
+        callbacks(),
     )?;
-    let mut options = Value::Null;
-    if let Some(plan) = search.get("plan") {
+    let input = json!({"invoiceText": "Subtotal: GBP 23.00"});
+    let answer = if let Some(plan) = search.get("plan") {
         let loaded: Value = serde_json::from_str(&plan.to_string())
             .map_err(|error| AxError::runtime(error.to_string()))?;
-        options = json!({"executionPlan": loaded, "executionBindings": bindings});
-    }
-    let answer = program.forward_with_options(
-        &mut client,
-        json!({"invoiceText": "Subtotal: GBP 23.00"}),
-        options,
-    )?;
+        let options = json!({"executionPlan": loaded, "executionBindings": bindings});
+        program.forward_with_execution_callbacks(&mut client, input, options, callbacks())?
+    } else {
+        program.forward(&mut client, input)?
+    };
     println!("{}", json!({"search": search["status"], "answer": answer}));
     Ok(())
 }
