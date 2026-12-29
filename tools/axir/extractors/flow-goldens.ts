@@ -5,8 +5,10 @@ import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import type { AxAIService } from '../../../src/ax/ai/types.js';
 import { ai } from '../../../src/ax/ai/wrap.js';
 import { AxGen } from '../../../src/ax/dsp/generate.js';
+import { optimize } from '../../../src/ax/dsp/optimize.js';
 import { runControl } from '../../../src/ax/dsp/runControl.js';
 import { AxSignature, f } from '../../../src/ax/dsp/sig.js';
+import { ax } from '../../../src/ax/dsp/template.js';
 import type {
   AxChatLogEntry,
   AxProgramUsage,
@@ -3227,6 +3229,90 @@ const writeAgentSpecializationFixture = async () => {
   });
 };
 
+const writeOptimizeExecutionPinnedFixture = async () => {
+  const signature = 'question:string -> answer:string';
+  const programOptions = { model: 'pinned-model' };
+  const fields = { question: 'question' } as const;
+  const revision = 'reply-v1';
+  const program = flow({ signature })
+    .node('reply', ax(signature, programOptions))
+    .executeFields('reply', fields)
+    .returnsNode('reply');
+  const responses: { content: string }[] = [];
+  const requestModels: string[] = [];
+  const client = new AxMockAIService<string>({
+    name: 'scripted-chat',
+    features: { functions: false, streaming: false },
+    chatResponse: async (request) => {
+      requestModels.push(String(request.model));
+      const content = 'Answer: correct';
+      responses.push({ content });
+      return { results: [{ index: 0, content }] };
+    },
+  });
+  const alternative = new AxMockAIService<string>({
+    name: 'small-model',
+    chatResponse: async () => {
+      throw new Error('A constructor model pin must not be replaced');
+    },
+  });
+  const config = {
+    revision,
+    replaySafe: true,
+    objective: 'cost',
+    constraints: { minQuality: 1 },
+    examples: [{ input: { question: 'train' } }],
+    validationExamples: [{ input: { question: 'validation' } }],
+    budget: { maxEvaluations: 4 },
+  } as const;
+  const selected = await optimize(program, {
+    ...config,
+    ai: client,
+    models: { small: alternative },
+    metric: (output) => Number(output.answer === 'correct'),
+    price: () => 2,
+  });
+  const operation = program.getExecutionPlan({ detail: true }).operations?.[0];
+  if (
+    !operation?.pinned ||
+    selected.trials.length ||
+    requestModels[0] !== programOptions.model
+  ) {
+    throw new Error('Execution search changed the constructor model');
+  }
+  const pinnedPaths = [operation.path];
+  const expected = {
+    status: selected.status,
+    trials: selected.trials,
+    evaluations: selected.evaluations,
+  };
+  const name = 'execution-optimize-keeps-constructor-model';
+  writeFixture(flowDir, `${name}.json`, {
+    kind: 'flow',
+    name,
+    operation: 'execution_search',
+    flow_options: { signature },
+    steps: [
+      {
+        name: 'reply',
+        signature,
+        options: { bindings: fields },
+        program_options: programOptions,
+      },
+    ],
+    returns_node: 'reply',
+    execution_search: { ...config, models: { small: 'small-model' } },
+    responses,
+    expected_search: expected,
+    expected_pinned_paths: pinnedPaths,
+    expected_request_models: requestModels,
+    source: {
+      ...source(name, { result: expected, pinnedPaths, requestModels }),
+      reference: ['src/ax/dsp/optimize.ts', 'src/ax/flow/optimization.test.ts'],
+    },
+  });
+};
+
 writeProgramFixtures();
 writePlanFixtures();
 await runSimpleForward();
@@ -3243,5 +3329,6 @@ await writePublicRuntimeFixtures();
 await writeExecutionSearchFixtures();
 await writeDecisionExecutionFixtures();
 await writeAgentSpecializationFixture();
+await writeOptimizeExecutionPinnedFixture();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

@@ -2075,7 +2075,7 @@ def _flow_build_step_from_fixture(step, fixture):
         if "extensions" in step:
             from .signature import flow_extended_signature
             signature = flow_extended_signature(signature, step["extensions"])
-        program_options = dict(step.get("options") or {})
+        program_options = {**(step.get("options") or {}), **(step.get("program_options") or {})}
         if step.get("constructor_control"):
             # The node's own run control, a constructor default.
             program_options["control"] = fixture.get("_node_control")
@@ -2153,8 +2153,12 @@ def _run_flow(fixture):
         }
         if agent_spec:
             options["createProgram"] = create_program
-        result = program.optimize_execution(client, options)
+        result = optimize(program, {**options, "ai": client})
         _assert_subset(result, fixture["expected_search"], "execution search")
+        if "expected_pinned_paths" in fixture:
+            logical = program.get_logical_execution_plan(bindings["revision"])
+            paths = [op["path"] for op in logical["operations"] if op["pinned"]]
+            _assert_equal(paths, fixture["expected_pinned_paths"], "pinned paths")
         if "apply_input" in fixture:
             saved = json.loads(json.dumps(result["plan"]))
             _assert_equal(program.get_logical_execution_plan(options["revision"]), saved["logical"], "logical plan")

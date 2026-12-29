@@ -33,7 +33,8 @@ public final class ExecutionPlanExample {
       var example = (Map<?, ?>) row.get("example");
       return example.get("expected").equals(output.get("currency")) ? 1 : 0;
     };
-    var search = program.optimizeExecution(client, Map.of(
+    var search = Ax.optimize(program, Map.of(
+        "ai", client,
         "bindings", bindings,
         "replaySafe", true,
         "examples", List.of(Map.of("input", Map.of("invoiceText", "Total: USD 12.00"), "expected", "USD")),

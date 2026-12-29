@@ -6,7 +6,7 @@
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
 // ax-example:end
-use axllm::{ai, ax, flow, AxError, AxExecutionBindings, AxResult};
+use axllm::{ai, ax, flow, optimize_execution, AxError, AxExecutionBindings, AxResult};
 use serde_json::{json, Value};
 use std::env;
 
@@ -38,7 +38,8 @@ fn main() -> AxResult<()> {
         verification_evidence: Some(Box::new(|row| json!(row.to_string()))),
         ..Default::default()
     };
-    let search = program.optimize_execution_with_callbacks(
+    let search = optimize_execution(
+        &mut program,
         &mut client,
         &json!({
             "bindings": bindings,

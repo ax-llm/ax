@@ -97,6 +97,14 @@ Set `replaySafe` for workflows that can run repeatedly. The budget counts
 flow executions, including the original, candidates, validation and
 escalation. One flow execution can make several model calls.
 
+Use the top-level search helper alongside the existing prompt optimizer.
+Python and Java use `optimize(program, options)` with the client in `ai`.
+Go uses `OptimizeExecution(ctx, program, client, options)`. C++ uses
+`optimize_execution(program, client, options)`. Rust uses
+`optimize_execution(&mut flow, &mut client, options, metric, price, callbacks)`.
+For a Rust agent, pass its execution flow. The instance methods provide the
+same search when you already have a flow.
+
 The search measures model and decision assignments along eligible paths. It
 can fit a numeric feature threshold and fall back to the original outside
 the training range. Explicitly permitted declarative rewrites can fuse

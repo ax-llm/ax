@@ -9,7 +9,7 @@
 import json
 import os
 
-from axllm import ai, ax, flow
+from axllm import ai, ax, flow, optimize
 
 
 api_key = os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_APIKEY")
@@ -33,8 +33,9 @@ bindings = {
         "onFailure": "reject",
     },
 }
-search = program.optimize_execution(client, {
+search = optimize(program, {
     **bindings,
+    "ai": client,
     "replaySafe": True,
     "examples": [{"input": {"invoiceText": "Total: USD 12.00"}, "expected": "USD"}],
     "validationExamples": [{"input": {"invoiceText": "Amount due: EUR 18.00"}, "expected": "EUR"}],

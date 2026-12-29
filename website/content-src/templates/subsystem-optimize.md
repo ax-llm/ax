@@ -8,7 +8,11 @@
 
 The optimizer runs a program against examples, scores predictions, searches for better instructions/demos/component settings, and returns an artifact that can be applied immediately or serialized.
 
-For TypeScript flows and agents, the [two-argument execution search](/typescript/subsystems/flow/#search-for-an-execution-plan) explores which models and steps to run under quality and resource constraints. Use the four-argument `optimize` call on this page for GEPA instruction tuning.
+Use GEPA to improve the instructions and examples a model sees. Use
+[execution search]({{langRoot}}/subsystems/flow/#search-for-an-execution-plan)
+to choose how a flow or agent runs under a quality and resource budget.
+Execution search keeps models you pinned in the program and measures the
+winner on separate examples before recommending a saved plan.
 
 ## What It Does
 

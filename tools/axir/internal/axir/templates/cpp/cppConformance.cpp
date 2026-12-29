@@ -4472,7 +4472,8 @@ static Value build_flow_step(Value step, Value fixture, std::vector<std::unique_
   }
   Value signature = Core::get(step, "extended_signature", Core::get(step, "extendedSignature", Core::get(step, "signature", Core::get(fixture, "signature", Value("question:string -> answer:string")))));
   if (!Core::get(step,"extensions").is_null()) signature=Core::flow_extended_signature(signature,Core::get(step,"extensions"));
-  Value program_options = Core::map_merge(Value::object(), Core::get(step, "options", Value::object()));
+  Value program_options = Core::map_merge(Core::get(step, "options", Value::object()),
+      Core::get(step, "program_options", Value::object()));
   // The node's own run control, a constructor default.
   if (Core::truthy(Core::get(step, "constructor_control", false)) && !Core::get(fixture, "_node_control").is_null()) {
     Core::set(program_options, "control", Core::get(fixture, "_node_control"));
@@ -4570,8 +4571,17 @@ static void run_flow(Value fixture) {
       }
       return routed ? 3 : 2;
     }));
-    Value result = program.optimize_execution(client, options);
+    Value result = optimize_execution(program, client, options);
     assert_subset(result, Core::get(fixture, "expected_search"), "execution search");
+    const auto expected_pins = Core::get(fixture, "expected_pinned_paths");
+    if (!expected_pins.is_null()) {
+      auto logical = program.get_logical_execution_plan(display(Core::get(bindings, "revision")));
+      Value paths = Value::array();
+      for (const auto& op : Core::iter(Core::get(logical, "operations"))) {
+        if (Core::truthy(Core::get(op, "pinned"))) Core::append(paths, Core::get(op, "path"));
+      }
+      assert_equal(paths, expected_pins, "pinned paths");
+    }
     Value input = Core::get(fixture, "apply_input");
     if (!input.is_null()) {
       Value saved = Core::json_parse_strict(Core::json_stable_stringify(Core::get(result, "plan")));

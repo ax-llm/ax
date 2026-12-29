@@ -11295,6 +11295,19 @@ fn value_to_level(value: &Value) -> String {
     }
 }
 
+/// Search for a saved execution plan using separate search and validation examples.
+/// For an agent, use its execution flow from `AxAgent::into_execution_flow`.
+pub fn optimize_execution<C: AxAIClient>(
+    program: &mut AxFlow,
+    client: &mut C,
+    options: &Value,
+    metric: impl Fn(Value) -> Value + 'static,
+    price: Option<AxExecutionCallback>,
+    callbacks: impl Into<AxExecutionBindings>,
+) -> AxResult<Value> {
+    program.optimize_execution_with_callbacks(client, options, metric, price, callbacks)
+}
+
 pub fn optimize<P: AxProgram>(
     program: &mut P,
     examples: Value,
@@ -13663,7 +13676,8 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
             }),
         };
         let routed = bindings.get("routing").is_some();
-        let result = program.optimize_execution_with_callbacks(
+        let result = optimize_execution(
+            &mut program,
             &mut client,
             bindings,
             |row| json!(if row["output"]["answer"] == "correct" { 1 } else { 0 }),
@@ -13675,6 +13689,14 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
             callbacks(),
         )?;
         expect_json_subset("execution search", &result, &fixture["expected_search"])?;
+        if let Some(expected) = fixture.get("expected_pinned_paths") {
+            let logical = program.get_logical_execution_plan(bindings["revision"].as_str().unwrap_or(""))?;
+            let paths: Vec<_> = logical["operations"].as_array().into_iter().flatten()
+                .filter(|op| op["pinned"] == true)
+                .map(|op| &op["path"])
+                .collect();
+            expect_json_equal("pinned paths", &json!(paths), expected)?;
+        }
         if let Some(input) = fixture.get("apply_input") {
             let saved: Value = serde_json::from_str(&result["plan"].to_string())
                 .map_err(|error| AxError::new("fixture", error.to_string()))?;
@@ -17644,7 +17666,11 @@ fn conformance_build_flow_step(step: &Value, fixture: &Value) -> AxResult<CoreVa
                     if options.get("id").is_none() {
                         options["id"] = json!(name);
                     }
-                    let mut gen = AxGen::with_options_and_tools(signature, options.clone(), Vec::new())?;
+                    let mut program_options = options.as_object().cloned().unwrap_or_default();
+                    if let Some(config) = step["program_options"].as_object() {
+                        program_options.extend(config.clone());
+                    }
+                    let mut gen = AxGen::with_options_and_tools(signature, Value::Object(program_options), Vec::new())?;
                     if step.get("constructor_control").and_then(Value::as_bool).unwrap_or(false) {
                         if let Some(control) = CONFORMANCE_NODE_CONTROL.with(|slot| slot.borrow().clone()) {
                             // The node's own run control, a constructor default.

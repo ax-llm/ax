@@ -121,6 +121,16 @@ public final class Ax {
     return ai(provider, resolved);
   }
 
+  /** Search a replay-safe flow or agent for a saved execution plan. */
+  public static java.util.Map<String, Object> optimize(AxProgram program, java.util.Map<String, Object> options) {
+    var opts = options == null ? java.util.Map.<String, Object>of() : options;
+    Object client = option(opts, "ai", "client");
+    if (!(client instanceof AiClient aiClient)) throw new IllegalArgumentException("Execution optimization requires ai or client");
+    if (program instanceof AxFlow flow) return flow.optimizeExecution(aiClient, opts);
+    if (program instanceof AxAgent agent) return agent.executionFlow().optimizeExecution(aiClient, opts);
+    throw new IllegalArgumentException("Execution optimization requires an AxFlow or AxAgent");
+  }
+
   public static java.util.Map<String, Object> optimize(AxGen program, java.util.List<java.util.Map<String, Object>> examples, java.util.Map<String, Object> options) {
     return optimizeProgram(program, examples, options);
   }

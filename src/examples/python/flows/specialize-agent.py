@@ -9,7 +9,7 @@
 import json
 import os
 
-from axllm import agent, ai
+from axllm import agent, ai, optimize
 from axllm.runtime_quickjs import AxQuickJsCodeRuntime
 
 
@@ -40,7 +40,8 @@ bindings = {
     "specialize": {"stateless": True},
     "escalation": {"replaySafe": True, "accept": currency_matches},
 }
-search = program.optimize_execution(client, {
+search = optimize(program, {
+    "ai": client,
     "bindings": bindings,
     "createProgram": create_program,
     "replaySafe": True,

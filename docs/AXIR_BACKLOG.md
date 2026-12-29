@@ -23,12 +23,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-15-expose-execution-optimization-alongside-gepa` [axoptimize] Expose execution optimization alongside GEPA
-  - Status: open
-  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
-  - TS paths: `src/ax/dsp/optimize.ts`, `src/ax/dsp/generate.ts`
-  - Impact: Add the execution search entry point alongside prompt optimization. Respect constructor model pins and keep the existing prompt optimizer API.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-rerank-agent-hints-with-an-optional-decision-model` [axagent] Rerank agent hints with an optional decision model
   - Status: open
   - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
@@ -2019,6 +2013,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-29
   - Completed by: `working-tree`
   - Verification: `Five-SDK release verification covering saved execution plans, decision-service routing and verification, and guarded private agent specialization`
+- `axir-2026-12-15-expose-execution-optimization-alongside-gepa` [axoptimize] Expose execution optimization alongside GEPA
+  - Status: done
+  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
+  - TS paths: `src/ax/dsp/optimize.ts`, `src/ax/dsp/generate.ts`
+  - Impact: Add the execution search entry point alongside prompt optimization. Respect constructor model pins and keep the existing prompt optimizer API.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-29
+  - Completed by: `working-tree`
+  - Verification: `Five-SDK release verification and TypeScript-derived optimizer fixture preserving constructor model pins`
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: done
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`

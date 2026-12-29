@@ -74547,6 +74547,15 @@ static Value optimize_impl(Program& program, AIClient& student, Value dataset, V
   return artifact;
 }
 
+Value optimize_execution(AxFlow& program, AIClient& client, Value options) {
+  return program.optimize_execution(client, std::move(options));
+}
+
+Value optimize_execution(AxAgent& program, AIClient& client, Value options) {
+  auto flow = program.execution_flow();
+  return optimize_execution(flow, client, std::move(options));
+}
+
 Value optimize(AxGen& program, AIClient& student, Value dataset, Value options, AIClient* teacher) {
   return optimize_impl(program, student, std::move(dataset), std::move(options), teacher);
 }
