@@ -24,7 +24,9 @@
     "constraints": {
       "minQuality": 1,
       "maxQualityRegression": 0,
-      "requiredPaths": ["root/reply"]
+      "requiredPaths": [
+        "root/reply"
+      ]
     },
     "budget": {
       "maxEvaluations": 4
