@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Go Sequential Flow
 // group: flows
-// description: Runs a two-step Ax flow against OpenAI.
+// description: Uses a public flow signature, explicit field bindings, and a run report.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: beginner
@@ -41,9 +41,9 @@ func main() {
 	defer cancel()
 	client := openAIClient()
 	step := ax.NewAx("documentText:string -> summaryText:string", nil)
-	program := ax.NewFlow(map[string]ax.Value{"id": "examples.sequentialFlow"}).
-		Execute("step", step, nil).
-		Returns(map[string]ax.Value{"summary": "summaryText"})
+	program := ax.NewFlow(map[string]ax.Value{"id": "examples.sequentialFlow", "signature": "documentText:string -> summary:string"}).
+		ExecuteFields("step", step, map[string]ax.Value{"documentText": "documentText"}).
+		Returns(map[string]ax.Value{"summary": "stepResult.summaryText"})
 	output, err := program.Forward(ctx, client, map[string]ax.Value{"documentText": "Ax gives developers signatures, provider clients, agents, flows, tracing, and optimization."}, nil)
 	if err != nil { panic(err) }
 	for _, key := range []string{"summary"} {
@@ -51,6 +51,9 @@ func main() {
 		case "", "<nil>", "[]":
 			panic(fmt.Sprintf("flow output field %s is empty: %v", key, output))
 		}
+	}
+	if program.GetLastRunReport().(map[string]ax.Value)["status"] != "completed" {
+		panic("expected a completed flow report")
 	}
 	printJSON(output)
 }

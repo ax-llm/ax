@@ -1044,16 +1044,18 @@
           "canonical_name": "execute_each",
           "public_name": "axllm::AxFlow::execute_each",
           "kind": "method",
-          "description": "Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.",
-          "form": "axllm::AxFlow::execute_each(name, program, items, id, input, concurrency)",
+          "description": "Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.",
+          "form": "axllm::AxFlow::execute_each(name, program, items, id_field, fields, concurrency)",
           "important_options": [
+            "name",
+            "program",
             "items",
-            "id",
-            "input",
+            "id_field",
+            "fields",
             "concurrency"
           ],
           "returns": "AxFlow",
-          "example": "wf.execute_each(\"check\", check, \"docs\", \"item.id\", axllm::object({{\"text\", \"item.body\"}}), 2);"
+          "example": "wf.execute_each(\"check\", check, \"docs\", \"id\", axllm::object({{\"text\", \"body\"}}), 2);"
         },
         {
           "target_name": "cpp",
@@ -1070,11 +1072,11 @@
         },
         {
           "target_name": "cpp",
-          "canonical_name": "get_last_run",
-          "public_name": "axllm::AxFlow::get_last_run",
+          "canonical_name": "get_last_run_report",
+          "public_name": "axllm::AxFlow::get_last_run_report",
           "kind": "method",
           "description": "Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.",
-          "form": "axllm::AxFlow::get_last_run()",
+          "form": "axllm::AxFlow::get_last_run_report()",
           "important_options": [
             "runId",
             "status",
@@ -1083,7 +1085,7 @@
             "usage"
           ],
           "returns": "run report",
-          "example": "auto report = wf.get_last_run();"
+          "example": "auto report = wf.get_last_run_report();"
         },
         {
           "target_name": "cpp",
@@ -1091,7 +1093,7 @@
           "public_name": "axllm::AxFlowPolicy",
           "kind": "type",
           "description": "Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.",
-          "form": "axllm::AxFlowPolicy(version, decide)",
+          "form": "axllm::ax_flow_policy(version, decide)",
           "important_options": [
             "version",
             "decide",
@@ -1099,7 +1101,7 @@
             "replay"
           ],
           "returns": "policy",
-          "example": "axllm::AxFlowPolicy policy(\"v2\", decide);"
+          "example": "auto policy = axllm::ax_flow_policy(\"v2\", decide);"
         },
         {
           "target_name": "cpp",

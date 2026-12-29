@@ -754,16 +754,16 @@ wf.execute_fields("draft", draft, {"ticket": "issue"})
 
 ### `AxFlow.execute_each`
 
-Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.
+Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.
 
 - Canonical Ax concept: `execute_each`
 - Kind: `method`
-- Form: `AxFlow.execute_each(name, program, items, *, id, input, concurrency=4)`
+- Form: `AxFlow.execute_each(name, program, items, *, id_field="id", fields=None, concurrency=10, options=None)`
 - Returns: `AxFlow`
-- Important options: items, id, input, concurrency
+- Important options: name, program, items, id_field, fields, concurrency
 
 ```python
-wf.execute_each("check", check, "docs", id="item.id", input={"text": "item.body"}, concurrency=2)
+wf.execute_each("check", check, "docs", id_field="id", fields={"text": "body"}, concurrency=2)
 ```
 
 ### `AxFlow.returns_node`
@@ -780,18 +780,18 @@ Return the immediately preceding generator output. A single-sample identity proj
 wf.returns_node("draft")
 ```
 
-### `AxFlow.get_last_run`
+### `AxFlow.get_last_run_report`
 
 Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
 
-- Canonical Ax concept: `get_last_run`
+- Canonical Ax concept: `get_last_run_report`
 - Kind: `method`
-- Form: `AxFlow.get_last_run()`
+- Form: `AxFlow.get_last_run_report()`
 - Returns: `run report`
 - Important options: runId, status, durationMs, events, usage
 
 ```python
-report = wf.get_last_run()
+report = wf.get_last_run_report()
 ```
 
 ### `AxFlowPolicy`
@@ -800,12 +800,12 @@ Record selected inputs and a synchronous route. Replay under a new rule to count
 
 - Canonical Ax concept: `AxFlowPolicy`
 - Kind: `type`
-- Form: `AxFlowPolicy(version, decide)`
+- Form: `ax_flow_policy(version, decide)`
 - Returns: `policy`
 - Important options: version, decide, record, replay
 
 ```python
-policy = AxFlowPolicy("v2", decide)
+policy = ax_flow_policy("v2", decide)
 ```
 
 ### `AxProgram.owned_worker_factory`

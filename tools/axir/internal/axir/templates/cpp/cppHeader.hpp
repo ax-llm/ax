@@ -515,9 +515,12 @@ struct Core {
   static Value program_components(Value program);
   static Value program_apply_components(Value program, Value component_map);
   static Value flow_generator_options(Value program);
-  static Value flow_now_ms();
   static Value flow_program_revision(Value program);
+  static Value flow_nested_state(Value program);
+  static Value flow_now();
+  static Value flow_child_report(Value program);
   static Value flow_run_prepared_node(Value flow, Value prepared, Value client, Value state);
+  static Value flow_forward_rewrite(Value owner, Value client, Value values, Value options, Value specs);
   static Value program_signature(Value program);
   static Value ai_complete_once(Value client, Value request, Value options);
   // The run control updates a run's request boundary holds for its path:
@@ -1474,26 +1477,21 @@ class AxGen : public AxProgram {
   void refresh_prompt_template();
 };
 
-class AxFlowPolicy {
- public:
-  AxFlowPolicy(std::string version, std::function<Value(Value)> decide);
-  Value record(const std::string& id, Value input) const;
-  Value replay(Value records) const;
- private:
-  std::string version_;
-  Value decide_;
-};
-
 class AxFlow : public AxProgram {
  public:
   std::function<std::shared_ptr<AxProgram>()> owned_worker_factory() const override;
   explicit AxFlow(Value options = Value::object(), AxRuntimeHooks hooks = {});
   explicit AxFlow(std::string mermaid, Value bindings = Value::object(), AxRuntimeHooks hooks = {});
-  AxFlow& execute_fields(std::string name, AxProgram& program, Value fields);
-  AxFlow& execute_each(std::string name, AxProgram& program, std::string items, std::string id, Value input, int concurrency = 4);
-  AxFlow& returns_node(std::string name);
-  Value get_last_run() const;
   AxFlow& execute(std::string name, AxProgram& program, Value options = Value::object());
+  AxFlow& execute_fields(std::string name, AxProgram& program, Value fields, Value options = Value::object());
+  AxFlow& execute_each(std::string name, AxProgram& program, std::string items, std::string id_field,
+                       Value fields, int concurrency = 10, Value options = Value::object());
+  AxFlow& returns_node(std::string name);
+  Value get_signature() const;
+  Value compare_models(AIClient& client, Value options);
+  Value get_logical_execution_plan(const std::string& revision) const;
+  Value optimize_execution(AIClient& client, Value options);
+  Value get_last_run_report() const;
   AxFlow& derive(std::string name, AxProgram& program, Value options = Value::object());
   AxFlow& map(std::string name, std::function<Value(Value)> mapper);
   AxFlow& map(std::string name, std::function<Value(Value)> mapper, Value options);
@@ -1514,6 +1512,8 @@ class AxFlow : public AxProgram {
   AxFlow& set_tracer(std::shared_ptr<AxTracer> tracer);
   AxFlow& set_meter(std::shared_ptr<AxMeter> meter);
   Value streaming_forward(AIClient& client, Value values, Value options = Value::object());
+  Value streaming_forward(AIClient& client, Value values, Value options,
+                          const std::function<bool(const AxGenDelta&)>& sink);
   static Value select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints);
   Value get_plan() const;
   Value get_traces() const;
@@ -1531,7 +1531,6 @@ class AxFlow : public AxProgram {
 
  private:
   Value state_;
-  std::shared_ptr<std::mutex> run_mutex_ = std::make_shared<std::mutex>();
   std::vector<std::shared_ptr<AxGen>> mermaid_programs_;
   std::shared_ptr<std::vector<std::shared_ptr<AxProgram>>> owned_programs_ = std::make_shared<std::vector<std::shared_ptr<AxProgram>>>();
   std::shared_ptr<const AxRuntimeHooks> runtime_hooks_;
@@ -1539,6 +1538,14 @@ class AxFlow : public AxProgram {
   Value hydrate_mermaid_steps(Value steps, Value bindings);
 };
 
+struct AxFlowPolicy {
+  std::string version;
+  std::function<Value(Value)> decide;
+  Value record(std::string id, Value input) const;
+  Value replay(Value records) const;
+};
+
+AxFlowPolicy ax_flow_policy(std::string version, std::function<Value(Value)> decide);
 Value flow_callback(std::function<Value(Value)> mapper);
 
 class AxCodeSession {

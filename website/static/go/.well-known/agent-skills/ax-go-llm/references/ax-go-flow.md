@@ -106,7 +106,7 @@ output, err := parallelFlow.Forward(
 
 ### Stream a flow
 
-`StreamingForward` runs the whole flow, as `Forward` does, and yields its output as one update (`Version` 1, `Index` 0), as TypeScript's `streamingForward` does; an error ends the sequence.
+`StreamingForward` streams generator deltas after `ReturnsNode`. A regular flow yields a single completed output update. An error ends the sequence.
 
 ```go
 for delta, err := range parallelFlow.StreamingForward(
@@ -166,7 +166,7 @@ Use the provider-backed Astra examples under `src/examples/go/generation/`, `sho
 
 ## Relevant API Surface
 
-- Flow: `axllm.NewFlow`, `axllm.AxFlow`, `AxFlow.ExecuteFields`, `AxFlow.ExecuteEach`, `AxFlow.ReturnsNode`, `AxFlow.GetLastRun`, `axllm.AxFlowPolicy`, `AxOwnedProgramFactory.OwnedWorkerFactory`
+- Flow: `axllm.NewFlow`, `axllm.AxFlow`, `AxFlow.ExecuteFields`, `AxFlow.ExecuteEach`, `AxFlow.ReturnsNode`, `AxFlow.GetLastRunReport`, `axllm.AxFlowPolicy`, `AxOwnedProgramFactory.OwnedWorkerFactory`
 
 ## Guardrails
 

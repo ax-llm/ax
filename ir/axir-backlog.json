@@ -4558,8 +4558,8 @@
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
       "completedAt": "2026-12-29",
-      "completedByCommit": "1ebfb60330a2e5b23ce72fc97152aba1e9a87717",
-      "verification": "101 AxFlow fixtures passed on Python, Java, C++, Go and Rust. npm run axir:conformance:check && npm run axir:check-packages && npm run test:examples:generated"
+      "completedByCommit": "5cdc7d38d6b61321e66981eb0e9b142d05c8b1dc",
+      "verification": "AxIR release verification passed for Python, Go, Java, C++, and Rust, with 2,435 conformance fixtures per SDK. Nine TypeScript-derived regressions cover contracts, run reports, ordered list execution, terminal deltas, Mermaid carry, policy replay, and held-out model comparisons. All five public examples also passed with OpenAI."
     },
     {
       "id": "axir-2026-12-14-preserve-agent-evidence-and-signal-incomplete-executor-runs",
@@ -4835,11 +4835,10 @@
       "sourceCommit": "5f8213c15b2da5e0833b169bd3369ee43212fd91",
       "tsPaths": ["src/ax/flow"],
       "portableSurface": "axflow",
-      "impact": "Port named model and decision assignments, declarative rewrites, guarded retries, agent specialization, learned routing, validation gates and evaluation budgets. Preserve pins, typed outputs and abort semantics.",
+      "impact": "Generated AxFlow SDKs bind and search versioned plans with named model and decision assignments, declarative rewrites, guarded retries, numeric feature routing, and independent validation under an evaluation budget. Remaining parity covers agent-stage specialization and decision-service routing and verification.",
       "suggestedAxirWork": [
-        "Add or update the TS-derived conformance fixture.",
-        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
-        "Run npm run axir:conformance:check and npm run test:axir."
+        "Bind agent stage plans and add guarded specialization from independent teacher examples.",
+        "Bind pre-call decision-service routing and post-call verification once decision checks and verified escalation are available."
       ],
       "completedAt": null,
       "completedByCommit": null,

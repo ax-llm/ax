@@ -83,9 +83,12 @@ const (
 	IntrinsicProgramComponents         CoreIntrinsic = "intrinsic.program.components"
 	IntrinsicProgramApplyComponents    CoreIntrinsic = "intrinsic.program.apply_components"
 	IntrinsicFlowGeneratorOptions      CoreIntrinsic = "intrinsic.flow.generator_options"
-	IntrinsicFlowNowMs                 CoreIntrinsic = "intrinsic.flow.now_ms"
 	IntrinsicFlowProgramRevision       CoreIntrinsic = "intrinsic.flow.program_revision"
+	IntrinsicFlowNestedState           CoreIntrinsic = "intrinsic.flow.nested_state"
 	IntrinsicFlowRunPreparedNode       CoreIntrinsic = "intrinsic.flow.run_prepared_node"
+	IntrinsicFlowForwardRewrite        CoreIntrinsic = "intrinsic.flow.forward_rewrite"
+	IntrinsicFlowNow                   CoreIntrinsic = "intrinsic.flow.now"
+	IntrinsicFlowChildReport           CoreIntrinsic = "intrinsic.flow.child_report"
 	IntrinsicProgramSignature          CoreIntrinsic = "intrinsic.program.signature"
 	IntrinsicAICompleteOnce            CoreIntrinsic = "intrinsic.ai.complete_once"
 	IntrinsicAIControlTakePending      CoreIntrinsic = "intrinsic.ai.control_take_pending"
@@ -267,9 +270,12 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicProgramComponents:         "_core_program_components",
 	IntrinsicProgramApplyComponents:    "_core_program_apply_components",
 	IntrinsicFlowGeneratorOptions:      "_core_flow_generator_options",
-	IntrinsicFlowNowMs:                 "_core_flow_now_ms",
 	IntrinsicFlowProgramRevision:       "_core_flow_program_revision",
+	IntrinsicFlowNestedState:           "_core_flow_nested_state",
 	IntrinsicFlowRunPreparedNode:       "_core_flow_run_prepared_node",
+	IntrinsicFlowForwardRewrite:        "_core_flow_forward_rewrite",
+	IntrinsicFlowNow:                   "_core_flow_now",
+	IntrinsicFlowChildReport:           "_core_flow_child_report",
 	IntrinsicProgramSignature:          "_core_program_signature",
 	IntrinsicAICompleteOnce:            "_core_ai_complete_once",
 	IntrinsicAIControlTakePending:      "_core_ai_control_take_pending",
@@ -552,9 +558,12 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.axgen.record_chat_log":                 true,
 	"intrinsic.axgen.record_function_call":            true,
 	"intrinsic.run_control.aborted":                   true,
-	"intrinsic.flow.now_ms":                           true,
 	"intrinsic.flow.program_revision":                 true,
+	"intrinsic.flow.nested_state":                     true,
 	"intrinsic.flow.run_prepared_node":                true,
+	"intrinsic.flow.forward_rewrite":                  true,
+	"intrinsic.flow.now":                              true,
+	"intrinsic.flow.child_report":                     true,
 	"intrinsic.flow.dispatch_group":                   true,
 	"intrinsic.flow.caching_function":                 true,
 	"intrinsic.agent.stage_forward":                   true,
@@ -866,9 +875,12 @@ var coreIntrinsicInfo = map[string]CoreIntrinsicInfo{
 	"intrinsic.json.stable_stringify":               intrinsicInfo("intrinsic.json.stable_stringify", 1, 1, false, "string"),
 	"intrinsic.tool.invoke":                         intrinsicInfo("intrinsic.tool.invoke", 2, 3, true, "json"),
 	"intrinsic.run_control.aborted":                 intrinsicInfo("intrinsic.run_control.aborted", 1, 1, false, "bool"),
-	"intrinsic.flow.now_ms":                         intrinsicInfo("intrinsic.flow.now_ms", 0, 0, true, "json"),
 	"intrinsic.flow.program_revision":               intrinsicInfo("intrinsic.flow.program_revision", 1, 1, true, "json"),
+	"intrinsic.flow.nested_state":                   intrinsicInfo("intrinsic.flow.nested_state", 1, 1, false, "json"),
 	"intrinsic.flow.run_prepared_node":              intrinsicInfo("intrinsic.flow.run_prepared_node", 4, 4, true, "json"),
+	"intrinsic.flow.forward_rewrite":                intrinsicInfo("intrinsic.flow.forward_rewrite", 5, 5, true, "json"),
+	"intrinsic.flow.now":                            intrinsicInfo("intrinsic.flow.now", 0, 0, false, "i64"),
+	"intrinsic.flow.child_report":                   intrinsicInfo("intrinsic.flow.child_report", 1, 1, false, "json"),
 	"intrinsic.flow.dispatch_group":                 intrinsicInfo("intrinsic.flow.dispatch_group", 5, 5, true, "json"),
 	"intrinsic.flow.caching_function":               intrinsicInfo("intrinsic.flow.caching_function", 1, 1, true, "json"),
 	"intrinsic.agent.stage_forward":                 intrinsicInfo("intrinsic.agent.stage_forward", 4, 4, true, "json"),

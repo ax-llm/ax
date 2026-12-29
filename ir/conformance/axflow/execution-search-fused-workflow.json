@@ -1,0 +1,184 @@
+{
+  "kind": "flow",
+  "name": "execution-search-fused-workflow",
+  "operation": "execution_search",
+  "flow_options": {
+    "signature": "question:string -> answer:string"
+  },
+  "steps": [
+    {
+      "name": "prepare",
+      "signature": "question:string -> summary:string",
+      "options": {
+        "bindings": {
+          "question": "question"
+        }
+      }
+    },
+    {
+      "name": "reply",
+      "signature": "context:json -> answer:string",
+      "options": {
+        "bindings": {
+          "context": "prepareResult"
+        }
+      }
+    }
+  ],
+  "returns_node": "reply",
+  "execution_search": {
+    "revision": "answer-v1",
+    "replaySafe": true,
+    "objective": "cost",
+    "constraints": {
+      "minQuality": 1,
+      "maxQualityRegression": 0
+    },
+    "budget": {
+      "maxEvaluations": 4
+    },
+    "examples": [
+      {
+        "input": {
+          "question": "training"
+        },
+        "id": "training"
+      }
+    ],
+    "validationExamples": [
+      {
+        "input": {
+          "question": "held-out"
+        },
+        "id": "held-out"
+      }
+    ],
+    "forwardOptions": {
+      "model": "scripted-chat"
+    },
+    "models": {},
+    "rewrites": {
+      "fuse": true
+    }
+  },
+  "search_features": false,
+  "responses": [
+    {
+      "content": "Summary: extracted"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Summary: extracted"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: correct"
+    }
+  ],
+  "expected_search": {
+    "status": "recommended",
+    "evaluations": 4,
+    "validationReason": "improved",
+    "training": {
+      "baseline": {
+        "cost": 2
+      },
+      "selected": {
+        "cost": 1
+      }
+    },
+    "validation": {
+      "baseline": {
+        "quality": 1
+      },
+      "selected": {
+        "quality": 1
+      }
+    },
+    "plan": {
+      "version": 1,
+      "physical": {
+        "default": {
+          "rewrite": {
+            "kind": "fuse"
+          },
+          "models": {},
+          "decisions": {}
+        }
+      }
+    }
+  },
+  "expected_request_models": [
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat"
+  ],
+  "apply_input": {
+    "question": "production"
+  },
+  "expected_output": {
+    "answer": "correct"
+  },
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/executionPlan.ts",
+      "src/ax/flow/optimization.ts"
+    ],
+    "name": "execution-search-fused-workflow",
+    "observed": {
+      "result": {
+        "status": "recommended",
+        "evaluations": 4,
+        "validationReason": "improved",
+        "training": {
+          "baseline": {
+            "cost": 2
+          },
+          "selected": {
+            "cost": 1
+          }
+        },
+        "validation": {
+          "baseline": {
+            "quality": 1
+          },
+          "selected": {
+            "quality": 1
+          }
+        },
+        "plan": {
+          "version": 1,
+          "physical": {
+            "default": {
+              "rewrite": {
+                "kind": "fuse"
+              },
+              "models": {},
+              "decisions": {}
+            }
+          }
+        }
+      },
+      "output": {
+        "answer": "correct"
+      },
+      "deltas": []
+    }
+  }
+}

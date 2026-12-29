@@ -10,11 +10,18 @@ import type {
   AxChatLogEntry,
   AxProgramUsage,
 } from '../../../src/ax/dsp/types.js';
-import { axFlowPolicy } from '../../../src/ax/flow/evaluation.js';
+import {
+  axCompareFlowModels,
+  axFlowPolicy,
+} from '../../../src/ax/flow/evaluation.js';
+import { axApplyExecutionPlan } from '../../../src/ax/flow/executionPlan.js';
 import { AxFlowExecutionPlanner } from '../../../src/ax/flow/executionPlanner.js';
 import { executeFlowSteps } from '../../../src/ax/flow/executor.js';
 import { flow } from '../../../src/ax/flow/flow.js';
-import { axSelectExecution } from '../../../src/ax/flow/optimization.js';
+import {
+  axOptimizeExecution,
+  axSelectExecution,
+} from '../../../src/ax/flow/optimization.js';
 import { createFlowStep, toPlanStep } from '../../../src/ax/flow/steps.js';
 import { AxAIServiceResponseError } from '../../../src/ax/util/apicall.js';
 
@@ -2084,26 +2091,6 @@ const writeMermaidForwardFixtures = async () => {
   ].join('\n');
   const cases = [
     {
-      name: 'mermaid-revision-carry',
-      document: [
-        'flowchart TD',
-        '  %%ax draft: taskText:string, prior?:string, note?:string -> draftText:string',
-        '  %%ax check: draftText:string -> verdict:class "approve, revise", note?:string',
-        '  %%ax publish: draftText:string -> finalText:string',
-        '  draft --> check{verdict}',
-        '  check -->|revise, max 2| draft',
-        '  check -->|approve| publish',
-      ].join('\n'),
-      input: { taskText: 'summarize' },
-      responses: [
-        { content: 'Draft Text: first' },
-        { content: 'Verdict: revise\nNote: shorter' },
-        { content: 'Draft Text: second' },
-        { content: 'Verdict: approve' },
-        { content: 'Final Text: sent' },
-      ],
-    },
-    {
       document,
       name: 'mermaid-branch-shared-terminal-output-first',
       input: { ticketText: 'The export button crashes.' },
@@ -2209,29 +2196,18 @@ const writeMermaidForwardFixtures = async () => {
     })),
   ];
   for (const { name, input, responses, document } of cases) {
-    const carry =
-      name === 'mermaid-revision-carry'
-        ? { draft: { prior: 'draft.draftText', note: 'check.note' } }
-        : undefined;
-    const revision = ['Prior: first', 'Note: shorter'];
     let requests = 0;
     const ai = new AxMockAIService({
       features: { functions: false, streaming: false },
-      chatResponse: async (request) => {
-        if (
-          carry &&
-          requests === 2 &&
-          !revision.every((value) => JSON.stringify(request).includes(value))
-        )
-          throw new Error('Missing revision inputs');
+      chatResponse: async () => {
         const content = responses[requests]?.content ?? '';
         requests++;
         return { results: [{ index: 0, content }] } as never;
       },
     });
-    const wf = flow(document, { carry });
+    const wf = flow(document);
     const rendered = String(wf);
-    const rerendered = String(flow(rendered, { carry }));
+    const rerendered = String(flow(rendered));
     const output = await wf.forward(ai, input);
     writeFixture(flowDir, `${name}.json`, {
       kind: 'flow_mermaid',
@@ -2240,13 +2216,617 @@ const writeMermaidForwardFixtures = async () => {
       source: source(name, { rendered, rerendered, output }),
       document,
       condition_names: [],
-      ...(carry ? { carry, expected_revision: revision } : {}),
       expected_rendered: rendered,
       expected_rerendered: rerendered,
       input,
       responses,
       expected_output: output,
       expected_request_count: requests,
+    });
+  }
+};
+
+const writePublicRuntimeFixtures = async () => {
+  const signature = 'caseId:string -> answer:string';
+  const nodeSignature = 'question:string -> answer:string';
+  const ticket = { caseId: 'AX-142', diagnostic: 'private metadata' };
+  const attempts: string[] = [];
+  const responses = [{ content: 'Answer: checked' }];
+  const mock = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async () => {
+      const response = responses.at(attempts.length);
+      attempts.push('chat');
+      if (!response) throw new Error('scripted client exhausted');
+      return { results: [{ index: 0, content: response.content }] };
+    },
+  });
+  const publicFlow = flow({ signature })
+    .node('qa', nodeSignature)
+    .executeFields('qa', { question: 'caseId' })
+    .returnsNode('qa');
+  const scope = { runId: 'contract-run' };
+  let status: string | undefined;
+  const events: { path: string; status: string }[] = [];
+  const output = await publicFlow.forward(mock, ticket, {
+    usageContext: scope,
+    onRun: (report) => {
+      status = report.status;
+    },
+    onProgress: (event) => {
+      events.push({ path: event.path, status: event.status });
+    },
+  });
+  const contractSpec = {
+    kind: 'flow',
+    flow_options: { signature },
+    steps: [
+      {
+        name: 'qa',
+        signature: nodeSignature,
+        options: { bindings: { question: 'caseId' } },
+      },
+    ],
+    returns_node: 'qa',
+  };
+  const name = 'public-contract-and-report';
+  writeFixture(flowDir, `${name}.json`, {
+    ...contractSpec,
+    name,
+    input: ticket,
+    responses,
+    forward_options: { usageContext: scope },
+    expected_report_subset: { status, runId: scope.runId },
+    expected_progress: events,
+    expected_output: output,
+    expected_request_count: attempts.length,
+    expected_request_contains: ['AX-142'],
+    source: source(name, { output, events }),
+  });
+  const missingName = 'public-contract-missing-input';
+  let missingError: string | undefined;
+  try {
+    await publicFlow.forward(mock, {} as typeof ticket);
+  } catch (error) {
+    missingError = (error as Error).message;
+  }
+  if (!missingError)
+    throw new Error('expected the flow contract to reject missing input');
+  writeFixture(flowDir, `${missingName}.json`, {
+    ...contractSpec,
+    name: missingName,
+    input: {},
+    expected_error_contains: missingError,
+    expected_request_count: 0,
+    source: source(missingName, { error: missingError }),
+  });
+
+  const items = [
+    { id: 'case / 2', question: 'Second?' },
+    { id: 'case 1', question: 'First?' },
+  ];
+  const itemReplies = ['Second', 'First'];
+  let itemRequests = 0;
+  const itemAI = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async () => ({
+      results: [
+        { index: 0, content: `Answer: ${itemReplies[itemRequests++]}` },
+      ],
+    }),
+  });
+  const itemFlow = flow<{ items: typeof items }>({ autoParallel: false })
+    .node('answer', nodeSignature)
+    .executeEach('answer', (s) => s.items, {
+      id: (item) => item.id,
+      input: (item) => ({ question: item.question }),
+      concurrency: 2,
+    })
+    .returns(({ answerResult }) => ({ answers: answerResult }));
+  const itemEvents: { path: string; status: string }[] = [];
+  const itemOutput = await itemFlow.forward(
+    itemAI,
+    { items },
+    {
+      onProgress: ({ path, status: eventStatus }) => {
+        itemEvents.push({ path, status: eventStatus });
+      },
+    }
+  );
+  const itemsSpec = {
+    kind: 'flow',
+    flow_options: { autoParallel: false },
+    steps: [
+      {
+        kind: 'each',
+        name: 'answer',
+        signature: nodeSignature,
+        options: {
+          items: 'items',
+          itemId: 'id',
+          itemBindings: { question: 'question' },
+          concurrency: 2,
+        },
+      },
+    ],
+    returns: { answers: 'answerResult' },
+  };
+  const itemName = 'public-execute-each';
+  writeFixture(flowDir, `${itemName}.json`, {
+    ...itemsSpec,
+    name: itemName,
+    input: { items },
+    responses: itemReplies.map((reply) => ({ content: `Answer: ${reply}` })),
+    expected_output: itemOutput,
+    expected_request_count: itemRequests,
+    expected_progress: itemEvents,
+    source: source(itemName, { output: itemOutput, events: itemEvents }),
+  });
+  const duplicateName = 'public-execute-each-duplicate';
+  const duplicateInputs = { items: [items[0]!, items[0]!] };
+  let duplicateError: string | undefined;
+  try {
+    await itemFlow.forward(itemAI, duplicateInputs);
+  } catch (error) {
+    duplicateError = (error as Error).message;
+  }
+  if (!duplicateError) throw new Error('expected duplicate item IDs to fail');
+  writeFixture(flowDir, `${duplicateName}.json`, {
+    ...itemsSpec,
+    name: duplicateName,
+    input: duplicateInputs,
+    expected_error_contains: duplicateError,
+    expected_request_count: 0,
+    source: source(duplicateName, { error: duplicateError }),
+  });
+
+  const chunks = ['Answer: Hello from the ', 'checkout desk.'];
+  const streamAI = new AxMockAIService({
+    features: { functions: false, streaming: true },
+    chatResponse: async () =>
+      new ReadableStream({
+        start(controller) {
+          for (const [index, content] of chunks.entries()) {
+            controller.enqueue({
+              results: [
+                {
+                  index: 0,
+                  content,
+                  ...(index === chunks.length - 1
+                    ? { finishReason: 'stop' }
+                    : {}),
+                },
+              ],
+            });
+          }
+          controller.close();
+        },
+      }),
+  });
+  const streamOutput = [];
+  for await (const delta of publicFlow.streamingForward(streamAI, ticket)) {
+    streamOutput.push(delta);
+  }
+  const streamName = 'public-terminal-stream';
+  const streamEvents = chunks.map((content, index) => ({
+    results: [
+      {
+        index: 0,
+        content,
+        ...(index === chunks.length - 1 ? { finish_reason: 'stop' } : {}),
+      },
+    ],
+  }));
+  writeFixture(flowDir, `${streamName}.json`, {
+    ...contractSpec,
+    name: streamName,
+    input: ticket,
+    operation: 'streaming',
+    responses: [{ stream: streamEvents }],
+    stream_events: streamEvents,
+    expected_streaming_output: streamOutput,
+    expected_request_count: 1,
+    source: source(streamName, { streamOutput }),
+  });
+
+  const optionalName = 'public-contract-optional-output';
+  const optionalSignature = 'ticket:string -> escalate:boolean, reply?:string';
+  const optionalFlow = flow({ signature: optionalSignature })
+    .map(() => ({ escalate: true }))
+    .returns(({ escalate }) => ({ escalate }));
+  const optionalInput = { ticket: 'checkout cannot proceed' };
+  const optionalOutput = await optionalFlow.forward(mock, optionalInput);
+  writeFixture(flowDir, `${optionalName}.json`, {
+    kind: 'flow',
+    name: optionalName,
+    flow_options: { signature: optionalSignature },
+    steps: [
+      {
+        kind: 'map',
+        name: 'result',
+        output: { escalate: true, privateNote: 'internal' },
+      },
+    ],
+    returns: { escalate: 'escalate', reply: 'writerResult.reply' },
+    input: optionalInput,
+    expected_output: optionalOutput,
+    expected_request_count: 0,
+    source: source(optionalName, { output: optionalOutput }),
+  });
+
+  const carryName = 'public-mermaid-loop-carry';
+  const document = [
+    'flowchart TD',
+    '  %%ax draft: caseId:string, prior?:string -> draftText:string',
+    '  %%ax check: draftText:string -> verdict:class "approve, revise"',
+    '  %%ax publish: draftText:string -> answer:string',
+    '  draft --> check{verdict}',
+    '  check -->|revise, max 2| draft',
+    '  check -->|approve| publish',
+  ].join('\n');
+  const carry = { draft: { prior: 'draft.draftText' } };
+  const carryResponses = [
+    { content: 'Draft Text: first draft' },
+    { content: 'Verdict: revise' },
+    { content: 'Draft Text: revised draft' },
+    { content: 'Verdict: approve' },
+    { content: 'Answer: sent' },
+  ];
+  const carryRequests: unknown[] = [];
+  const carryAI = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async (request) => {
+      const response = carryResponses[carryRequests.length]!;
+      carryRequests.push(request);
+      return { results: [{ index: 0, content: response.content }] };
+    },
+  });
+  const carryFlow = flow(document, { carry });
+  const carryInput = { caseId: 'revise this case' };
+  const carryOutput = await carryFlow.forward(carryAI, carryInput);
+  if (!JSON.stringify(carryRequests[2]).includes('Prior: first draft'))
+    throw new Error('expected the revised draft to receive the previous draft');
+  writeFixture(flowDir, `${carryName}.json`, {
+    kind: 'flow_mermaid',
+    name: carryName,
+    operation: 'forward',
+    document,
+    carry,
+    input: carryInput,
+    responses: carryResponses,
+    expected_rendered: String(carryFlow),
+    expected_rerendered: String(flow(String(carryFlow), { carry })),
+    expected_output: carryOutput,
+    expected_request_count: carryRequests.length,
+    expected_carry_request: { index: 2, text: 'Prior: first draft' },
+    source: source(carryName, { output: carryOutput }),
+  });
+
+  const compareName = 'public-compare-models';
+  const examples = [{ id: 'held-out', input: ticket, label: 'checked' }];
+  const scripted = (content: string) =>
+    new AxMockAIService({
+      features: { functions: false, streaming: false },
+      chatResponse: async () => ({ results: [{ index: 0, content }] }),
+    });
+  const comparisons = await axCompareFlowModels(publicFlow, {
+    ai: mock,
+    path: 'root/qa',
+    candidates: {
+      quality: scripted('Answer: checked'),
+      economy: scripted('Answer: wrong'),
+    },
+    examples,
+    score: (answer, label) => ({
+      correct: answer.answer === label,
+      resolved: answer.answer === label,
+    }),
+    price: (report) => (report.runId.startsWith('quality/') ? 2 : 1),
+    accept: (summary) => summary.correct === summary.cases,
+  });
+  const stableComparisons = comparisons.map(
+    ({ p95Ms: _duration, ...summary }) => summary
+  );
+  writeFixture(flowDir, `${compareName}.json`, {
+    ...contractSpec,
+    name: compareName,
+    operation: 'compare_models',
+    comparisons: {
+      path: 'root/qa',
+      candidates: { economy: 'economy-model', quality: 'quality-model' },
+      examples,
+    },
+    responses: [{ content: 'Answer: wrong' }, { content: 'Answer: checked' }],
+    expected_comparisons: stableComparisons,
+    source: {
+      ...source(compareName, { comparisons: stableComparisons }),
+      reference: ['src/ax/flow/evaluation.ts'],
+    },
+  });
+
+  const cases = [
+    { id: 'borderline', input: { risk: 2 } },
+    { id: 'critical', input: { risk: 5 } },
+  ];
+  const prior = axFlowPolicy('before', (input: { risk: number }) =>
+    input.risk >= 4 ? 'review' : 'accept'
+  );
+  const current = axFlowPolicy('after', (input: { risk: number }) =>
+    input.risk >= 2 ? 'review' : 'accept'
+  );
+  const records = cases.map(({ id, input }) => prior.record(id, input));
+  const replay = current.replay(records);
+  const policyName = 'public-policy-replay';
+  writeFixture(flowDir, `${policyName}.json`, {
+    kind: 'flow',
+    name: policyName,
+    operation: 'policy_replay',
+    policy_cases: cases,
+    expected_policy_records: records,
+    expected_policy_replay: replay,
+    source: {
+      ...source(policyName, { records, replay }),
+      reference: ['src/ax/flow/evaluation.ts'],
+    },
+  });
+};
+
+const writeExecutionSearchFixtures = async () => {
+  const signature = 'question:string -> answer:string';
+  const bindings = { question: 'question' };
+  const program = flow({ signature })
+    .node('reply', signature)
+    .executeFields('reply', bindings)
+    .returnsNode('reply');
+  const constraints = {
+    minQuality: 1,
+    maxQualityRegression: 0,
+    requiredPaths: ['root/reply'],
+  };
+  const features = (input: { question: string }) => ({
+    length: input.question.startsWith('short')
+      ? 1
+      : input.question.startsWith('long')
+        ? 9
+        : 100,
+  });
+  const metric = (output: { answer: string }) =>
+    Number(output.answer === 'correct');
+  for (const variant of [
+    'saved-plan',
+    'rejects-held-out-regression',
+    'learned-router',
+    'guarded-stream',
+    'fused-workflow',
+    'split-outputs',
+    'omit-optional',
+  ]) {
+    const learning = variant === 'learned-router';
+    const guarded = variant === 'guarded-stream';
+    const rejected = variant === 'rejects-held-out-regression';
+    const fused = variant === 'fused-workflow';
+    const split = variant === 'split-outputs';
+    const reduced = variant === 'omit-optional';
+    const absentNote = 'Private optional note';
+    const extractionSignature = 'question:string -> summary:string';
+    const replySignature = 'context:json -> answer:string';
+    const splitSignature = 'question:string -> ready:boolean, answer:string';
+    const reducedSignature = 'question:string, notes?:string -> answer:string';
+    const publicSignature = split
+      ? splitSignature
+      : reduced
+        ? reducedSignature
+        : signature;
+    const fields = reduced ? { ...bindings, notes: 'notes' } : bindings;
+    const linear = flow({ signature })
+      .node('prepare', extractionSignature)
+      .executeFields('prepare', bindings)
+      .node('reply', replySignature)
+      .executeFields('reply', { context: 'prepareResult' })
+      .returnsNode('reply');
+    const original = fused
+      ? linear
+      : split || reduced
+        ? flow({ signature: publicSignature, autoParallel: false })
+            .node('reply', publicSignature)
+            .executeFields('reply', fields)
+            .returnsNode('reply')
+        : program;
+    const rewrites = fused
+      ? { fuse: true }
+      : split
+        ? { split: true }
+        : reduced
+          ? { omitOptional: ['notes'] }
+          : undefined;
+    const replies: { content: string }[] = [];
+    const requestModels: string[] = [];
+    const scripted = (name: string) =>
+      new AxMockAIService({
+        name,
+        features: { functions: false, streaming: false },
+        chatResponse: async (request) => {
+          const prompt = JSON.stringify(request.chatPrompt);
+          const fails =
+            name === 'small-model' &&
+            ((rejected && prompt.includes('held-out')) ||
+              (learning && prompt.includes('long')) ||
+              (guarded && prompt.includes('production')));
+          const system = String(request.chatPrompt[0]?.content);
+          const extracts =
+            fused &&
+            system.includes('Summary (wire key') &&
+            !system.includes('Answer (wire key');
+          const hasReady = system.includes('Ready (wire key');
+          const hasAnswer = system.includes('Answer (wire key');
+          const content = split
+            ? [hasReady && 'Ready: true', hasAnswer && 'Answer: correct']
+                .filter(Boolean)
+                .join('\n')
+            : reduced && prompt.includes(absentNote)
+              ? 'Answer: wrong'
+              : extracts
+                ? 'Summary: extracted'
+                : fails
+                  ? 'Answer: wrong'
+                  : 'Answer: correct';
+          replies.push({ content });
+          requestModels.push(name);
+          return { results: [{ index: 0, content }] };
+        },
+      });
+    const primary = scripted('scripted-chat');
+    const candidate = scripted('small-model');
+    const examples = (
+      learning ? ['short training', 'long training'] : ['training']
+    ).map((question) => ({
+      input: { question, ...(reduced ? { notes: absentNote } : {}) },
+      id: question,
+    }));
+    const validationExamples = (
+      learning ? ['short held-out', 'long held-out'] : ['held-out']
+    ).map((question) => ({
+      input: { question, ...(reduced ? { notes: absentNote } : {}) },
+      id: question,
+    }));
+    const config = {
+      revision: 'answer-v1',
+      replaySafe: true as const,
+      objective: 'cost' as const,
+      constraints: rewrites
+        ? { minQuality: 1, maxQualityRegression: 0 }
+        : constraints,
+      budget: { maxEvaluations: learning ? 8 : guarded ? 6 : 4 },
+      examples,
+      validationExamples,
+      ...(learning ? { minLeafSize: 1 } : {}),
+    };
+    const runtimeBindings = {
+      revision: config.revision,
+      models: rewrites ? {} : { small: candidate },
+      rewrites,
+      ...(learning ? { features } : {}),
+      ...(guarded
+        ? {
+            escalation: {
+              replaySafe: true as const,
+              accept: (
+                _input: { question: string },
+                output: { answer: string }
+              ) => output.answer === 'correct',
+            },
+          }
+        : {}),
+    };
+    const result = await axOptimizeExecution(original, {
+      ...config,
+      ...runtimeBindings,
+      ai: primary,
+      metric,
+      price: (report) =>
+        report.events.some(
+          (event) =>
+            event.route === 'candidate' ||
+            event.path === 'root/fused' ||
+            event.path === 'root/first'
+        )
+          ? 1
+          : 2,
+    });
+    const applyInput = {
+      question: 'production',
+      ...(reduced ? { notes: absentNote } : {}),
+    };
+    const applied = result.plan
+      ? axApplyExecutionPlan(original, result.plan, runtimeBindings)
+      : undefined;
+    const deltas = [];
+    if (guarded && applied) {
+      for await (const delta of applied.streamingForward(primary, applyInput)) {
+        deltas.push(delta);
+      }
+    }
+    const output =
+      applied && !guarded
+        ? await applied.forward(primary, applyInput)
+        : undefined;
+    const expectedSearch = {
+      status: result.status,
+      evaluations: result.evaluations,
+      validationReason: result.validationReason,
+      training: {
+        baseline: { cost: result.training.baseline.cost },
+        selected: { cost: result.training.selected?.cost },
+      },
+      validation: {
+        baseline: { quality: result.validation?.baseline.quality },
+        selected: { quality: result.validation?.selected?.quality },
+      },
+      ...(result.plan
+        ? {
+            plan: {
+              version: result.plan.version,
+              physical: result.plan.physical,
+            },
+          }
+        : {}),
+    };
+    const name = `execution-search-${variant}`;
+    writeFixture(flowDir, `${name}.json`, {
+      kind: 'flow',
+      name,
+      operation: 'execution_search',
+      flow_options: {
+        signature: publicSignature,
+        ...(split || reduced ? { autoParallel: false } : {}),
+      },
+      steps: fused
+        ? [
+            {
+              name: 'prepare',
+              signature: extractionSignature,
+              options: { bindings },
+            },
+            {
+              name: 'reply',
+              signature: replySignature,
+              options: { bindings: { context: 'prepareResult' } },
+            },
+          ]
+        : [
+            {
+              name: 'reply',
+              signature: publicSignature,
+              options: { bindings: fields },
+            },
+          ],
+      returns_node: 'reply',
+      execution_search: {
+        ...config,
+        forwardOptions: { model: 'scripted-chat' },
+        models: rewrites ? {} : { small: 'small-model' },
+        rewrites,
+        ...(guarded ? { escalation: { replaySafe: true } } : {}),
+      },
+      search_features: learning,
+      responses: replies,
+      expected_search: expectedSearch,
+      expected_request_models: requestModels,
+      ...(reduced
+        ? {
+            expected_request_excludes: { indices: [1, 3, 4], text: absentNote },
+          }
+        : {}),
+      ...(applied ? { apply_input: applyInput } : {}),
+      ...(output ? { expected_output: output } : {}),
+      ...(guarded ? { expected_deltas: deltas } : {}),
+      source: {
+        ...source(name, { result: expectedSearch, output, deltas }),
+        reference: [
+          'src/ax/flow/executionPlan.ts',
+          'src/ax/flow/optimization.ts',
+        ],
+      },
     });
   }
 };
@@ -2258,205 +2838,12 @@ await writeParallelMergeFixtures();
 await writeOwnedWorkerFallbackFixture();
 await writeExecutionRuntimeFixtures();
 await writeMapAndCacheFixtures();
-async function writePublicFlowFixtures() {
-  const signature = 'ticket:string -> reply:string';
-  const fields = { ticket: 'issue' } as const;
-  const input = { issue: 'checkout', privateNote: 'hidden' };
-  const step = {
-    kind: 'execute',
-    name: 'draft',
-    signature,
-    options: { fields },
-  };
-  const chunks = ['Reply: Hello from the ', 'checkout department.'];
-  const client = new AxMockAIService({
-    features: { functions: false, streaming: true },
-    chatResponse: new ReadableStream({
-      start(controller) {
-        for (const [index, content] of chunks.entries()) {
-          controller.enqueue({
-            results: [
-              {
-                index: 0,
-                content,
-                ...(index === 1 ? { finishReason: 'stop' as const } : {}),
-              },
-            ],
-          });
-        }
-        controller.close();
-      },
-    }),
-  });
-  const contract = { signature: 'issue:string -> reply:string' } as const;
-  const draft = flow(contract)
-    .node('draft', signature)
-    .executeFields('draft', fields)
-    .returnsNode('draft');
-  const deltas = [];
-  for await (const { version, index, delta } of draft.streamingForward(
-    client,
-    input
-  )) {
-    deltas.push({ version, index, delta });
-  }
-  writeFixture(flowDir, 'terminal-stream.json', {
-    kind: 'flow',
-    name: 'terminal-stream',
-    operation: 'streaming',
-    source: source('terminal-stream'),
-    flow_options: contract,
-    input,
-    steps: [step],
-    returns_node: 'draft',
-    responses: [
-      {
-        stream: chunks.map((content, index) => ({
-          results: [
-            {
-              index: 0,
-              content,
-              ...(index === 1 ? { finish_reason: 'stop' } : {}),
-            },
-          ],
-        })),
-      },
-    ],
-    expected_streaming_output: deltas,
-    expected_request_contains: ['checkout'],
-  });
-  const ai = new AxMockAIService({
-    features: { functions: false, streaming: false },
-    chatResponse: async () => ({
-      results: [{ index: 0, content: 'Reply: sent' }],
-    }),
-  });
-  const support = flow(contract)
-    .node('draft', signature)
-    .executeFields('draft', { ticket: 'issue' })
-    .returns((s) => ({ ...s.draftResult, secret: 'hidden' }));
-  const output = await support.forward(ai, input);
-  await support.forward(ai, {} as typeof input).then(
-    () => {
-      throw new Error('Accepted a missing public input');
-    },
-    (error) => {
-      if (!String(error).includes('Missing flow input')) throw error;
-    }
-  );
-  writeFixture(flowDir, 'public-signature-missing.json', {
-    kind: 'flow',
-    name: 'public-signature-missing',
-    source: source('public-signature-missing'),
-    flow_options: contract,
-    steps: [step],
-    input: {},
-    expected_error_contains: 'Missing flow input',
-  });
-  writeFixture(flowDir, 'public-signature.json', {
-    kind: 'flow',
-    name: 'public-signature',
-    source: source('public-signature'),
-    flow_options: contract,
-    returns: { reply: 'draftResult.reply', secret: 'issue' },
-    steps: [step],
-    input,
-    responses: [{ content: 'Reply: sent' }],
-    expected_output: output,
-    expected_request_contains: ['checkout'],
-    expected_request_count: 1,
-  });
-  const list = flow<{ docs: string[] }>()
-    .node('draft', signature)
-    .executeEach('draft', (s) => s.docs, {
-      id: (item) => item,
-      input: (item) => ({ ticket: item }),
-      concurrency: 2,
-    })
-    .returns((s) => ({ results: s.draftResult }));
-  const docs = ['third', 'second', 'first'];
-  const events: { path: string; status: string; turn?: number }[] = [];
-  const result = await list.forward(
-    ai,
-    { docs },
-    {
-      onProgress: ({ path, status, turn }) =>
-        events.push({ path, status, turn }),
-    }
-  );
-  const each = {
-    items: 'docs',
-    id: 'item',
-    input: { ticket: 'item' },
-    concurrency: 2,
-  };
-  const steps = [{ ...step, options: { each } }];
-  writeFixture(flowDir, 'ordered-items.json', {
-    kind: 'flow',
-    name: 'ordered-items',
-    source: source('ordered-items'),
-    steps,
-    input: { docs },
-    returns: { results: 'draftResult' },
-    responses: docs.map(() => ({
-      content: 'Reply: sent',
-      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
-    })),
-    expected_request_count: 3,
-    expected_output: result,
-    expected_starts: events.filter((e) => e.status === 'started'),
-    expected_usage_subset: {
-      draft: docs.map(() => ({
-        prompt_tokens: 1,
-        completion_tokens: 2,
-        total_tokens: 3,
-      })),
-    },
-  });
-  await list.forward(ai, { docs: ['same', 'same'] }).then(
-    () => {
-      throw new Error('Accepted duplicate IDs');
-    },
-    (error) => {
-      if (!String(error).includes('unique')) throw error;
-    }
-  );
-  writeFixture(flowDir, 'duplicate-items.json', {
-    kind: 'flow',
-    name: 'duplicate-items',
-    source: source('duplicate-items'),
-    steps,
-    input: { docs: ['same', 'same'] },
-    expected_error_contains: 'unique',
-  });
-  const rule = (threshold: number) =>
-    axFlowPolicy(`v${threshold}`, (input: { score: number }) =>
-      input.score >= threshold ? 'approve' : 'review'
-    );
-  const prior = rule(6);
-  const records = [
-    prior.record('one', { score: 7 }),
-    prior.record('two', { score: 9 }),
-  ];
-  writeFixture(flowDir, 'policy-replay.json', {
-    kind: 'flow',
-    name: 'policy-replay',
-    operation: 'plan',
-    steps: [],
-    source: {
-      ...source('policy-replay'),
-      reference: ['src/ax/flow/evaluation.ts'],
-    },
-    policy_check: { records, expected: rule(8).replay(records) },
-  });
-}
-
-await writePublicFlowFixtures();
-
 await writeControlFlowRuntimeFixtures();
 writeDemoFixture();
 writeMermaidFixtures();
 await writeNodeControlPathFixtures();
 await writeMermaidForwardFixtures();
+await writePublicRuntimeFixtures();
+await writeExecutionSearchFixtures();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

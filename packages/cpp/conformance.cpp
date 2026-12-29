@@ -4488,6 +4488,7 @@ static AxFlow build_flow(Value fixture, std::vector<std::unique_ptr<AxGen>>& pro
     fl.add_raw_step(build_flow_step(raw_step, fixture, programs, flows, agents));
   }
   if (!Core::get(fixture, "returns").is_null()) fl.returns(Core::get(fixture, "returns", Value::object()));
+  if (!Core::get(fixture, "returns_node").is_null()) fl.returns_node(display(Core::get(fixture, "returns_node")));
   if (!Core::get(fixture, "demos").is_null()) fl.set_demos(Core::get(fixture, "demos", Value::object()));
   return fl;
 }
@@ -4513,6 +4514,110 @@ static void run_program_contract(Value fixture) {
 }
 
 static void run_flow(Value fixture) {
+  if (display(Core::get(fixture, "operation")) == "execution_search") {
+    std::vector<std::unique_ptr<AxGen>> programs;
+    std::vector<std::unique_ptr<AxFlow>> flows;
+    std::vector<std::unique_ptr<AxAgent>> agents;
+    AxFlow program = build_flow(fixture, programs, flows, agents);
+    ConformanceScriptedAI client(Core::get(fixture, "responses"));
+    Value bindings = Core::map_merge(Value::object(), Core::get(fixture, "execution_search"));
+    if (Core::truthy(Core::get(fixture, "search_features"))) {
+      Core::set(bindings, "features", flow_callback([](Value input) {
+        const auto question = display(Core::get(input, "question"));
+        return object({{"length", question.find("short") == 0 ? 1 : question.find("long") == 0 ? 9 : 100}});
+      }));
+    }
+    Value guard = Core::get(bindings, "escalation");
+    if (!guard.is_null()) {
+      Core::set(guard, "accept", flow_callback([](Value row) {
+        return display(Core::get(Core::get(row, "output"), "answer")) == "correct";
+      }));
+      Core::set(bindings, "escalation", guard);
+    }
+    Value options = Core::map_merge(Value::object(), bindings);
+    Core::set(options, "metric", flow_callback([](Value row) {
+      return display(Core::get(Core::get(row, "output"), "answer")) == "correct" ? 1 : 0;
+    }));
+    Core::set(options, "price", flow_callback([](Value report) {
+      for (auto event : Core::iter(Core::get(report, "events"))) {
+        const auto path = display(Core::get(event, "path"));
+        if (display(Core::get(event, "route")) == "candidate" || path == "root/fused" || path == "root/first") return 1;
+      }
+      return 2;
+    }));
+    Value result = program.optimize_execution(client, options);
+    assert_subset(result, Core::get(fixture, "expected_search"), "execution search");
+    Value input = Core::get(fixture, "apply_input");
+    if (!input.is_null()) {
+      Value saved = Core::json_parse_strict(Core::json_stable_stringify(Core::get(result, "plan")));
+      assert_equal(program.get_logical_execution_plan(display(Core::get(bindings, "revision"))),
+          Core::get(saved, "logical"), "logical plan");
+      Value call = object({{"model", "scripted-chat"}, {"executionPlan", saved}, {"executionBindings", bindings}});
+      Value expected_deltas = Core::get(fixture, "expected_deltas");
+      if (!expected_deltas.is_null()) {
+        assert_equal(program.streaming_forward(client, input, call), expected_deltas, "guarded execution stream");
+      } else {
+        assert_equal(program.forward(client, input, call), Core::get(fixture, "expected_output"), "saved execution plan");
+      }
+      Core::set(bindings, "revision", "changed");
+      try {
+        program.forward(client, input, object({{"executionPlan", saved}, {"executionBindings", bindings}}));
+        throw AxError("fixture", "execution plan accepted a stale revision");
+      } catch (const AxError& error) {
+        if (std::string(error.what()).find("version, revision or graph mismatch") == std::string::npos) throw;
+      }
+    } else if (!Core::get(result, "plan").is_null()) {
+      throw AxError("fixture", "execution search returned a rejected plan");
+    }
+    Value models = Value::array();
+    for (const auto& request : client.requests) Core::append(models, Core::get(request, "model"));
+    assert_equal(models, Core::get(fixture, "expected_request_models"), "execution models");
+    Value excluded = Core::get(fixture, "expected_request_excludes");
+    if (!excluded.is_null()) {
+      for (const auto& index : Core::iter(Core::get(excluded, "indices"))) {
+        const auto& request = client.requests.at(std::stoul(display(index)));
+        if (stringify(request).find(display(Core::get(excluded, "text"))) != std::string::npos) {
+          throw AxError("fixture", "optional input leaked into a rewritten request");
+        }
+      }
+    }
+    return;
+  }
+  if (display(Core::get(fixture, "operation")) == "compare_models") {
+    std::vector<std::unique_ptr<AxGen>> programs;
+    std::vector<std::unique_ptr<AxFlow>> flows;
+    std::vector<std::unique_ptr<AxAgent>> agents;
+    AxFlow program = build_flow(fixture, programs, flows, agents);
+    ConformanceScriptedAI client(Core::get(fixture, "responses"));
+    Value options = Core::get(fixture, "comparisons");
+    Core::set(options, "score", flow_callback([](Value row) {
+      bool correct = display(Core::get(Core::get(row, "output"), "answer")) == display(Core::get(row, "label"));
+      return object({{"correct", correct}, {"resolved", correct}});
+    }));
+    Core::set(options, "price", flow_callback([](Value report) {
+      return display(Core::get(report, "runId")).find("quality/") == 0 ? 2 : 1;
+    }));
+    Core::set(options, "accept", flow_callback([](Value summary) {
+      return display(Core::get(summary, "correct")) == display(Core::get(summary, "cases"));
+    }));
+    Value rows = program.compare_models(client, options);
+    for (auto row : Core::iter(rows)) {
+      if (std::stod(display(Core::get(row, "p95Ms"))) < 0) throw AxError("fixture", "expected nonnegative comparison latency");
+      Core::map_delete(row, "p95Ms");
+    }
+    assert_equal(rows, Core::get(fixture, "expected_comparisons"), "model comparisons");
+    return;
+  }
+  if (display(Core::get(fixture, "operation")) == "policy_replay") {
+    auto previous = ax_flow_policy("before", [](Value value) { return std::stod(display(Core::get(value, "risk"))) >= 4 ? "review" : "accept"; });
+    auto candidate = ax_flow_policy("after", [](Value value) { return std::stod(display(Core::get(value, "risk"))) >= 2 ? "review" : "accept"; });
+    Value records = Value::array();
+    for (const Value& row : Core::iter(Core::get(fixture, "policy_cases")))
+      Core::append(records, previous.record(display(Core::get(row, "id")), Core::get(row, "input")));
+    assert_equal(records, Core::get(fixture, "expected_policy_records"), "policy records");
+    assert_equal(candidate.replay(records), Core::get(fixture, "expected_policy_replay"), "policy replay");
+    return;
+  }
   // A step with constructor_control gets a node run control of its own;
   // expected_node_control_events pins its lifecycle events, and
   // expected_control_events the flow control's, a failed flow's too.
@@ -4532,14 +4637,6 @@ static void run_flow(Value fixture) {
     Value flow_fixture = Core::map_merge(Value::object(), fixture);
     Core::set(flow_fixture, "_node_control", node_control.value());
     AxFlow fl = build_flow(flow_fixture, programs, flows, agents);
-    if (!Core::get(fixture, "returns_node").is_null()) fl.returns_node(display(Core::get(fixture, "returns_node")));
-    Value check = Core::get(fixture, "policy_check");
-    if (!check.is_null()) {
-      AxFlowPolicy policy("v8", [](Value input) {
-        return Value(std::stod(display(Core::get(input, "score"))) >= 8 ? "approve" : "review");
-      });
-      assert_equal(policy.replay(Core::get(check, "records")), Core::get(check, "expected"), "policy replay");
-    }
     for (const auto& row : Core::iter(Core::get(fixture, "execution_checks", Value::array()))) {
       auto selected = AxFlow::select_execution(Core::get(row, "baseline"), Core::get(row, "candidates"), display(Core::get(row, "objective")), Core::get(row, "constraints"));
       assert_equal(selected, Core::get(row, "expected"), "execution selection");
@@ -4556,10 +4653,16 @@ static void run_flow(Value fixture) {
     Value output = display(Core::get(fixture, "operation", Value(""))) == "streaming"
       ? fl.streaming_forward(client, Core::get(fixture, "input", Value::object()), forward_options)
       : fl.forward(client, Core::get(fixture, "input", Value::object()), forward_options);
-    if (!Core::get(fixture, "expected_starts").is_null()) {
-      assert_equal(Core::get(fl.get_last_run(), "status"), Value("completed"), "flow status");
-      assert_list_subset(Core::get(fl.get_last_run(), "events"), Core::get(fixture, "expected_starts"), "flow progress");
+    Value report = fl.get_last_run_report();
+    Value expected_progress = Core::get(fixture, "expected_progress");
+    if (!expected_progress.is_null()) {
+      Value events = Value::array();
+      for (const Value& event : Core::iter(Core::get(report, "events")))
+        Core::append(events, object({{"path", Core::get(event, "path")}, {"status", Core::get(event, "status")}}));
+      assert_equal(events, expected_progress, "flow progress");
     }
+    if (!Core::get(fixture, "expected_report_subset").is_null())
+      assert_subset(report, Core::get(fixture, "expected_report_subset"), "flow report");
     if (!Core::get(fixture, "expected_output").is_null()) assert_equal(output, Core::get(fixture, "expected_output"), "flow output");
     assert_turn_fixture(fixture, client, *turn_records, nullptr);
     if (!Core::get(fixture, "expected_control_events").is_null()) {
@@ -4802,10 +4905,13 @@ static void run_flow_mermaid(Value fixture) {
   if (operation == "forward") {
     ConformanceScriptedAI client(Core::get(fixture, "responses", Value::array()));
     Value output = first.forward(client, Core::get(fixture, "input", Value::object()), Value::object());
-    for (auto value : Core::iter(Core::get(fixture, "expected_revision", Value::array()))) {
-      if (stringify(client.requests.at(2)).find(display(value)) == std::string::npos) throw AxError("fixture", "revision missing " + display(value));
-    }
     assert_equal(output, Core::get(fixture, "expected_output"), "flow mermaid forward output");
+    Value carry = Core::get(fixture, "expected_carry_request");
+    if (!carry.is_null()) {
+      std::size_t index = std::stoul(display(Core::get(carry, "index")));
+      if (stringify(client.requests.at(index)).find(display(Core::get(carry, "text"))) == std::string::npos)
+        throw AxError("fixture", "flow request is missing the loop carry value");
+    }
     Value expected_count = Core::get(fixture, "expected_request_count");
     if (!expected_count.is_null() && client.requests.size() != static_cast<size_t>(std::stoul(display(expected_count)))) throw AxError("fixture", "expected request count mismatch");
   }

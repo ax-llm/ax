@@ -677,7 +677,6 @@ func TestBuildRuntimeModel(t *testing.T) {
 		"axflow_policy_replay",
 		"axflow_terminal_streaming",
 		"axflow_loop_carry",
-
 		"axflow_shared_executor",
 		"axflow_auto_parallel_barriers",
 		"axflow_actual_input_cache_key",

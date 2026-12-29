@@ -404,7 +404,6 @@ except Exception as error:
     assert 'Files are not supported' in str(error), error
 assert len(file_requests)==before
 
-# Independent built-in clients must overlap; a serial implementation times out.
 def flow_contract_and_run_reports():
     from axllm import AxFlowPolicy, flow
     from axllm.conformance import ConformanceScriptedAI
@@ -434,7 +433,9 @@ def flow_contract_and_run_reports():
             assert field in str(error), error
         else:
             raise AssertionError("invalid flow value accepted")
-        assert reports[-1]["status"] == "failed"
+        report = workflow.get_last_run_report()
+        assert report == reports[-1] and report["status"] == "failed"
+        assert report["events"] == [] and report["usage"] == []
     assert len(client.requests) == 1
     assert len({r["runId"] for r in reports}) == 4
 
@@ -451,6 +452,7 @@ def flow_contract_and_run_reports():
 
 flow_contract_and_run_reports()
 
+# Independent built-in clients must overlap; a serial implementation times out.
 def owned_flow_overlap():
     import json, threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -481,12 +483,13 @@ def owned_flow_overlap():
         assert len(requests)==2,requests
         assert len(workflow.state['chat_log'])==2,workflow.state
         # A two-party barrier also proves list jobs run concurrently.
-        listed = (flow().execute_each("reply", program, "questions", id="item",
-                  input={"question": "item"}, concurrency=2).returns({"rows": "replyResult"}))
-        result = listed.forward(client, {"questions": ["b", "a"]}, {"stream": False, "model": "smart"})
+        listed = (flow().execute_each("reply", program, "questions", id_field="id",
+                  fields={"question": "body"}, concurrency=2).returns({"rows": "replyResult"}))
+        items = [{"id": "b", "body": "Second?"}, {"id": "a", "body": "First?"}]
+        result = listed.forward(client, {"questions": items}, {"stream": False, "model": "smart"})
         assert [row["id"] for row in result["rows"]] == ["b", "a"]
-        report = listed.get_last_run()
-        assert [e["turn"] for e in report["events"] if e["status"] == "started"] == [0, 1]
+        report = listed.get_last_run_report()
+        assert [e["path"] for e in report["events"] if e["status"] == "started"] == ["root/items/b/reply", "root/items/a/reply"], report
         assert len(report["usage"]) == 2, report
         print('Python owned flow HTTP barrier passed')
     finally:

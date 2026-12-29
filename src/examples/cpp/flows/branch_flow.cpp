@@ -36,7 +36,7 @@ int main() {
       {"decisionModel", "gpt-6-luna"}}))
       .execute_fields("classifier", classifier, axllm::object({{"request", "request"}}))
       .execute_fields("responder", responder, axllm::object({{"request", "request"}, {"route", "classifierResult.route"}}))
-      .returns(axllm::object({{"route", "route"}, {"response", "response"}}));
+      .returns(axllm::object({{"route", "classifierResult.route"}, {"response", "responderResult.response"}}));
   axllm::Value output = program.forward(*client, axllm::object({{"request", "A customer says checkout is down for their enterprise account."}}));
   for (const char* key : {"route", "response"}) {
     std::string text = axllm::stringify(axllm::Core::get(output, key));

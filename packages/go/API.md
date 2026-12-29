@@ -754,16 +754,16 @@ wf.ExecuteFields("draft", draft, axllm.Object("ticket", "issue"))
 
 ### `AxFlow.ExecuteEach`
 
-Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.
+Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.
 
 - Canonical Ax concept: `execute_each`
 - Kind: `method`
-- Form: `AxFlow.ExecuteEach(name, program, items, id, input, concurrency)`
+- Form: `AxFlow.ExecuteEach(name, program, items, idField, fields, concurrency)`
 - Returns: `AxFlow`
-- Important options: items, id, input, concurrency
+- Important options: name, program, items, id_field, fields, concurrency
 
 ```go
-wf.ExecuteEach("check", check, "docs", "item.id", axllm.Object("text", "item.body"), 2)
+wf.ExecuteEach("check", check, "docs", "id", axllm.Object("text", "body"), 2)
 ```
 
 ### `AxFlow.ReturnsNode`
@@ -780,18 +780,18 @@ Return the immediately preceding generator output. A single-sample identity proj
 wf.ReturnsNode("draft")
 ```
 
-### `AxFlow.GetLastRun`
+### `AxFlow.GetLastRunReport`
 
 Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
 
-- Canonical Ax concept: `get_last_run`
+- Canonical Ax concept: `get_last_run_report`
 - Kind: `method`
-- Form: `AxFlow.GetLastRun()`
+- Form: `AxFlow.GetLastRunReport()`
 - Returns: `run report`
 - Important options: runId, status, durationMs, events, usage
 
 ```go
-report := wf.GetLastRun()
+report := wf.GetLastRunReport()
 ```
 
 ### `axllm.AxFlowPolicy`
@@ -800,12 +800,12 @@ Record selected inputs and a synchronous route. Replay under a new rule to count
 
 - Canonical Ax concept: `AxFlowPolicy`
 - Kind: `type`
-- Form: `axllm.AxFlowPolicy{Version: version, Decide: decide}`
+- Form: `axllm.NewFlowPolicy(version, decide)`
 - Returns: `policy`
 - Important options: version, decide, record, replay
 
 ```go
-policy := axllm.AxFlowPolicy{Version: "v2", Decide: decide}
+policy := axllm.NewFlowPolicy("v2", decide)
 ```
 
 ### `AxOwnedProgramFactory.OwnedWorkerFactory`

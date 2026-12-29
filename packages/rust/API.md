@@ -749,21 +749,21 @@ Map each generator input to a state path. The plan reads the top-level fields in
 - Important options: name, program, fields
 
 ```rust
-let wf = wf.execute_fields("draft", draft, json!({"ticket":"issue"}));
+let wf = wf.execute_fields("draft", draft, &json!({"ticket":"issue"}))?;
 ```
 
 ### `AxFlow::execute_each`
 
-Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.
+Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.
 
 - Canonical Ax concept: `execute_each`
 - Kind: `method`
-- Form: `AxFlow::execute_each(name, program, items, id, input, concurrency)`
+- Form: `AxFlow::execute_each(name, program, items, id_field, fields, concurrency)`
 - Returns: `AxFlow`
-- Important options: items, id, input, concurrency
+- Important options: name, program, items, id_field, fields, concurrency
 
 ```rust
-let wf = wf.execute_each("check", check, "docs", "item.id", json!({"text":"item.body"}), 2);
+let wf = wf.execute_each("check", check, "docs", "id", &json!({"text":"body"}), 2)?;
 ```
 
 ### `AxFlow::returns_node`
@@ -780,18 +780,18 @@ Return the immediately preceding generator output. A single-sample identity proj
 let wf = wf.returns_node("draft")?;
 ```
 
-### `AxFlow::get_last_run`
+### `AxFlow::get_last_run_report`
 
 Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
 
-- Canonical Ax concept: `get_last_run`
+- Canonical Ax concept: `get_last_run_report`
 - Kind: `method`
-- Form: `AxFlow::get_last_run()`
+- Form: `AxFlow::get_last_run_report()`
 - Returns: `run report`
 - Important options: runId, status, durationMs, events, usage
 
 ```rust
-let report = wf.get_last_run();
+let report = wf.get_last_run_report();
 ```
 
 ### `AxFlowPolicy`
@@ -800,12 +800,12 @@ Record selected inputs and a synchronous route. Replay under a new rule to count
 
 - Canonical Ax concept: `AxFlowPolicy`
 - Kind: `type`
-- Form: `AxFlowPolicy::new(version, decide)`
+- Form: `ax_flow_policy(version, decide)`
 - Returns: `policy`
 - Important options: version, decide, record, replay
 
 ```rust
-let policy = AxFlowPolicy::new("v2", decide);
+let policy = ax_flow_policy("v2", decide);
 ```
 
 ### `AxExecutableProgram::owned_worker_factory`

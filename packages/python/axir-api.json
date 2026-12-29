@@ -1044,16 +1044,18 @@
           "canonical_name": "execute_each",
           "public_name": "AxFlow.execute_each",
           "kind": "method",
-          "description": "Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.",
-          "form": "AxFlow.execute_each(name, program, items, *, id, input, concurrency=4)",
+          "description": "Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.",
+          "form": "AxFlow.execute_each(name, program, items, *, id_field=\"id\", fields=None, concurrency=10, options=None)",
           "important_options": [
+            "name",
+            "program",
             "items",
-            "id",
-            "input",
+            "id_field",
+            "fields",
             "concurrency"
           ],
           "returns": "AxFlow",
-          "example": "wf.execute_each(\"check\", check, \"docs\", id=\"item.id\", input={\"text\": \"item.body\"}, concurrency=2)"
+          "example": "wf.execute_each(\"check\", check, \"docs\", id_field=\"id\", fields={\"text\": \"body\"}, concurrency=2)"
         },
         {
           "target_name": "python",
@@ -1070,11 +1072,11 @@
         },
         {
           "target_name": "python",
-          "canonical_name": "get_last_run",
-          "public_name": "AxFlow.get_last_run",
+          "canonical_name": "get_last_run_report",
+          "public_name": "AxFlow.get_last_run_report",
           "kind": "method",
           "description": "Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.",
-          "form": "AxFlow.get_last_run()",
+          "form": "AxFlow.get_last_run_report()",
           "important_options": [
             "runId",
             "status",
@@ -1083,7 +1085,7 @@
             "usage"
           ],
           "returns": "run report",
-          "example": "report = wf.get_last_run()"
+          "example": "report = wf.get_last_run_report()"
         },
         {
           "target_name": "python",
@@ -1091,7 +1093,7 @@
           "public_name": "AxFlowPolicy",
           "kind": "type",
           "description": "Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.",
-          "form": "AxFlowPolicy(version, decide)",
+          "form": "ax_flow_policy(version, decide)",
           "important_options": [
             "version",
             "decide",
@@ -1099,7 +1101,7 @@
             "replay"
           ],
           "returns": "policy",
-          "example": "policy = AxFlowPolicy(\"v2\", decide)"
+          "example": "policy = ax_flow_policy(\"v2\", decide)"
         },
         {
           "target_name": "python",

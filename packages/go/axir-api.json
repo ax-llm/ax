@@ -1044,16 +1044,18 @@
           "canonical_name": "execute_each",
           "public_name": "AxFlow.ExecuteEach",
           "kind": "method",
-          "description": "Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.",
-          "form": "AxFlow.ExecuteEach(name, program, items, id, input, concurrency)",
+          "description": "Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.",
+          "form": "AxFlow.ExecuteEach(name, program, items, idField, fields, concurrency)",
           "important_options": [
+            "name",
+            "program",
             "items",
-            "id",
-            "input",
+            "id_field",
+            "fields",
             "concurrency"
           ],
           "returns": "AxFlow",
-          "example": "wf.ExecuteEach(\"check\", check, \"docs\", \"item.id\", axllm.Object(\"text\", \"item.body\"), 2)"
+          "example": "wf.ExecuteEach(\"check\", check, \"docs\", \"id\", axllm.Object(\"text\", \"body\"), 2)"
         },
         {
           "target_name": "go",
@@ -1070,11 +1072,11 @@
         },
         {
           "target_name": "go",
-          "canonical_name": "get_last_run",
-          "public_name": "AxFlow.GetLastRun",
+          "canonical_name": "get_last_run_report",
+          "public_name": "AxFlow.GetLastRunReport",
           "kind": "method",
           "description": "Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.",
-          "form": "AxFlow.GetLastRun()",
+          "form": "AxFlow.GetLastRunReport()",
           "important_options": [
             "runId",
             "status",
@@ -1083,7 +1085,7 @@
             "usage"
           ],
           "returns": "run report",
-          "example": "report := wf.GetLastRun()"
+          "example": "report := wf.GetLastRunReport()"
         },
         {
           "target_name": "go",
@@ -1091,7 +1093,7 @@
           "public_name": "axllm.AxFlowPolicy",
           "kind": "type",
           "description": "Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.",
-          "form": "axllm.AxFlowPolicy{Version: version, Decide: decide}",
+          "form": "axllm.NewFlowPolicy(version, decide)",
           "important_options": [
             "version",
             "decide",
@@ -1099,7 +1101,7 @@
             "replay"
           ],
           "returns": "policy",
-          "example": "policy := axllm.AxFlowPolicy{Version: \"v2\", Decide: decide}"
+          "example": "policy := axllm.NewFlowPolicy(\"v2\", decide)"
         },
         {
           "target_name": "go",

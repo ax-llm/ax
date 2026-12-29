@@ -33,7 +33,7 @@ program = (
     })
     .execute_fields("classifier", classifier, {"request": "request"})
     .execute_fields("responder", responder, {"request": "request", "route": "classifierResult.route"})
-    .returns({"route": "route", "response": "response"})
+    .returns({"route": "classifierResult.route", "response": "responderResult.response"})
 )
 output = program.forward(
     client,

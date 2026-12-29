@@ -966,6 +966,15 @@ final class Core {
       Map<String, Object> payload = asMap(args.length > 0 ? args[0] : null);
       return picker.pick(asMapList(payload.get("results")));
     }
+    if ("call".equals(String.valueOf(methodName)) && target instanceof java.util.function.Function<?, ?> function) {
+      @SuppressWarnings("unchecked") var callback = (java.util.function.Function<Object, Object>) function;
+      return callback.apply(args[0]);
+    }
+    if ("call".equals(String.valueOf(methodName)) && target instanceof java.util.function.Consumer<?> consumer) {
+      @SuppressWarnings("unchecked") var callback = (java.util.function.Consumer<Object>) consumer;
+      callback.accept(args[0]);
+      return null;
+    }
     throw new RuntimeException("unsupported method call: " + methodName);
   }
   static Object programComponents(Object program) {
@@ -976,11 +985,32 @@ final class Core {
     if (program instanceof AxProgram axProgram) axProgram.applyOptimizedComponents(asMap(componentMap));
     return Map.of();
   }
-  static Object flowNowMs() { return System.nanoTime() / 1_000_000L; }
   static Object flowProgramRevision(Object program) {
     if (program instanceof AxGen gen) return _gen_cache_revision(gen);
     if (program instanceof AxFlow flow) return _flow_cache_revision(flow.state);
     return programSignature(program);
+  }
+
+  static Object flowChildReport(Object program) {
+    return program instanceof AxFlow flow ? flow.state.get("last_run_report") : null;
+  }
+
+  static Object flowNestedState(Object program) {
+    return program instanceof AxFlow flow ? flow.state : null;
+  }
+
+  static Object flowNow() {
+    return System.nanoTime() / 1_000_000L;
+  }
+
+  static Object flowForwardRewrite(Object owner, Object client, Object values, Object options, Object specs) {
+    List<Object> nodes = new ArrayList<>();
+    for (Object spec : asList(specs)) {
+      var node = new LinkedHashMap<>(asMap(spec));
+      node.put("program", Ax.ax(String.valueOf(node.get("signature"))));
+      nodes.add(node);
+    }
+    return _flow_execution_synthetic_forward(owner, client, values, options, nodes);
   }
 
   static Object flowRunPreparedNode(Object flow, Object prepared, Object client, Object state) {

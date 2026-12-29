@@ -754,16 +754,16 @@ wf.execute_fields("draft", draft, axllm::object({{"ticket", "issue"}}));
 
 ### `axllm::AxFlow::execute_each`
 
-Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.
+Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.
 
 - Canonical Ax concept: `execute_each`
 - Kind: `method`
-- Form: `axllm::AxFlow::execute_each(name, program, items, id, input, concurrency)`
+- Form: `axllm::AxFlow::execute_each(name, program, items, id_field, fields, concurrency)`
 - Returns: `AxFlow`
-- Important options: items, id, input, concurrency
+- Important options: name, program, items, id_field, fields, concurrency
 
 ```cpp
-wf.execute_each("check", check, "docs", "item.id", axllm::object({{"text", "item.body"}}), 2);
+wf.execute_each("check", check, "docs", "id", axllm::object({{"text", "body"}}), 2);
 ```
 
 ### `axllm::AxFlow::returns_node`
@@ -780,18 +780,18 @@ Return the immediately preceding generator output. A single-sample identity proj
 wf.returns_node("draft");
 ```
 
-### `axllm::AxFlow::get_last_run`
+### `axllm::AxFlow::get_last_run_report`
 
 Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
 
-- Canonical Ax concept: `get_last_run`
+- Canonical Ax concept: `get_last_run_report`
 - Kind: `method`
-- Form: `axllm::AxFlow::get_last_run()`
+- Form: `axllm::AxFlow::get_last_run_report()`
 - Returns: `run report`
 - Important options: runId, status, durationMs, events, usage
 
 ```cpp
-auto report = wf.get_last_run();
+auto report = wf.get_last_run_report();
 ```
 
 ### `axllm::AxFlowPolicy`
@@ -800,12 +800,12 @@ Record selected inputs and a synchronous route. Replay under a new rule to count
 
 - Canonical Ax concept: `AxFlowPolicy`
 - Kind: `type`
-- Form: `axllm::AxFlowPolicy(version, decide)`
+- Form: `axllm::ax_flow_policy(version, decide)`
 - Returns: `policy`
 - Important options: version, decide, record, replay
 
 ```cpp
-axllm::AxFlowPolicy policy("v2", decide);
+auto policy = axllm::ax_flow_policy("v2", decide);
 ```
 
 ### `axllm::AxProgram::owned_worker_factory`

@@ -85,6 +85,16 @@ Set `axGlobals.decisionModel` for all flows, override it on a flow or a
 single run, or pass `decisionModel: false` to opt out. Run the example with
 `npm run example -- ts flows/decision-routing`.
 
+## Set a contract for callers
+
+Declare which fields the flow accepts and returns. Ax checks those fields
+before calling a model and before returning the answer. Explicit bindings
+connect a node's inputs to named values in the workflow.
+
+The Python, Go, Java, C++, and Rust sequential flow examples show the public
+signature, field bindings, and completed run report. Their Flow APIs also
+support ordered list execution, terminal streaming, and policy replay.
+
 ## Plan and inspect a run (TypeScript)
 
 Declare `flow({ signature: 'ticket:string, failuresIn5m:number -> escalate:boolean, reply?:string' })` to give callers one contract even as the implementation changes. Ax checks inputs, outputs and cached results. Tool schemas expose public inputs. If a failure count must come from a trusted service, bind it in your application before letting a model invoke the operation.
@@ -124,8 +134,9 @@ With a concurrency limit of two, the first two checks can run together. Even
 when B finishes first, A stays first in the result. The report tells you which
 checks ran and how many tokens they used. It leaves the document text out.
 
-In Python, Go, Java, C++ and Rust, bind a generator input to a path such as
-`item.body` or `state.question`. A step called `check` writes a list of
+In Python, Go, Java, C++ and Rust, paths start at each document. For a document
+like `{"id": "A", "body": "Invoice"}`, bind the generator’s `text` input to
+`body` and use `id` as the ID field. A step called `check` writes a list of
 `{ id, output }` pairs to `checkResult`. Its progress paths include the item
 ID, for example `root/items/A/check`.
 
@@ -134,7 +145,7 @@ ID, for example `root/items/A/check`.
 | Bind fields | `execute_fields` | `executeFields` | `ExecuteFields` |
 | Check each document | `execute_each` | `executeEach` | `ExecuteEach` |
 | Return the final generator's output | `returns_node` | `returnsNode` | `ReturnsNode` |
-| Read the latest run report | `get_last_run` | `getLastRun` | `GetLastRun` |
+| Read the latest run report | `get_last_run_report` | `getLastRunReport` | `GetLastRunReport` |
 | Record and replay a rule | `AxFlowPolicy` | `AxFlow.Policy` | `AxFlowPolicy` |
 
 Set the flow's `signature` option (`with_signature` in Rust) to declare which
@@ -197,6 +208,21 @@ Use separate, labeled `{ input, expected }` examples for search and validation. 
 | `escalation` | Set `{ replaySafe: true, accept }` for repeatable work. If the predicate rejects a completed draft, Ax runs the original once. Guarded streaming buffers the draft so a rejected answer never reaches the user. |
 
 Inspect `result.trials`, `result.training` and `result.validation` before deployment. Store `result.plan` as JSON and bind it to trusted services locally. Update `revision` when models, callback behavior, tools or guards change. Treat signature descriptions and routing metadata as application data.
+
+### Save a plan in Python, Go, Java, C++ or Rust
+
+Give Ax a workflow, two model choices, and examples with answers you can check.
+Ax tries the choices within a budget and checks the best candidate on separate
+examples. If it recommends a plan, save that plan as JSON. Pass it to a later
+run with the same model names and workflow revision.
+
+Run the invoice currency example in [Python](/python/examples/flows/#save-an-axflow-execution-plan),
+[Go](/go/examples/flows/#save-an-axflow-execution-plan),
+[Java](/java/examples/flows/#save-an-axflow-execution-plan),
+[C++](/cpp/examples/flows/#save-an-axflow-execution-plan), or
+[Rust](/rust/examples/flows/#save-an-axflow-execution-plan). It searches for a
+model that gets the answers right with fewer tokens. When the search keeps
+the original, the example runs the original workflow.
 
 ### Apply the same search to an agent
 

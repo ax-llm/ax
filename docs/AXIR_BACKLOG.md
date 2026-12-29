@@ -27,8 +27,8 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
   - TS paths: `src/ax/flow`
-  - Impact: Port named model and decision assignments, declarative rewrites, guarded retries, agent specialization, learned routing, validation gates and evaluation budgets. Preserve pins, typed outputs and abort semantics.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Impact: Generated AxFlow SDKs bind and search versioned plans with named model and decision assignments, declarative rewrites, guarded retries, numeric feature routing, and independent validation under an evaluation budget. Remaining parity covers agent-stage specialization and decision-service routing and verification.
+  - Suggested AxIR work: Bind agent stage plans and add guarded specialization from independent teacher examples.; Bind pre-call decision-service routing and post-call verification once decision checks and verified escalation are available.
 - `axir-2026-12-15-expose-execution-optimization-alongside-gepa` [axoptimize] Expose execution optimization alongside GEPA
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
@@ -1923,8 +1923,8 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Impact: Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
   - Completed at: 2026-12-29
-  - Completed by: `1ebfb60330a2e5b23ce72fc97152aba1e9a87717`
-  - Verification: `101 AxFlow fixtures passed on Python, Java, C++, Go and Rust. npm run axir:conformance:check && npm run axir:check-packages && npm run test:examples:generated`
+  - Completed by: `5cdc7d38d6b61321e66981eb0e9b142d05c8b1dc`
+  - Verification: `AxIR release verification passed for Python, Go, Java, C++, and Rust, with 2,435 conformance fixtures per SDK. Nine TypeScript-derived regressions cover contracts, run reports, ordered list execution, terminal deltas, Mermaid carry, policy replay, and held-out model comparisons. All five public examples also passed with OpenAI.`
 - `axir-2026-12-14-preserve-agent-evidence-and-signal-incomplete-executor-runs` [axagent] Preserve agent evidence and signal incomplete executor runs
   - Status: done
   - Source commit: `a02f66fe6779a94320032537f09ed0b543815b3a`

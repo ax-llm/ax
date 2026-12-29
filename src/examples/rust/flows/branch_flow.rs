@@ -28,13 +28,13 @@ fn main() -> AxResult<()> {
     let mut program = flow("examples.branchFlow")
         .with_decision_model("gpt-6-luna")
         .with_signature("request:string -> route:string, response:string")?
-        .execute_fields("classifier", classifier, json!({"request": "request"}))
+        .execute_fields("classifier", classifier, &json!({"request": "request"}))?
         .execute_fields(
             "responder",
             responder,
-            json!({"request": "request", "route": "classifierResult.route"}),
-        )
-        .returns(json!({"route": "route", "response": "response"}));
+            &json!({"request": "request", "route": "classifierResult.route"}),
+        )?
+        .returns(json!({"route": "classifierResult.route", "response": "responderResult.response"}));
     let output = program.forward(
         &mut client,
         json!({"request": "A customer says checkout is down for their enterprise account."}),

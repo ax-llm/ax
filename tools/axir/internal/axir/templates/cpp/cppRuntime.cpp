@@ -2329,10 +2329,6 @@ Value Core::program_apply_components(Value program, Value component_map) {
   if (stage_ptr) stage_ptr->apply_optimized_components(std::move(component_map));
   return Value::object();
 }
-Value Core::flow_now_ms() {
-  return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count()));
-}
 Value Core::flow_program_revision(Value program) {
   auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
   if (auto* gen = dynamic_cast<AxGen*>(stage)) return _gen_cache_revision(gen->value());
@@ -2340,6 +2336,31 @@ Value Core::flow_program_revision(Value program) {
   return program_signature(program);
 }
 
+Value Core::flow_child_report(Value program) {
+  auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
+  auto* flow = dynamic_cast<AxFlow*>(stage);
+  return flow ? flow->get_last_run_report() : Value();
+}
+Value Core::flow_nested_state(Value program) {
+  auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
+  auto* flow = dynamic_cast<AxFlow*>(stage);
+  return flow ? flow->value() : Value();
+}
+Value Core::flow_now() {
+  auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
+  return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+}
+Value Core::flow_forward_rewrite(Value owner, Value client, Value values, Value options, Value specs) {
+  std::vector<std::unique_ptr<AxGen>> programs;
+  Value nodes = Value::array();
+  for (const auto& spec : Core::iter(specs)) {
+    programs.push_back(std::make_unique<AxGen>(Core::parse_signature(Core::get(spec, "signature"))));
+    Value node = Core::map_merge(Value::object(), spec);
+    Core::set(node, "program", Core::agent_stage_ref(*programs.back()));
+    Core::append(nodes, node);
+  }
+  return _flow_execution_synthetic_forward(owner, client, values, options, nodes);
+}
 Value Core::flow_run_prepared_node(Value flow, Value prepared, Value client, Value state) {
   auto program = get(prepared, "program");
   auto* gen = dynamic_cast<AxGen*>(registered_stage(str(get_key(program, "__agent_stage_id"))));
@@ -9136,6 +9157,7 @@ bool is_decision_model_field(const Value& field) { return Core::truthy(Core::dec
 AxFlow::AxFlow(Value options, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_factory(std::move(options));
+  Core::_flow_contract(state_);
   register_owned_flow(state_,owned_programs_);
   Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
@@ -9146,6 +9168,7 @@ AxFlow::AxFlow(Value options, AxRuntimeHooks hooks)
 AxFlow::AxFlow(std::string mermaid, Value bindings, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_from_mermaid(Value(std::move(mermaid)), bindings);
+  Core::_flow_contract(state_);
   register_owned_flow(state_,owned_programs_);
   Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
@@ -9155,33 +9178,73 @@ AxFlow::AxFlow(std::string mermaid, Value bindings, AxRuntimeHooks hooks)
   Core::set(state_, "steps", std::move(steps));
 }
 
-AxFlowPolicy::AxFlowPolicy(std::string version, std::function<Value(Value)> decide)
-    : version_(std::move(version)), decide_(flow_callback(std::move(decide))) {}
-Value AxFlowPolicy::record(const std::string& id, Value input) const {
-  return Core::_flow_policy_record(version_, decide_, id, std::move(input));
-}
-Value AxFlowPolicy::replay(Value records) const {
-  return Core::_flow_policy_replay(version_, decide_, std::move(records));
-}
-AxFlow& AxFlow::execute_fields(std::string name, AxProgram& program, Value fields) {
-  return execute(std::move(name), program, object({{"fields", fields}}));
-}
-AxFlow& AxFlow::execute_each(std::string name, AxProgram& program, std::string items, std::string id, Value input, int concurrency) {
-  Value each = object({{"items", items}, {"id", id}, {"input", input}, {"concurrency", concurrency}});
-  return execute(std::move(name), program, object({{"each", each}}));
-}
-AxFlow& AxFlow::returns_node(std::string name) {
-  Core::_flow_set_returns_node(state_, name);
-  return *this;
-}
-Value AxFlow::get_last_run() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "lastRun"); }
-
 AxFlow& AxFlow::execute(std::string name, AxProgram& program, Value options) {
   if (auto* gen = dynamic_cast<AxGen*>(&program)) {
     Value signature = Core::get(gen->value(), "signature");
     Core::set(options, "signatureText", Core::signature_to_string(signature));
   }
   return add_step(Value("execute"), Value(std::move(name)), Core::agent_stage_ref(program), std::move(options));
+}
+
+AxFlow& AxFlow::execute_fields(std::string name, AxProgram& program, Value fields, Value options) {
+  Core::set(options, "bindings", std::move(fields));
+  return execute(std::move(name), program, std::move(options));
+}
+
+AxFlow& AxFlow::execute_each(std::string name, AxProgram& program, std::string items, std::string id_field,
+                             Value fields, int concurrency, Value options) {
+  Core::set(options, "items", std::move(items));
+  Core::set(options, "itemId", std::move(id_field));
+  Core::set(options, "itemBindings", std::move(fields));
+  Core::set(options, "concurrency", concurrency);
+  return add_step("each", std::move(name), Core::agent_stage_ref(program), std::move(options));
+}
+
+AxFlow& AxFlow::returns_node(std::string name) {
+  Core::_flow_returns_node(state_, std::move(name));
+  return *this;
+}
+
+Value AxFlow::get_signature() const { return Core::_flow_contract(state_); }
+Value AxFlow::compare_models(AIClient& client, Value options) {
+  return Core::_flow_compare_models(state_, Core::client_ref(client), std::move(options));
+}
+Value AxFlow::get_logical_execution_plan(const std::string& revision) const {
+  return Core::_flow_logical_execution_plan(state_, revision);
+}
+Value AxFlow::optimize_execution(AIClient& client, Value options) {
+  return Core::_flow_optimize_execution(state_, Core::client_ref(client), std::move(options));
+}
+Value AxFlow::get_last_run_report() const { return Core::get(state_, "last_run_report"); }
+
+AxFlowPolicy ax_flow_policy(std::string version, std::function<Value(Value)> decide) {
+  return {std::move(version), std::move(decide)};
+}
+
+Value AxFlowPolicy::record(std::string id, Value input) const {
+  Value callback = flow_callback(decide);
+  const std::string key = str(Core::get(callback, "__flow_mapper_id"));
+  try {
+    Value result = Core::_flow_policy_record(version, callback, id, input);
+    flow_mapper_registry().erase(key);
+    return result;
+  } catch (...) {
+    flow_mapper_registry().erase(key);
+    throw;
+  }
+}
+
+Value AxFlowPolicy::replay(Value records) const {
+  Value callback = flow_callback(decide);
+  const std::string key = str(Core::get(callback, "__flow_mapper_id"));
+  try {
+    Value result = Core::_flow_policy_replay(version, callback, records);
+    flow_mapper_registry().erase(key);
+    return result;
+  } catch (...) {
+    flow_mapper_registry().erase(key);
+    throw;
+  }
 }
 
 Value AxFlow::hydrate_mermaid_steps(Value steps, Value bindings) {
@@ -9326,53 +9389,37 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxCan
 }
 
 Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRuntimeHooks& hooks) {
-  Value local;
+  check_program_execution("flow", client, Core::get(state_, "options"), options, Core::get(state_, "program_id", "root.flow"), false);
+  // As in TS, the flow reads its cache before its span and metrics, so a hit
+  // records neither (and streaming_forward sends it as its one delta). A miss
+  // hands the lookup to the run, which then only stores.
+  options = Core::map_merge(Value::object(), options);
   {
-    std::lock_guard<std::mutex> lock(*run_mutex_);
-    local = Core::map_merge(Value::object(), state_);
+    std::lock_guard<std::mutex> lock(flow_decision_mutex);
+    Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
   }
-  auto run = [&]() -> Value {
-    check_program_execution("flow", client, Core::get(local, "options"), options, Core::get(local, "program_id", "root.flow"), false);
-    // As in TS, the flow reads its cache before its span and metrics, so a hit
-    // records neither (and streaming_forward sends it as its one delta). A miss
-    // hands the lookup to the run, which then only stores.
-    options = Core::map_merge(Value::object(), options);
-    {
-      std::lock_guard<std::mutex> lock(flow_decision_mutex);
-      Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
-    }
-    Value lookup = Core::_flow_cache_lookup_impl(local, values, options);
-    if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
-    options = Core::map_merge(Value::object(), options);
-    Core::set(options, "_ax_flow_cache_lookup", lookup);
-    // As TypeScript's AxFlow.forward does, a run control hears the flow's own
-    // lifecycle at its path; each node reports at <path>/<node>.
-    auto control = resolve_control(options);
-    std::string run_path = display(Core::get(options, "execution_path", Core::get(options, "executionPath", "root")));
-    if (control) control->emit(object({{"type", "started"}, {"path", run_path}}));
-    Value output;
-    try {
-      AxRuntimeHooks program_hooks = *std::atomic_load(&runtime_hooks_);
-      RuntimeHookScope scope(hooks, program_hooks, "ax_gen_flow_forward", "ax_gen_flow",
-                             object({{"ax.program.id", Core::get(local, "program_id", "root.flow")}, {"ax.program.type", "AxFlow"}}));
-      output = Core::_flow_forward(local, Core::client_ref(client), std::move(values), std::move(options));
-    } catch (const std::exception& error) {
-      if (control) control->emit(object({{"type", "failed"}, {"path", run_path}, {"error", std::string(error.what())}}));
-      throw;
-    }
-    if (control) control->emit(object({{"type", "completed"}, {"path", run_path}}));
-    return output;
-  };
-  auto publish = [&]() {
-    std::lock_guard<std::mutex> lock(*run_mutex_);
-    for (auto key : {"lastRun", "completed_state", "usage", "chat_log", "traces"})
-      Core::set(state_, key, Core::get(local, key));
-  };
-  Value result;
-  try { result = run(); }
-  catch (...) { publish(); throw; }
-  publish();
-  return result;
+  Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
+  options = Core::map_merge(Value::object(), options);
+  Core::set(options, "_ax_flow_cache_lookup", lookup);
+  if (Core::truthy(Core::get(lookup, "hit", false)))
+    return Core::_flow_forward(state_, Core::client_ref(client), std::move(values), std::move(options));
+  // As TypeScript's AxFlow.forward does, a run control hears the flow's own
+  // lifecycle at its path; each node reports at <path>/<node>.
+  auto control = resolve_control(options);
+  std::string run_path = display(Core::get(options, "execution_path", Core::get(options, "executionPath", "root")));
+  if (control) control->emit(object({{"type", "started"}, {"path", run_path}}));
+  Value output;
+  try {
+    AxRuntimeHooks program_hooks = *std::atomic_load(&runtime_hooks_);
+    RuntimeHookScope scope(hooks, program_hooks, "ax_gen_flow_forward", "ax_gen_flow",
+                           object({{"ax.program.id", Core::get(state_, "program_id", "root.flow")}, {"ax.program.type", "AxFlow"}}));
+    output = Core::_flow_forward(state_, Core::client_ref(client), std::move(values), std::move(options));
+  } catch (const std::exception& error) {
+    if (control) control->emit(object({{"type", "failed"}, {"path", run_path}, {"error", std::string(error.what())}}));
+    throw;
+  }
+  if (control) control->emit(object({{"type", "completed"}, {"path", run_path}}));
+  return output;
 }
 
 AxFlow& AxFlow::set_rate_limiter(AxRateLimiter limiter) {
@@ -9389,22 +9436,36 @@ AxFlow& AxFlow::set_meter(std::shared_ptr<AxMeter> meter) {
 }
 
 Value AxFlow::streaming_forward(AIClient& client, Value values, Value options) {
-  Array deltas;
-  AxGenSinkRegistration registration([&deltas](Value envelope) { deltas.push_back(std::move(envelope)); });
-  options = Core::map_merge(Value::object(), options);
-  Core::set(options, "_ax_flow_sink", registration.marker());
+  Value deltas = Value::array();
+  streaming_forward(client, std::move(values), std::move(options), [&](const AxGenDelta& delta) {
+    Core::append(deltas, object({{"version", Value(static_cast<double>(delta.version))}, {"index", Value(static_cast<double>(delta.index))}, {"delta", delta.delta}}));
+    return true;
+  });
+  return deltas;
+}
+
+Value AxFlow::streaming_forward(AIClient& client, Value values, Value options,
+                                const std::function<bool(const AxGenDelta&)>& sink) {
+  bool emitted = false;
+  AxGenSinkRegistration registration([&](Value envelope) {
+    emitted = true;
+    AxGenDelta delta{static_cast<int64_t>(num(Core::get(envelope, "version", 1))),
+                     static_cast<int64_t>(num(Core::get(envelope, "index", 0))), Core::get(envelope, "delta")};
+    if (!sink(delta)) throw AxError("aborted", "streaming consumer stopped");
+  });
+  Core::set(options, "_ax_flow_stream_sink", registration.marker());
   Value output = forward(client, std::move(values), std::move(options));
-  if (deltas.empty()) deltas.push_back(object({{"version", Value(1)}, {"index", Value(0)}, {"delta", output}}));
-  return Value(std::move(deltas));
+  if (!emitted) sink(AxGenDelta{1, 0, output});
+  return output;
 }
 
 Value AxFlow::select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints) {
   return Core::_flow_select_execution(baseline, candidates, Value(objective), constraints);
 }
 Value AxFlow::get_plan() const { return Core::_flow_plan(state_); }
-Value AxFlow::get_traces() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "traces", Value::array()); }
-Value AxFlow::get_chat_log() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "chat_log", Value::array()); }
-Value AxFlow::get_usage() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "usage", Value::object()); }
+Value AxFlow::get_traces() const { return Core::get(state_, "traces", Value::array()); }
+Value AxFlow::get_chat_log() const { return Core::get(state_, "chat_log", Value::array()); }
+Value AxFlow::get_usage() const { return Core::get(state_, "usage", Value::object()); }
 
 Value AxFlow::get_optimizable_components() const { return Core::_flow_get_optimizable_components(state_); }
 

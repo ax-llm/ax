@@ -55,7 +55,7 @@ func main() {
 	)).
 		ExecuteFields("classifier", classifier, ax.Object("request", "request")).
 		ExecuteFields("responder", responder, ax.Object("request", "request", "route", "classifierResult.route")).
-		Returns(map[string]ax.Value{"route": "route", "response": "response"})
+		Returns(map[string]ax.Value{"route": "classifierResult.route", "response": "responderResult.response"})
 	output, err := program.Forward(ctx, client, map[string]ax.Value{"request": "A customer says checkout is down for their enterprise account."}, nil)
 	if err != nil {
 		panic(err)

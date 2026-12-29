@@ -754,16 +754,16 @@ wf.executeFields("draft", draft, Map.of("ticket", "issue"));
 
 ### `AxFlow.executeEach`
 
-Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.
+Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.
 
 - Canonical Ax concept: `execute_each`
 - Kind: `method`
-- Form: `AxFlow.executeEach(name, program, items, id, input, concurrency)`
+- Form: `AxFlow.executeEach(name, program, items, idField, fields, concurrency)`
 - Returns: `AxFlow`
-- Important options: items, id, input, concurrency
+- Important options: name, program, items, id_field, fields, concurrency
 
 ```java
-wf.executeEach("check", check, "docs", "item.id", Map.of("text", "item.body"), 2);
+wf.executeEach("check", check, "docs", "id", Map.of("text", "body"), 2);
 ```
 
 ### `AxFlow.returnsNode`
@@ -780,18 +780,18 @@ Return the immediately preceding generator output. A single-sample identity proj
 wf.returnsNode("draft");
 ```
 
-### `AxFlow.getLastRun`
+### `AxFlow.getLastRunReport`
 
 Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
 
-- Canonical Ax concept: `get_last_run`
+- Canonical Ax concept: `get_last_run_report`
 - Kind: `method`
-- Form: `AxFlow.getLastRun()`
+- Form: `AxFlow.getLastRunReport()`
 - Returns: `run report`
 - Important options: runId, status, durationMs, events, usage
 
 ```java
-var report = wf.getLastRun();
+var report = wf.getLastRunReport();
 ```
 
 ### `AxFlow.Policy`
@@ -800,12 +800,12 @@ Record selected inputs and a synchronous route. Replay under a new rule to count
 
 - Canonical Ax concept: `AxFlowPolicy`
 - Kind: `type`
-- Form: `new AxFlow.Policy(version, decide)`
+- Form: `Ax.flowPolicy(version, decide)`
 - Returns: `policy`
 - Important options: version, decide, record, replay
 
 ```java
-var policy = new AxFlow.Policy("v2", decide);
+var policy = Ax.flowPolicy("v2", decide);
 ```
 
 ### `AxProgram.ownedWorkerFactory`

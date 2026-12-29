@@ -1,0 +1,39 @@
+{
+  "kind": "flow",
+  "flow_options": {
+    "signature": "caseId:string -> answer:string"
+  },
+  "steps": [
+    {
+      "name": "qa",
+      "signature": "question:string -> answer:string",
+      "options": {
+        "bindings": {
+          "question": "caseId"
+        }
+      }
+    }
+  ],
+  "returns_node": "qa",
+  "name": "public-contract-missing-input",
+  "input": {},
+  "expected_error_contains": "Missing flow input \"caseId\"",
+  "expected_request_count": 0,
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "public-contract-missing-input",
+    "observed": {
+      "error": "Missing flow input \"caseId\""
+    }
+  }
+}

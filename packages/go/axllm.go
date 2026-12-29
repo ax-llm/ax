@@ -2158,12 +2158,6 @@ func _core_program_apply_components(program Value, componentMap Value) Value {
 	return Object()
 }
 
-func _core_flow_now_ms() (Value, error) {
-	return float64(time.Since(flowClockStart).Milliseconds()), nil
-}
-
-var flowClockStart = time.Now()
-
 func _core_flow_program_revision(program Value) (Value, error) {
 	switch p := program.(type) {
 	case *AxGen:
@@ -2173,6 +2167,34 @@ func _core_flow_program_revision(program Value) (Value, error) {
 	default:
 		return _core_program_signature(program), nil
 	}
+}
+
+func _core_flow_child_report(program Value) Value {
+	if flow, ok := program.(*AxFlow); ok {
+		return coreGet(flow.State, "last_run_report", nil)
+	}
+	return nil
+}
+
+func _core_flow_nested_state(program Value) Value {
+	if flow, ok := program.(*AxFlow); ok {
+		return flow.State
+	}
+	return nil
+}
+
+func _core_flow_now() Value { return float64(time.Since(flowClockStart).Milliseconds()) }
+
+var flowClockStart = time.Now()
+
+func _core_flow_forward_rewrite(owner, client, values, options, specs Value) (Value, error) {
+	nodes := Array()
+	for _, spec := range coreIter(specs) {
+		node := cloneMap(asMap(spec))
+		node["program"] = NewAx(display(node["signature"]), nil)
+		nodes = append(nodes, node)
+	}
+	return _flow_execution_synthetic_forward(owner, client, values, options, nodes)
 }
 
 func _core_flow_run_prepared_node(flow, prepared, client, state Value) (Value, error) {
@@ -80009,6 +80031,7 @@ func _gen_cache_revision(args ...Value) (Value, error) {
 		v_entry = coreAppend(v_entry, v_description)
 		v_tool_revisions = coreAppend(v_tool_revisions, v_entry)
 	}
+	if err := coreSet(v_revision, "kind", "axgen"); err != nil { return nil, err }
 	if err := coreSet(v_revision, "signature", v_signature_text); err != nil { return nil, err }
 	if err := coreSet(v_revision, "instruction", v_instruction); err != nil { return nil, err }
 	if err := coreSet(v_revision, "examples", v_examples); err != nil { return nil, err }
@@ -117730,6 +117753,25 @@ func _agent_context_field_prompt_mode(args ...Value) (Value, error) {
 	return v_first_mode, nil
 }
 
+func _flow_execution_require(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_require")
+	var v_valid Value
+	var v_message Value
+	var v_error Value
+	if len(args) > 0 { v_valid = args[0] }
+	_ = v_valid
+	if len(args) > 1 { v_message = args[1] }
+	_ = v_message
+	_ = v_error
+	if coreTruthy(v_valid) {
+		return nil, nil
+	} else {
+	// empty
+	}
+	v_error = _core_validation_error(v_message)
+	return nil, asError(v_error)
+}
+
 func _flow_score_status(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_score_status")
 	var v_row Value
@@ -117935,6 +117977,311 @@ func _program_descriptor(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "id", v_id); err != nil { return nil, err }
 	if err := coreSet(v_out, "metadata", v_meta); err != nil { return nil, err }
 	return v_out, nil
+}
+
+func _flow_execution_copy(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_copy")
+	var v_value Value
+	var v_copy Value
+	var v_text Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_copy
+	_ = v_text
+	v_text = _core_json_stable_stringify(v_value)
+	{ v, err := _core_json_parse_strict(v_text); if err != nil { return nil, err }; v_copy = v }
+	return v_copy, nil
+}
+
+func _flow_execution_operations(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_operations")
+	var v_steps Value
+	var v_parent Value
+	var v_arm Value
+	var v_arm_steps Value
+	var v_arms Value
+	var v_barrier Value
+	var v_body Value
+	var v_bounded Value
+	var v_canonical Value
+	var v_children Value
+	var v_composed Value
+	var v_data Value
+	var v_decision Value
+	var v_defaults Value
+	var v_each Value
+	var v_empty Value
+	var v_execute Value
+	var v_explicit Value
+	var v_generator Value
+	var v_guard Value
+	var v_guards Value
+	var v_has_arms Value
+	var v_has_children Value
+	var v_has_model Value
+	var v_has_service Value
+	var v_has_signature Value
+	var v_invokes Value
+	var v_key Value
+	var v_keys Value
+	var v_kind Value
+	var v_legacy Value
+	var v_max Value
+	var v_merged Value
+	var v_model Value
+	var v_name Value
+	var v_named Value
+	var v_nested Value
+	var v_nested_body Value
+	var v_nested_contract Value
+	var v_nested_returns Value
+	var v_nested_steps Value
+	var v_no_steps Value
+	var v_operation Value
+	var v_operations Value
+	var v_options Value
+	var v_parsed Value
+	var v_path Value
+	var v_pinned Value
+	var v_predicate Value
+	var v_predicates Value
+	var v_present Value
+	var v_program Value
+	var v_reads Value
+	var v_service Value
+	var v_signature Value
+	var v_snake Value
+	var v_step Value
+	var v_value Value
+	var v_when Value
+	var v_writes Value
+	if len(args) > 0 { v_steps = args[0] }
+	_ = v_steps
+	if len(args) > 1 { v_parent = args[1] }
+	_ = v_parent
+	_ = v_arm
+	_ = v_arm_steps
+	_ = v_arms
+	_ = v_barrier
+	_ = v_body
+	_ = v_bounded
+	_ = v_canonical
+	_ = v_children
+	_ = v_composed
+	_ = v_data
+	_ = v_decision
+	_ = v_defaults
+	_ = v_each
+	_ = v_empty
+	_ = v_execute
+	_ = v_explicit
+	_ = v_generator
+	_ = v_guard
+	_ = v_guards
+	_ = v_has_arms
+	_ = v_has_children
+	_ = v_has_model
+	_ = v_has_service
+	_ = v_has_signature
+	_ = v_invokes
+	_ = v_key
+	_ = v_keys
+	_ = v_kind
+	_ = v_legacy
+	_ = v_max
+	_ = v_merged
+	_ = v_model
+	_ = v_name
+	_ = v_named
+	_ = v_nested
+	_ = v_nested_body
+	_ = v_nested_contract
+	_ = v_nested_returns
+	_ = v_nested_steps
+	_ = v_no_steps
+	_ = v_operation
+	_ = v_operations
+	_ = v_options
+	_ = v_parsed
+	_ = v_path
+	_ = v_pinned
+	_ = v_predicate
+	_ = v_predicates
+	_ = v_present
+	_ = v_program
+	_ = v_reads
+	_ = v_service
+	_ = v_signature
+	_ = v_snake
+	_ = v_step
+	_ = v_value
+	_ = v_when
+	_ = v_writes
+	v_operations = MutableArray()
+	v_empty = Object()
+	v_no_steps = MutableArray()
+	for _, v_step = range coreIter(v_steps) {
+		v_kind = coreGet(v_step, "kind", "execute")
+		v_name = coreGet(v_step, "name", "")
+		v_reads = coreGet(v_step, "reads", v_no_steps)
+		v_writes = coreGet(v_step, "writes", v_no_steps)
+		v_barrier = coreGet(v_step, "isBarrier", false)
+		v_options = coreGet(v_step, "options", v_empty)
+		v_program = coreGet(v_step, "program", nil)
+		v_operation = Object()
+		if err := coreSet(v_operation, "name", v_name); err != nil { return nil, err }
+		if err := coreSet(v_operation, "kind", v_kind); err != nil { return nil, err }
+		if err := coreSet(v_operation, "reads", v_reads); err != nil { return nil, err }
+		if err := coreSet(v_operation, "writes", v_writes); err != nil { return nil, err }
+		if err := coreSet(v_operation, "barrier", v_barrier); err != nil { return nil, err }
+		v_each = _core_eq(v_kind, "each")
+		v_execute = _core_eq(v_kind, "execute")
+		v_invokes = _core_or(v_execute, v_each)
+		if coreTruthy(v_invokes) {
+			v_path = _core_string_format("{}/{}", v_parent, v_name)
+			if coreTruthy(v_each) {
+				v_path = _core_string_format("{}/items/{}/{}", v_parent, "{id}", v_name)
+			} else {
+			// empty
+			}
+			if err := coreSet(v_operation, "path", v_path); err != nil { return nil, err }
+			v_signature = _core_program_signature(v_program)
+			v_has_signature = coreTypeIs(v_signature, "string")
+			if coreTruthy(v_has_signature) {
+				{ v, err := parse_signature(v_signature); if err != nil { return nil, err }; v_parsed = v }
+				{ v, err := signature_to_string(v_parsed); if err != nil { return nil, err }; v_canonical = v }
+				if err := coreSet(v_operation, "signature", v_canonical); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			v_defaults = _core_flow_generator_options(v_program)
+			v_generator = _core_is_not_none(v_defaults)
+			v_pinned = true
+			if coreTruthy(v_generator) {
+				if err := coreSet(v_operation, "target", "generator"); err != nil { return nil, err }
+				v_merged = _core_map_merge(v_defaults, v_options)
+				v_model = coreGet(v_merged, "model", nil)
+				v_service = coreGet(v_merged, "ai", nil)
+				v_has_model = _core_is_not_none(v_model)
+				v_has_service = _core_is_not_none(v_service)
+				v_pinned = _core_or(v_has_model, v_has_service)
+				v_named = coreTypeIs(v_model, "string")
+				if coreTruthy(v_named) {
+					if err := coreSet(v_operation, "model", v_model); err != nil { return nil, err }
+				} else {
+				// empty
+				}
+				v_decision = false
+				if coreTruthy(v_has_signature) {
+					{ v, err := parse_signature(v_signature); if err != nil { return nil, err }; v_parsed = v }
+					{ v, err := decision_signature_compatible(v_parsed); if err != nil { return nil, err }; v_decision = v }
+				} else {
+				// empty
+				}
+				if err := coreSet(v_operation, "decisionEligible", v_decision); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			v_nested = _core_flow_nested_state(v_program)
+			v_composed = _core_is_not_none(v_nested)
+			if coreTruthy(v_composed) {
+				v_nested_steps = coreGet(v_nested, "steps", v_no_steps)
+				{ v, err := _flow_execution_operations(v_nested_steps, v_path); if err != nil { return nil, err }; v_nested_body = v }
+				v_nested_returns = coreGet(v_nested, "returns", nil)
+				{ v, err := _flow_contract(v_nested); if err != nil { return nil, err }; v_nested_contract = v }
+				v_explicit = _core_is_not_none(v_nested_contract)
+				if coreTruthy(v_explicit) {
+					{ v, err := signature_to_string(v_nested_contract); if err != nil { return nil, err }; v_signature = v }
+					if err := coreSet(v_operation, "signature", v_signature); err != nil { return nil, err }
+				} else {
+				// empty
+				}
+				v_model = coreGet(v_options, "model", nil)
+				v_service = coreGet(v_options, "ai", nil)
+				v_has_model = _core_is_not_none(v_model)
+				v_has_service = _core_is_not_none(v_service)
+				v_pinned = _core_or(v_has_model, v_has_service)
+				if err := coreSet(v_operation, "body", v_nested_body); err != nil { return nil, err }
+				if err := coreSet(v_operation, "returns", v_nested_returns); err != nil { return nil, err }
+				if err := coreSet(v_operation, "target", "flow"); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			if err := coreSet(v_operation, "pinned", v_pinned); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_keys = MutableArray()
+		v_keys = coreAppend(v_keys, "bindings")
+		v_keys = coreAppend(v_keys, "carry")
+		v_keys = coreAppend(v_keys, "carryInputs")
+		v_keys = coreAppend(v_keys, "items")
+		v_keys = coreAppend(v_keys, "itemId")
+		v_keys = coreAppend(v_keys, "itemBindings")
+		v_keys = coreAppend(v_keys, "concurrency")
+		v_keys = coreAppend(v_keys, "decision")
+		v_keys = coreAppend(v_keys, "value")
+		v_keys = coreAppend(v_keys, "branchValue")
+		v_keys = coreAppend(v_keys, "conditionResult")
+		for _, v_key = range coreIter(v_keys) {
+			v_value = coreGet(v_options, v_key, nil)
+			v_present = _core_is_not_none(v_value)
+			if coreTruthy(v_present) {
+				if err := coreSet(v_operation, v_key, v_value); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+		}
+		v_predicates = MutableArray()
+		v_predicates = coreAppend(v_predicates, "guard")
+		v_predicates = coreAppend(v_predicates, "predicate")
+		v_predicates = coreAppend(v_predicates, "condition")
+		for _, v_key = range coreIter(v_predicates) {
+			v_predicate = coreGet(v_options, v_key, nil)
+			v_data = _core_map_contains(v_predicate, "nodeName")
+			if coreTruthy(v_data) {
+				if err := coreSet(v_operation, v_key, v_predicate); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+		}
+		v_snake = coreGet(v_options, "max_iterations", nil)
+		v_max = coreGet(v_options, "maxIterations", v_snake)
+		v_bounded = _core_is_not_none(v_max)
+		if coreTruthy(v_bounded) {
+			if err := coreSet(v_operation, "maxIterations", v_max); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_legacy = coreGet(v_step, "steps", v_no_steps)
+		v_children = coreGet(v_options, "steps", v_legacy)
+		v_has_children = _core_truthy(v_children)
+		if coreTruthy(v_has_children) {
+			{ v, err := _flow_execution_operations(v_children, v_parent); if err != nil { return nil, err }; v_body = v }
+			if err := coreSet(v_operation, "body", v_body); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_arms = coreGet(v_options, "branches", v_no_steps)
+		v_has_arms = _core_truthy(v_arms)
+		if coreTruthy(v_has_arms) {
+			v_guards = MutableArray()
+			for _, v_arm = range coreIter(v_arms) {
+				v_guard = Object()
+				v_when = coreGet(v_arm, "when", nil)
+				v_arm_steps = coreGet(v_arm, "steps", v_no_steps)
+				{ v, err := _flow_execution_operations(v_arm_steps, v_parent); if err != nil { return nil, err }; v_nested = v }
+				if err := coreSet(v_guard, "value", v_when); err != nil { return nil, err }
+				if err := coreSet(v_guard, "steps", v_nested); err != nil { return nil, err }
+				v_guards = coreAppend(v_guards, v_guard)
+			}
+			if err := coreSet(v_operation, "guards", v_guards); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_operations = coreAppend(v_operations, v_operation)
+	}
+	return v_operations, nil
 }
 
 func _program_trace_event(args ...Value) (Value, error) {
@@ -118499,6 +118846,7 @@ func _flow_decision_options(args ...Value) (Value, error) {
 		}
 	}
 	if coreTruthy(v_valid) {
+		if err := coreSet(v_routed, "_ax_decision_route_applied", true); err != nil { return nil, err }
 		return v_routed, nil
 	} else {
 	// empty
@@ -118506,798 +118854,210 @@ func _flow_decision_options(args ...Value) (Value, error) {
 	return v_runtime, nil
 }
 
-func _flow_policy_record(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_policy_record")
-	var v_version Value
-	var v_decide Value
-	var v_id Value
-	var v_input Value
-	var v_copy Value
-	var v_err Value
-	var v_label Value
-	var v_record Value
-	var v_route Value
-	var v_snapshot Value
-	var v_text Value
-	if len(args) > 0 { v_version = args[0] }
-	_ = v_version
-	if len(args) > 1 { v_decide = args[1] }
-	_ = v_decide
-	if len(args) > 2 { v_id = args[2] }
-	_ = v_id
-	if len(args) > 3 { v_input = args[3] }
-	_ = v_input
-	_ = v_copy
-	_ = v_err
-	_ = v_label
-	_ = v_record
-	_ = v_route
-	_ = v_snapshot
-	_ = v_text
-	v_text = _core_json_stringify(v_input)
-	{ v, err := _core_json_parse(v_text); if err != nil { return nil, err }; v_snapshot = v }
-	{ v, err := _core_json_parse(v_text); if err != nil { return nil, err }; v_copy = v }
-	{ v, err := _core_object_call_method(v_decide, "call", v_copy); if err != nil { return nil, err }; v_route = v }
-	v_label = coreTypeIs(v_route, "string")
-	if coreTruthy(v_label) {
-	// empty
-	} else {
-		v_err = _core_runtime_error("Expected a synchronous route label")
-		return nil, asError(v_err)
-	}
-	v_record = Object()
-	if err := coreSet(v_record, "id", v_id); err != nil { return nil, err }
-	if err := coreSet(v_record, "version", v_version); err != nil { return nil, err }
-	if err := coreSet(v_record, "input", v_snapshot); err != nil { return nil, err }
-	if err := coreSet(v_record, "route", v_route); err != nil { return nil, err }
-	return v_record, nil
-}
-
-func _flow_policy_replay(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_policy_replay")
-	var v_version Value
-	var v_decide Value
-	var v_records Value
-	var v_cases Value
-	var v_changed Value
-	var v_covered Value
-	var v_different Value
-	var v_id Value
-	var v_input Value
-	var v_next Value
-	var v_previous Value
-	var v_record Value
-	var v_report Value
-	var v_route Value
-	var v_row Value
-	var v_total Value
-	if len(args) > 0 { v_version = args[0] }
-	_ = v_version
-	if len(args) > 1 { v_decide = args[1] }
-	_ = v_decide
-	if len(args) > 2 { v_records = args[2] }
-	_ = v_records
-	_ = v_cases
-	_ = v_changed
-	_ = v_covered
-	_ = v_different
-	_ = v_id
-	_ = v_input
-	_ = v_next
-	_ = v_previous
-	_ = v_record
-	_ = v_report
-	_ = v_route
-	_ = v_row
-	_ = v_total
-	v_cases = MutableArray()
-	v_changed = MutableArray()
-	v_covered = 0
-	for _, v_record = range coreIter(v_records) {
-		v_id = coreGet(v_record, "id", nil)
-		v_input = coreGet(v_record, "input", nil)
-		v_previous = coreGet(v_record, "route", nil)
-		{ v, err := _flow_policy_record(v_version, v_decide, v_id, v_input); if err != nil { return nil, err }; v_next = v }
-		v_route = coreGet(v_next, "route", nil)
-		v_different = _core_ne(v_previous, v_route)
-		v_row = Object()
-		if err := coreSet(v_row, "id", v_id); err != nil { return nil, err }
-		if err := coreSet(v_row, "previous", v_previous); err != nil { return nil, err }
-		if err := coreSet(v_row, "route", v_route); err != nil { return nil, err }
-		if err := coreSet(v_row, "changed", v_different); err != nil { return nil, err }
-		if coreTruthy(v_different) {
-			v_changed = coreAppend(v_changed, v_id)
-			if err := coreSet(v_row, "outcome", "unknown"); err != nil { return nil, err }
-		} else {
-			v_covered = _core_add(v_covered, 1)
-			if err := coreSet(v_row, "outcome", "observed"); err != nil { return nil, err }
-		}
-		v_cases = coreAppend(v_cases, v_row)
-	}
-	v_total = _core_len(v_cases)
-	v_report = Object()
-	if err := coreSet(v_report, "version", v_version); err != nil { return nil, err }
-	if err := coreSet(v_report, "cases", v_cases); err != nil { return nil, err }
-	if err := coreSet(v_report, "changed", v_changed); err != nil { return nil, err }
-	if err := coreSet(v_report, "covered", v_covered); err != nil { return nil, err }
-	if err := coreSet(v_report, "total", v_total); err != nil { return nil, err }
-	return v_report, nil
-}
-
-func _flow_public_values(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_public_values")
+func _flow_logical_execution_plan(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_logical_execution_plan")
 	var v_flow Value
-	var v_values Value
-	var v_side Value
-	var v_absent Value
-	var v_fields Value
-	var v_key Value
-	var v_public_values Value
-	var v_signature Value
-	if len(args) > 0 { v_flow = args[0] }
-	_ = v_flow
-	if len(args) > 1 { v_values = args[1] }
-	_ = v_values
-	if len(args) > 2 { v_side = args[2] }
-	_ = v_side
-	_ = v_absent
-	_ = v_fields
-	_ = v_key
-	_ = v_public_values
-	_ = v_signature
-	v_signature = coreGet(v_flow, "signature", nil)
-	v_absent = _core_is_none(v_signature)
-	if coreTruthy(v_absent) {
-		return v_values, nil
-	} else {
-	// empty
-	}
-	v_key = _core_string_format("{}_fields", v_side)
-	v_fields = coreGet(v_signature, v_key, nil)
-	{ v, err := _flow_public_fields(v_fields, v_values, v_side); if err != nil { return nil, err }; v_public_values = v }
-	return v_public_values, nil
-}
-
-func _flow_public_fields(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_public_fields")
-	var v_fields Value
-	var v_values Value
-	var v_side Value
-	var v_clean Value
-	var v_err Value
-	var v_error Value
-	var v_field Value
-	var v_internal Value
-	var v_item Value
-	var v_items Value
-	var v_many Value
-	var v_message Value
-	var v_missing Value
-	var v_name Value
-	var v_object Value
-	var v_omitted Value
-	var v_optional Value
-	var v_projected_fields Value
-	var v_provided Value
-	var v_skip Value
-	var v_typ Value
-	var v_value Value
-	if len(args) > 0 { v_fields = args[0] }
-	_ = v_fields
-	if len(args) > 1 { v_values = args[1] }
-	_ = v_values
-	if len(args) > 2 { v_side = args[2] }
-	_ = v_side
-	_ = v_clean
-	_ = v_err
-	_ = v_error
-	_ = v_field
-	_ = v_internal
-	_ = v_item
-	_ = v_items
-	_ = v_many
-	_ = v_message
-	_ = v_missing
-	_ = v_name
-	_ = v_object
-	_ = v_omitted
-	_ = v_optional
-	_ = v_projected_fields
-	_ = v_provided
-	_ = v_skip
-	_ = v_typ
-	_ = v_value
-	v_object = coreTypeIs(v_values, "object")
-	if coreTruthy(v_object) {
-	// empty
-	} else {
-		v_message = _core_string_format("Expected flow {} to be an object", v_side)
-		v_err = _core_validation_error(v_message)
-		return nil, asError(v_err)
-	}
-	v_projected_fields = Object()
-	for _, v_field = range coreIter(v_fields) {
-		v_internal = coreGet(v_field, "is_internal", false)
-		if coreTruthy(v_internal) {
-			continue
-		} else {
-		// empty
-		}
-		v_name = coreGet(v_field, "name", nil)
-		v_value = coreGet(v_values, v_name, nil)
-		v_missing = _core_is_none(v_value)
-		if coreTruthy(v_missing) {
-			v_optional = coreGet(v_field, "is_optional", false)
-			v_provided = _core_map_contains(v_values, v_name)
-			v_omitted = _core_not(v_provided)
-			v_skip = _core_and(v_optional, v_omitted)
-			if coreTruthy(v_skip) {
-				continue
-			} else {
-			// empty
-			}
-			v_message = _core_string_format("Missing flow {} field '{}'", v_side, v_name)
-			v_error = _core_validation_error(v_message)
-			return nil, asError(v_error)
-		} else {
-		// empty
-		}
-		if _, err := _validate_value_impl(v_field, v_value, v_name); err != nil { return nil, err }
-		v_typ = coreGet(v_field, "type", nil)
-		v_many = coreGet(v_typ, "is_array", false)
-		if coreTruthy(v_many) {
-			v_items = MutableArray()
-			for _, v_item = range coreIter(v_value) {
-				{ v, err := _flow_public_item(v_typ, v_item, v_side, v_name); if err != nil { return nil, err }; v_clean = v }
-				v_items = coreAppend(v_items, v_clean)
-			}
-			v_value = v_items
-		} else {
-			{ v, err := _flow_public_item(v_typ, v_value, v_side, v_name); if err != nil { return nil, err }; v_value = v }
-		}
-		if err := coreSet(v_projected_fields, v_name, v_value); err != nil { return nil, err }
-	}
-	return v_projected_fields, nil
-}
-
-func _flow_public_item(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_public_item")
-	var v_typ Value
-	var v_value Value
-	var v_side Value
-	var v_name Value
-	var v_allow Value
-	var v_allowed Value
-	var v_category Value
-	var v_children Value
-	var v_cutoff Value
-	var v_error Value
-	var v_evidence Value
-	var v_expected Value
-	var v_fields Value
-	var v_is_boolean Value
-	var v_kind Value
-	var v_labels Value
-	var v_message Value
-	var v_nested Value
-	var v_policy Value
-	var v_probability Value
-	var v_projected Value
-	var v_refused Value
-	var v_rich Value
-	var v_score Value
-	var v_selected Value
-	var v_status Value
-	var v_valid Value
-	if len(args) > 0 { v_typ = args[0] }
-	_ = v_typ
-	if len(args) > 1 { v_value = args[1] }
-	_ = v_value
-	if len(args) > 2 { v_side = args[2] }
-	_ = v_side
-	if len(args) > 3 { v_name = args[3] }
-	_ = v_name
-	_ = v_allow
-	_ = v_allowed
-	_ = v_category
-	_ = v_children
-	_ = v_cutoff
-	_ = v_error
-	_ = v_evidence
-	_ = v_expected
-	_ = v_fields
-	_ = v_is_boolean
-	_ = v_kind
-	_ = v_labels
-	_ = v_message
-	_ = v_nested
-	_ = v_policy
-	_ = v_probability
-	_ = v_projected
-	_ = v_refused
-	_ = v_rich
-	_ = v_score
-	_ = v_selected
-	_ = v_status
-	_ = v_valid
-	v_children = coreGet(v_typ, "fields", nil)
-	v_nested = _core_truthy(v_children)
-	if coreTruthy(v_nested) {
-		{ v, err := _validate_keyed_fields_impl(v_children); if err != nil { return nil, err }; v_fields = v }
-		{ v, err := _flow_public_fields(v_fields, v_value, v_side); if err != nil { return nil, err }; v_projected = v }
-		return v_projected, nil
-	} else {
-	// empty
-	}
-	v_evidence = coreGet(v_typ, "evidence", nil)
-	v_rich = _core_is_not_none(v_evidence)
-	if coreTruthy(v_rich) {
-		v_policy = coreGet(v_evidence, "onRefusal", "")
-		v_allow = _core_eq(v_policy, "return")
-		v_status = coreGet(v_value, "status", "")
-		v_refused = _core_eq(v_status, "refused")
-		v_allowed = _core_and(v_allow, v_refused)
-		if coreTruthy(v_allowed) {
-			return v_value, nil
-		} else {
-		// empty
-		}
-		v_kind = coreGet(v_typ, "name", nil)
-		v_selected = coreGet(v_value, "value", nil)
-		v_is_boolean = _core_eq(v_kind, "boolean")
-		v_category = _core_eq(v_kind, "class")
-		v_valid = true
-		if coreTruthy(v_is_boolean) {
-			v_score = coreGet(v_value, "probability", nil)
-			{ v, err := _evidence_probability_impl(v_score, v_name); if err != nil { return nil, err }; v_probability = v }
-			v_cutoff = coreGet(v_evidence, "threshold", 0.5)
-			v_expected = _core_gte(v_probability, v_cutoff)
-			v_valid = _core_eq(v_expected, v_selected)
-		} else {
-		// empty
-		}
-		if coreTruthy(v_category) {
-			v_labels = coreGet(v_typ, "options", nil)
-			v_valid = _core_contains(v_labels, v_selected)
-		} else {
-		// empty
-		}
-		if coreTruthy(v_valid) {
-		// empty
-		} else {
-			v_message = _core_string_format("Invalid {} evidence for {}", v_kind, v_name)
-			v_error = _core_validation_error(v_message)
-			return nil, asError(v_error)
-		}
-	} else {
-	// empty
-	}
-	return v_value, nil
-}
-
-func _flow_set_returns_node(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_set_returns_node")
-	var v_flow Value
-	var v_name Value
+	var v_revision Value
+	var v_bindings Value
+	var v_camel Value
+	var v_constructor_pin Value
 	var v_contract Value
-	var v_declared Value
-	var v_each Value
-	var v_err Value
-	var v_execute Value
+	var v_declarative Value
+	var v_eligible Value
 	var v_explicit Value
+	var v_flow_model Value
+	var v_flow_service Value
 	var v_generator Value
-	var v_identity Value
-	var v_index Value
-	var v_kind Value
-	var v_last Value
-	var v_left Value
-	var v_matches Value
-	var v_node Value
-	var v_outputs Value
-	var v_program Value
-	var v_right Value
+	var v_has_terminal Value
+	var v_is_text Value
+	var v_logical Value
+	var v_model_pin Value
+	var v_nonempty Value
+	var v_op Value
+	var v_operations Value
+	var v_parallel Value
+	var v_pinned Value
+	var v_projection Value
+	var v_pure Value
+	var v_service_pin Value
 	var v_settings Value
 	var v_signature Value
-	var v_single Value
-	var v_size Value
 	var v_steps Value
-	var v_text Value
-	var v_valid Value
+	var v_target Value
+	var v_terminal Value
+	var v_trimmed Value
+	var v_unpinned Value
+	var v_wired Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
-	if len(args) > 1 { v_name = args[1] }
-	_ = v_name
+	if len(args) > 1 { v_revision = args[1] }
+	_ = v_revision
+	_ = v_bindings
+	_ = v_camel
+	_ = v_constructor_pin
 	_ = v_contract
-	_ = v_declared
-	_ = v_each
-	_ = v_err
-	_ = v_execute
+	_ = v_declarative
+	_ = v_eligible
 	_ = v_explicit
+	_ = v_flow_model
+	_ = v_flow_service
 	_ = v_generator
-	_ = v_identity
-	_ = v_index
-	_ = v_kind
-	_ = v_last
-	_ = v_left
-	_ = v_matches
-	_ = v_node
-	_ = v_outputs
-	_ = v_program
-	_ = v_right
+	_ = v_has_terminal
+	_ = v_is_text
+	_ = v_logical
+	_ = v_model_pin
+	_ = v_nonempty
+	_ = v_op
+	_ = v_operations
+	_ = v_parallel
+	_ = v_pinned
+	_ = v_projection
+	_ = v_pure
+	_ = v_service_pin
 	_ = v_settings
 	_ = v_signature
-	_ = v_single
-	_ = v_size
 	_ = v_steps
-	_ = v_text
-	_ = v_valid
-	v_steps = coreGet(v_flow, "steps", nil)
-	v_size = _core_len(v_steps)
-	v_index = _core_add(v_size, -1)
-	v_last = _core_list_get(v_steps, v_index, nil)
-	v_node = coreGet(v_last, "name", "")
-	v_kind = coreGet(v_last, "kind", "")
-	v_program = coreGet(v_last, "program", nil)
-	v_text = _core_program_signature(v_program)
-	v_generator = _core_truthy(v_text)
-	v_matches = _core_eq(v_node, v_name)
-	v_execute = _core_eq(v_kind, "execute")
-	v_valid = _core_and(v_matches, v_execute)
-	v_valid = _core_and(v_valid, v_generator)
-	v_settings = coreGet(v_last, "options", nil)
-	v_each = coreGet(v_settings, "each", nil)
-	v_single = _core_is_none(v_each)
-	v_valid = _core_and(v_valid, v_single)
-	if coreTruthy(v_valid) {
-	// empty
-	} else {
-		v_err = _core_runtime_error("returnsNode requires an immediately preceding generator execution")
-		return nil, asError(v_err)
-	}
-	v_contract = coreGet(v_flow, "signature", nil)
+	_ = v_target
+	_ = v_terminal
+	_ = v_trimmed
+	_ = v_unpinned
+	_ = v_wired
+	v_is_text = coreTypeIs(v_revision, "string")
+	if _, err := _flow_execution_require(v_is_text, "An execution revision is required"); err != nil { return nil, err }
+	v_trimmed = coreStringTrim(v_revision)
+	v_nonempty = _core_ne(v_trimmed, "")
+	if _, err := _flow_execution_require(v_nonempty, "An execution revision is required"); err != nil { return nil, err }
+	{ v, err := _flow_contract(v_flow); if err != nil { return nil, err }; v_contract = v }
 	v_explicit = _core_is_not_none(v_contract)
-	v_identity = true
+	v_signature = ""
 	if coreTruthy(v_explicit) {
-		{ v, err := parse_signature(v_text); if err != nil { return nil, err }; v_signature = v }
-		{ v, err := _signature_output_fields(v_signature); if err != nil { return nil, err }; v_outputs = v }
-		{ v, err := _signature_output_fields(v_contract); if err != nil { return nil, err }; v_declared = v }
-		v_left = _core_json_stable_stringify(v_outputs)
-		v_right = _core_json_stable_stringify(v_declared)
-		v_identity = _core_eq(v_left, v_right)
+		{ v, err := signature_to_string(v_contract); if err != nil { return nil, err }; v_signature = v }
 	} else {
 	// empty
 	}
-	if err := coreSet(v_flow, "streamIdentity", v_identity); err != nil { return nil, err }
-	if err := coreSet(v_last, "isBarrier", true); err != nil { return nil, err }
-	if err := coreSet(v_flow, "terminal", v_name); err != nil { return nil, err }
-	return v_flow, nil
+	v_steps = coreGet(v_flow, "steps", nil)
+	{ v, err := _flow_execution_operations(v_steps, "root"); if err != nil { return nil, err }; v_operations = v }
+	v_settings = coreGet(v_flow, "options", nil)
+	v_camel = coreGet(v_settings, "autoParallel", true)
+	v_parallel = coreGet(v_settings, "auto_parallel", v_camel)
+	v_terminal = coreGet(v_flow, "terminal_node", nil)
+	v_has_terminal = _core_is_not_none(v_terminal)
+	v_declarative = _core_and(v_explicit, v_has_terminal)
+	v_flow_model = coreGet(v_settings, "model", nil)
+	v_flow_service = coreGet(v_settings, "ai", nil)
+	v_model_pin = _core_is_not_none(v_flow_model)
+	v_service_pin = _core_is_not_none(v_flow_service)
+	v_constructor_pin = _core_or(v_model_pin, v_service_pin)
+	if coreTruthy(v_constructor_pin) {
+		v_declarative = false
+	} else {
+	// empty
+	}
+	for _, v_op = range coreIter(v_operations) {
+		v_bindings = coreGet(v_op, "bindings", nil)
+		v_wired = coreTypeIs(v_bindings, "object")
+		v_pinned = coreGet(v_op, "pinned", true)
+		v_unpinned = _core_not(v_pinned)
+		v_target = coreGet(v_op, "target", nil)
+		v_generator = _core_eq(v_target, "generator")
+		v_pure = _core_and(v_unpinned, v_generator)
+		v_eligible = _core_and(v_wired, v_pure)
+		v_declarative = _core_and(v_declarative, v_eligible)
+	}
+	v_logical = Object()
+	if err := coreSet(v_logical, "version", 1); err != nil { return nil, err }
+	if err := coreSet(v_logical, "kind", "flow"); err != nil { return nil, err }
+	if err := coreSet(v_logical, "revision", v_revision); err != nil { return nil, err }
+	if err := coreSet(v_logical, "signature", v_signature); err != nil { return nil, err }
+	if err := coreSet(v_logical, "operations", v_operations); err != nil { return nil, err }
+	if err := coreSet(v_logical, "autoParallel", v_parallel); err != nil { return nil, err }
+	if err := coreSet(v_logical, "declarative", v_declarative); err != nil { return nil, err }
+	v_projection = coreGet(v_flow, "returns", nil)
+	if err := coreSet(v_logical, "returns", v_projection); err != nil { return nil, err }
+	return v_logical, nil
 }
 
-func _flow_elapsed(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_elapsed")
-	var v_start Value
-	var v_elapsed Value
-	var v_negative Value
-	var v_now Value
-	if len(args) > 0 { v_start = args[0] }
-	_ = v_start
-	_ = v_elapsed
-	_ = v_negative
-	_ = v_now
-	{ v, err := _core_flow_now_ms(); if err != nil { return nil, err }; v_now = v }
-	v_negative = _core_mul(v_start, -1)
-	v_elapsed = _core_add(v_now, v_negative)
-	return v_elapsed, nil
-}
-
-func _flow_new_run(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_new_run")
-	var v_flow Value
+func _flow_execution_targets(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_targets")
+	var v_operations Value
+	var v_ambiguous Value
+	var v_arm Value
+	var v_body Value
+	var v_child Value
+	var v_children Value
 	var v_empty Value
-	var v_events Value
-	var v_id Value
-	var v_log Value
-	var v_nonce Value
-	var v_run Value
-	var v_start Value
-	var v_traces Value
-	var v_turns Value
-	var v_usage Value
-	if len(args) > 0 { v_flow = args[0] }
-	_ = v_flow
-	_ = v_empty
-	_ = v_events
-	_ = v_id
-	_ = v_log
-	_ = v_nonce
-	_ = v_run
-	_ = v_start
-	_ = v_traces
-	_ = v_turns
-	_ = v_usage
-	v_empty = Object()
-	v_run = _core_map_merge(v_flow, v_empty)
-	{ v, err := _core_flow_now_ms(); if err != nil { return nil, err }; v_start = v }
-	v_nonce = _core_math_random()
-	v_id = _core_string_format("flow-{}-{}", v_start, v_nonce)
-	_core_map_delete(v_run, "completed_state")
-	if err := coreSet(v_run, "runId", v_id); err != nil { return nil, err }
-	if err := coreSet(v_run, "started", v_start); err != nil { return nil, err }
-	v_events = MutableArray()
-	v_traces = MutableArray()
-	v_log = MutableArray()
-	v_usage = Object()
-	v_turns = Object()
-	if err := coreSet(v_run, "events", v_events); err != nil { return nil, err }
-	if err := coreSet(v_run, "traces", v_traces); err != nil { return nil, err }
-	if err := coreSet(v_run, "chat_log", v_log); err != nil { return nil, err }
-	if err := coreSet(v_run, "usage", v_usage); err != nil { return nil, err }
-	if err := coreSet(v_run, "node_turns", v_turns); err != nil { return nil, err }
-	return v_run, nil
-}
-
-func _flow_notify(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_notify")
-	var v_options Value
-	var v_key Value
-	var v_data Value
-	var v_copy Value
-	var v_fn Value
-	var v_present Value
-	var v_text Value
-	if len(args) > 0 { v_options = args[0] }
-	_ = v_options
-	if len(args) > 1 { v_key = args[1] }
-	_ = v_key
-	if len(args) > 2 { v_data = args[2] }
-	_ = v_data
-	_ = v_copy
-	_ = v_fn
-	_ = v_present
-	_ = v_text
-	v_fn = coreGet(v_options, v_key, nil)
-	v_present = _core_is_not_none(v_fn)
-	if coreTruthy(v_present) {
-		v_text = _core_json_stringify(v_data)
-		{ v, err := _core_json_parse(v_text); if err != nil { return nil, err }; v_copy = v }
-		if _, err := _core_object_call_method(v_fn, "call", v_copy); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	return v_data, nil
-}
-
-func _flow_progress(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_progress")
-	var v_run Value
-	var v_options Value
-	var v_event Value
-	var v_collect Value
-	var v_events Value
-	var v_worker Value
-	if len(args) > 0 { v_run = args[0] }
-	_ = v_run
-	if len(args) > 1 { v_options = args[1] }
-	_ = v_options
-	if len(args) > 2 { v_event = args[2] }
-	_ = v_event
-	_ = v_collect
-	_ = v_events
-	_ = v_worker
-	v_events = coreGet(v_run, "events", nil)
-	v_collect = _core_is_not_none(v_events)
-	if coreTruthy(v_collect) {
-		v_events = coreAppend(v_events, v_event)
-	} else {
-	// empty
-	}
-	v_worker = coreGet(v_run, "_ax_owned_node", false)
-	if coreTruthy(v_worker) {
-	// empty
-	} else {
-		if _, err := _flow_notify(v_options, "onProgress", v_event); err != nil { return nil, err }
-	}
-	return v_event, nil
-}
-
-func _flow_append_usage(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_append_usage")
-	var v_usage Value
-	var v_name Value
-	var v_rows Value
-	var v_empty Value
-	var v_list Value
-	var v_prior Value
-	var v_row Value
-	if len(args) > 0 { v_usage = args[0] }
-	_ = v_usage
-	if len(args) > 1 { v_name = args[1] }
-	_ = v_name
-	if len(args) > 2 { v_rows = args[2] }
-	_ = v_rows
-	_ = v_empty
-	_ = v_list
-	_ = v_prior
-	_ = v_row
-	v_empty = MutableArray()
-	v_prior = coreGet(v_usage, v_name, v_empty)
-	v_list = coreTypeIs(v_rows, "list")
-	if coreTruthy(v_list) {
-		for _, v_row = range coreIter(v_rows) {
-			v_prior = coreAppend(v_prior, v_row)
-		}
-		if err := coreSet(v_usage, v_name, v_prior); err != nil { return nil, err }
-	} else {
-		if err := coreSet(v_usage, v_name, v_rows); err != nil { return nil, err }
-	}
-	return v_usage, nil
-}
-
-func _flow_merge_worker(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_merge_worker")
-	var v_flow Value
-	var v_options Value
-	var v_report Value
-	var v_empty Value
-	var v_event Value
-	var v_events Value
-	var v_name Value
-	var v_names Value
-	var v_rows Value
-	var v_usage Value
-	var v_worker_usage Value
-	if len(args) > 0 { v_flow = args[0] }
-	_ = v_flow
-	if len(args) > 1 { v_options = args[1] }
-	_ = v_options
-	if len(args) > 2 { v_report = args[2] }
-	_ = v_report
-	_ = v_empty
-	_ = v_event
-	_ = v_events
-	_ = v_name
-	_ = v_names
-	_ = v_rows
-	_ = v_usage
-	_ = v_worker_usage
-	v_empty = MutableArray()
-	v_events = coreGet(v_report, "events", v_empty)
-	for _, v_event = range coreIter(v_events) {
-		if _, err := _flow_progress(v_flow, v_options, v_event); err != nil { return nil, err }
-	}
-	v_usage = coreGet(v_flow, "usage", nil)
-	v_worker_usage = coreGet(v_report, "usage", nil)
-	v_names = _core_map_keys(v_worker_usage)
-	for _, v_name = range coreIter(v_names) {
-		v_rows = coreGet(v_worker_usage, v_name, nil)
-		if _, err := _flow_append_usage(v_usage, v_name, v_rows); err != nil { return nil, err }
-	}
-	return v_flow, nil
-}
-
-func _flow_collect_usage(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_collect_usage")
-	var v_usage Value
-	var v_rows Value
-	var v_group Value
-	var v_groups Value
-	var v_list Value
+	var v_from_arm Value
+	var v_guard Value
+	var v_guards Value
+	var v_named Value
 	var v_nested Value
-	var v_row Value
-	if len(args) > 0 { v_usage = args[0] }
-	_ = v_usage
-	if len(args) > 1 { v_rows = args[1] }
-	_ = v_rows
-	_ = v_group
-	_ = v_groups
-	_ = v_list
+	var v_old Value
+	var v_operation Value
+	var v_parent_pinned Value
+	var v_path Value
+	var v_paths Value
+	var v_same Value
+	var v_unavailable Value
+	if len(args) > 0 { v_operations = args[0] }
+	_ = v_operations
+	_ = v_ambiguous
+	_ = v_arm
+	_ = v_body
+	_ = v_child
+	_ = v_children
+	_ = v_empty
+	_ = v_from_arm
+	_ = v_guard
+	_ = v_guards
+	_ = v_named
 	_ = v_nested
-	_ = v_row
-	v_groups = _core_map_values(v_usage)
-	for _, v_group = range coreIter(v_groups) {
-		v_list = coreTypeIs(v_group, "list")
-		if coreTruthy(v_list) {
-			for _, v_row = range coreIter(v_group) {
-				v_rows = coreAppend(v_rows, v_row)
+	_ = v_old
+	_ = v_operation
+	_ = v_parent_pinned
+	_ = v_path
+	_ = v_paths
+	_ = v_same
+	_ = v_unavailable
+	v_paths = Object()
+	v_empty = MutableArray()
+	for _, v_operation = range coreIter(v_operations) {
+		v_path = coreGet(v_operation, "path", nil)
+		v_named = _core_is_not_none(v_path)
+		if coreTruthy(v_named) {
+			v_old = coreGet(v_paths, v_path, nil)
+			v_same = _core_is_none(v_old)
+			if coreTruthy(v_same) {
+				if err := coreSet(v_paths, v_path, v_operation); err != nil { return nil, err }
+			} else {
+				v_ambiguous = Object()
+				if err := coreSet(v_ambiguous, "pinned", true); err != nil { return nil, err }
+				if err := coreSet(v_paths, v_path, v_ambiguous); err != nil { return nil, err }
 			}
 		} else {
 		// empty
 		}
-		v_nested = coreTypeIs(v_group, "object")
-		if coreTruthy(v_nested) {
-			if _, err := _flow_collect_usage(v_group, v_rows); err != nil { return nil, err }
+		v_body = coreGet(v_operation, "body", v_empty)
+		{ v, err := _flow_execution_targets(v_body); if err != nil { return nil, err }; v_nested = v }
+		v_parent_pinned = coreGet(v_operation, "pinned", false)
+		if coreTruthy(v_parent_pinned) {
+			v_children = _core_map_keys(v_nested)
+			for _, v_child = range coreIter(v_children) {
+				v_unavailable = Object()
+				if err := coreSet(v_unavailable, "pinned", true); err != nil { return nil, err }
+				if err := coreSet(v_nested, v_child, v_unavailable); err != nil { return nil, err }
+			}
 		} else {
 		// empty
 		}
+		{ v, err := _flow_execution_merge_targets(v_paths, v_nested); if err != nil { return nil, err }; v_paths = v }
+		v_guards = coreGet(v_operation, "guards", v_empty)
+		for _, v_guard = range coreIter(v_guards) {
+			v_arm = coreGet(v_guard, "steps", v_empty)
+			{ v, err := _flow_execution_targets(v_arm); if err != nil { return nil, err }; v_from_arm = v }
+			{ v, err := _flow_execution_merge_targets(v_paths, v_from_arm); if err != nil { return nil, err }; v_paths = v }
+		}
 	}
-	return v_rows, nil
-}
-
-func _flow_publish(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_publish")
-	var v_flow Value
-	var v_run Value
-	var v_options Value
-	var v_status Value
-	var v_completed Value
-	var v_elapsed Value
-	var v_events Value
-	var v_id Value
-	var v_log Value
-	var v_report Value
-	var v_rows Value
-	var v_start Value
-	var v_traces Value
-	var v_usage Value
-	if len(args) > 0 { v_flow = args[0] }
-	_ = v_flow
-	if len(args) > 1 { v_run = args[1] }
-	_ = v_run
-	if len(args) > 2 { v_options = args[2] }
-	_ = v_options
-	if len(args) > 3 { v_status = args[3] }
-	_ = v_status
-	_ = v_completed
-	_ = v_elapsed
-	_ = v_events
-	_ = v_id
-	_ = v_log
-	_ = v_report
-	_ = v_rows
-	_ = v_start
-	_ = v_traces
-	_ = v_usage
-	v_report = Object()
-	v_start = coreGet(v_run, "started", nil)
-	{ v, err := _flow_elapsed(v_start); if err != nil { return nil, err }; v_elapsed = v }
-	v_id = coreGet(v_run, "runId", nil)
-	v_events = coreGet(v_run, "events", nil)
-	v_traces = coreGet(v_run, "traces", nil)
-	v_log = coreGet(v_run, "chat_log", nil)
-	v_usage = coreGet(v_run, "usage", nil)
-	v_rows = MutableArray()
-	if _, err := _flow_collect_usage(v_usage, v_rows); err != nil { return nil, err }
-	if err := coreSet(v_report, "runId", v_id); err != nil { return nil, err }
-	if err := coreSet(v_report, "durationMs", v_elapsed); err != nil { return nil, err }
-	if err := coreSet(v_report, "status", v_status); err != nil { return nil, err }
-	if err := coreSet(v_report, "events", v_events); err != nil { return nil, err }
-	if err := coreSet(v_report, "usage", v_rows); err != nil { return nil, err }
-	if err := coreSet(v_flow, "usage", v_usage); err != nil { return nil, err }
-	if err := coreSet(v_flow, "traces", v_traces); err != nil { return nil, err }
-	if err := coreSet(v_flow, "chat_log", v_log); err != nil { return nil, err }
-	v_completed = coreGet(v_run, "completed_state", nil)
-	if err := coreSet(v_flow, "completed_state", v_completed); err != nil { return nil, err }
-	if err := coreSet(v_flow, "lastRun", v_report); err != nil { return nil, err }
-	if _, err := _flow_notify(v_options, "onRun", v_report); err != nil { return nil, err }
-	return v_report, nil
-}
-
-func _flow_failure_status(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_failure_status")
-	var v_error Value
-	var v_abort Value
-	var v_cancel Value
-	var v_lower Value
-	var v_message Value
-	var v_stopped Value
-	if len(args) > 0 { v_error = args[0] }
-	_ = v_error
-	_ = v_abort
-	_ = v_cancel
-	_ = v_lower
-	_ = v_message
-	_ = v_stopped
-	v_message = _core_exception_message(v_error)
-	v_lower = _core_string_lower(v_message)
-	v_abort = _core_contains(v_lower, "abort")
-	v_cancel = _core_contains(v_lower, "cancel")
-	v_stopped = _core_or(v_abort, v_cancel)
-	if coreTruthy(v_stopped) {
-		return "aborted", nil
-	} else {
-	// empty
-	}
-	return "failed", nil
+	return v_paths, nil
 }
 
 func _flow_factory(args ...Value) (Value, error) {
@@ -119307,14 +119067,11 @@ func _flow_factory(args ...Value) (Value, error) {
 	var v_demos Value
 	var v_empty_list Value
 	var v_empty_map Value
-	var v_explicit Value
 	var v_id Value
 	var v_opts Value
 	var v_opts_missing Value
-	var v_signature Value
 	var v_state Value
 	var v_steps Value
-	var v_text Value
 	var v_traces Value
 	var v_usage Value
 	if len(args) > 0 { v_options = args[0] }
@@ -119323,14 +119080,11 @@ func _flow_factory(args ...Value) (Value, error) {
 	_ = v_demos
 	_ = v_empty_list
 	_ = v_empty_map
-	_ = v_explicit
 	_ = v_id
 	_ = v_opts
 	_ = v_opts_missing
-	_ = v_signature
 	_ = v_state
 	_ = v_steps
-	_ = v_text
 	_ = v_traces
 	_ = v_usage
 	v_empty_map = Object()
@@ -119352,14 +119106,6 @@ func _flow_factory(args ...Value) (Value, error) {
 	if err := coreSet(v_state, "program_kind", "axflow"); err != nil { return nil, err }
 	if err := coreSet(v_state, "program_id", v_id); err != nil { return nil, err }
 	if err := coreSet(v_state, "options", v_opts); err != nil { return nil, err }
-	v_text = coreGet(v_opts, "signature", "")
-	v_explicit = _core_truthy(v_text)
-	if coreTruthy(v_explicit) {
-		{ v, err := parse_signature(v_text); if err != nil { return nil, err }; v_signature = v }
-		if err := coreSet(v_state, "signature", v_signature); err != nil { return nil, err }
-	} else {
-	// empty
-	}
 	if err := coreSet(v_state, "steps", v_steps); err != nil { return nil, err }
 	if err := coreSet(v_state, "returns", v_empty_map); err != nil { return nil, err }
 	if err := coreSet(v_state, "demos", v_demos); err != nil { return nil, err }
@@ -119367,6 +119113,58 @@ func _flow_factory(args ...Value) (Value, error) {
 	if err := coreSet(v_state, "chat_log", v_chat_log); err != nil { return nil, err }
 	if err := coreSet(v_state, "usage", v_usage); err != nil { return nil, err }
 	return v_state, nil
+}
+
+func _flow_execution_merge_targets(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_merge_targets")
+	var v_paths Value
+	var v_added Value
+	var v_keys Value
+	var v_path Value
+	var v_present Value
+	var v_row Value
+	if len(args) > 0 { v_paths = args[0] }
+	_ = v_paths
+	if len(args) > 1 { v_added = args[1] }
+	_ = v_added
+	_ = v_keys
+	_ = v_path
+	_ = v_present
+	_ = v_row
+	v_keys = _core_map_keys(v_added)
+	for _, v_path = range coreIter(v_keys) {
+		v_row = coreGet(v_added, v_path, nil)
+		v_present = _core_map_contains(v_paths, v_path)
+		if coreTruthy(v_present) {
+			v_row = Object()
+			if err := coreSet(v_row, "pinned", true); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		if err := coreSet(v_paths, v_path, v_row); err != nil { return nil, err }
+	}
+	return v_paths, nil
+}
+
+func _flow_execution_original(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_original")
+	var v_decisions Value
+	var v_models Value
+	var v_rewrite Value
+	var v_strategy Value
+	_ = v_decisions
+	_ = v_models
+	_ = v_rewrite
+	_ = v_strategy
+	v_strategy = Object()
+	v_rewrite = Object()
+	v_models = Object()
+	v_decisions = Object()
+	if err := coreSet(v_rewrite, "kind", "original"); err != nil { return nil, err }
+	if err := coreSet(v_strategy, "rewrite", v_rewrite); err != nil { return nil, err }
+	if err := coreSet(v_strategy, "models", v_models); err != nil { return nil, err }
+	if err := coreSet(v_strategy, "decisions", v_decisions); err != nil { return nil, err }
+	return v_strategy, nil
 }
 
 func _flow_step(args ...Value) (Value, error) {
@@ -119378,32 +119176,32 @@ func _flow_step(args ...Value) (Value, error) {
 	var v_barrier Value
 	var v_barrier_from_camel Value
 	var v_barrier_from_snake Value
+	var v_bindings Value
+	var v_bound Value
 	var v_default_barrier Value
-	var v_each Value
 	var v_empty_map Value
 	var v_err Value
 	var v_execute_write Value
-	var v_fields Value
-	var v_first Value
+	var v_has_result Value
 	var v_infers_io Value
 	var v_io Value
 	var v_io_has_signature Value
 	var v_io_outputs Value
 	var v_is_derive Value
+	var v_is_each Value
 	var v_is_execute Value
 	var v_is_parallel Value
 	var v_is_parallel_merge Value
-	var v_items Value
-	var v_listed Value
+	var v_item_bindings Value
 	var v_may_parallel Value
 	var v_missing_name Value
 	var v_opts Value
 	var v_opts_missing Value
-	var v_parts Value
+	var v_path Value
+	var v_read Value
 	var v_reads Value
 	var v_reads_empty Value
 	var v_source Value
-	var v_sources Value
 	var v_step Value
 	var v_trimmed Value
 	var v_wired Value
@@ -119420,32 +119218,32 @@ func _flow_step(args ...Value) (Value, error) {
 	_ = v_barrier
 	_ = v_barrier_from_camel
 	_ = v_barrier_from_snake
+	_ = v_bindings
+	_ = v_bound
 	_ = v_default_barrier
-	_ = v_each
 	_ = v_empty_map
 	_ = v_err
 	_ = v_execute_write
-	_ = v_fields
-	_ = v_first
+	_ = v_has_result
 	_ = v_infers_io
 	_ = v_io
 	_ = v_io_has_signature
 	_ = v_io_outputs
 	_ = v_is_derive
+	_ = v_is_each
 	_ = v_is_execute
 	_ = v_is_parallel
 	_ = v_is_parallel_merge
-	_ = v_items
-	_ = v_listed
+	_ = v_item_bindings
 	_ = v_may_parallel
 	_ = v_missing_name
 	_ = v_opts
 	_ = v_opts_missing
-	_ = v_parts
+	_ = v_path
+	_ = v_read
 	_ = v_reads
 	_ = v_reads_empty
 	_ = v_source
-	_ = v_sources
 	_ = v_step
 	_ = v_trimmed
 	_ = v_wired
@@ -119473,14 +119271,42 @@ func _flow_step(args ...Value) (Value, error) {
 	if err := coreSet(v_step, "nodeName", v_trimmed); err != nil { return nil, err }
 	if err := coreSet(v_step, "program", v_program); err != nil { return nil, err }
 	if err := coreSet(v_step, "options", v_opts); err != nil { return nil, err }
+	v_bindings = coreGet(v_opts, "bindings", nil)
+	v_wired = _core_is_not_none(v_bindings)
+	if coreTruthy(v_wired) {
+		{ v, err := _flow_binding_reads(v_bindings, v_program); if err != nil { return nil, err }; v_reads = v }
+		v_opts = _core_map_merge(v_empty_map, v_opts)
+		if err := coreSet(v_opts, "reads", v_reads); err != nil { return nil, err }
+		if err := coreSet(v_step, "options", v_opts); err != nil { return nil, err }
+	} else {
+	// empty
+	}
 	v_reads_empty = MutableArray()
 	v_reads = coreGet(v_opts, "reads", v_reads_empty)
 	v_writes_default = MutableArray()
 	v_is_execute = _core_eq(v_kind, "execute")
+	v_is_each = _core_eq(v_kind, "each")
+	if coreTruthy(v_is_each) {
+		v_item_bindings = coreGet(v_opts, "itemBindings", nil)
+		v_bound = _core_is_not_none(v_item_bindings)
+		if coreTruthy(v_bound) {
+			if _, err := _flow_binding_reads(v_item_bindings, v_program); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_path = coreGet(v_opts, "items", nil)
+		v_source = _core_string_split(v_path, ".")
+		v_read = _core_list_get(v_source, 0, "")
+		v_reads = MutableArray()
+		v_reads = coreAppend(v_reads, v_read)
+	} else {
+	// empty
+	}
 	v_is_derive = _core_eq(v_kind, "derive")
 	v_is_parallel = _core_eq(v_kind, "parallel")
 	v_is_parallel_merge = _core_eq(v_kind, "parallelMerge")
-	if coreTruthy(v_is_execute) {
+	v_has_result = _core_or(v_is_execute, v_is_each)
+	if coreTruthy(v_has_result) {
 		v_execute_write = _core_string_format("{}Result", v_trimmed)
 		v_writes_default = coreAppend(v_writes_default, v_execute_write)
 	} else {
@@ -119527,34 +119353,175 @@ func _flow_step(args ...Value) (Value, error) {
 	v_barrier_from_snake = coreGet(v_opts, "is_barrier", v_default_barrier)
 	v_barrier_from_camel = coreGet(v_opts, "isBarrier", v_barrier_from_snake)
 	v_barrier = coreGet(v_opts, "barrier", v_barrier_from_camel)
-	v_fields = coreGet(v_opts, "fields", nil)
-	v_wired = _core_is_not_none(v_fields)
-	if coreTruthy(v_wired) {
-		v_reads = MutableArray()
-		v_sources = _core_map_values(v_fields)
-		for _, v_source = range coreIter(v_sources) {
-			v_parts = _core_string_split(v_source, ".")
-			v_first = _core_list_get(v_parts, 0, "")
-			v_reads = coreAppend(v_reads, v_first)
-		}
-	} else {
-	// empty
-	}
-	v_each = coreGet(v_opts, "each", nil)
-	v_listed = _core_is_not_none(v_each)
-	if coreTruthy(v_listed) {
-		v_barrier = true
-		v_reads = MutableArray()
-		v_items = coreGet(v_each, "items", nil)
-		v_reads = coreAppend(v_reads, v_items)
-		v_writes = v_writes_default
-	} else {
-	// empty
-	}
 	if err := coreSet(v_step, "reads", v_reads); err != nil { return nil, err }
 	if err := coreSet(v_step, "writes", v_writes); err != nil { return nil, err }
 	if err := coreSet(v_step, "isBarrier", v_barrier); err != nil { return nil, err }
 	return v_step, nil
+}
+
+func _flow_execution_artifact(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_artifact")
+	var v_logical Value
+	var v_strategy Value
+	var v_objective Value
+	var v_constraints Value
+	var v_guarded Value
+	var v_artifact Value
+	var v_copy Value
+	var v_fingerprint Value
+	var v_normalized Value
+	var v_physical Value
+	if len(args) > 0 { v_logical = args[0] }
+	_ = v_logical
+	if len(args) > 1 { v_strategy = args[1] }
+	_ = v_strategy
+	if len(args) > 2 { v_objective = args[2] }
+	_ = v_objective
+	if len(args) > 3 { v_constraints = args[3] }
+	_ = v_constraints
+	if len(args) > 4 { v_guarded = args[4] }
+	_ = v_guarded
+	_ = v_artifact
+	_ = v_copy
+	_ = v_fingerprint
+	_ = v_normalized
+	_ = v_physical
+	v_artifact = Object()
+	v_physical = Object()
+	v_normalized = _core_json_stable_stringify(v_logical)
+	v_fingerprint = _core_crypto_sha256_hex(v_normalized)
+	if err := coreSet(v_artifact, "version", 1); err != nil { return nil, err }
+	if err := coreSet(v_artifact, "logical", v_logical); err != nil { return nil, err }
+	if err := coreSet(v_artifact, "graphFingerprint", v_fingerprint); err != nil { return nil, err }
+	if err := coreSet(v_artifact, "objective", v_objective); err != nil { return nil, err }
+	if err := coreSet(v_artifact, "constraints", v_constraints); err != nil { return nil, err }
+	if err := coreSet(v_artifact, "guarded", v_guarded); err != nil { return nil, err }
+	if err := coreSet(v_physical, "default", v_strategy); err != nil { return nil, err }
+	if err := coreSet(v_artifact, "physical", v_physical); err != nil { return nil, err }
+	{ v, err := _flow_execution_copy(v_artifact); if err != nil { return nil, err }; v_copy = v }
+	return v_copy, nil
+}
+
+func _flow_execution_number(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_number")
+	var v_value Value
+	var v_max Value
+	var v_name Value
+	var v_above Value
+	var v_bounded Value
+	var v_finite Value
+	var v_message Value
+	var v_nonnegative Value
+	var v_number Value
+	var v_range Value
+	var v_unbounded Value
+	var v_valid Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	if len(args) > 1 { v_max = args[1] }
+	_ = v_max
+	if len(args) > 2 { v_name = args[2] }
+	_ = v_name
+	_ = v_above
+	_ = v_bounded
+	_ = v_finite
+	_ = v_message
+	_ = v_nonnegative
+	_ = v_number
+	_ = v_range
+	_ = v_unbounded
+	_ = v_valid
+	v_number = coreTypeIs(v_value, "number")
+	v_message = _core_string_format("Invalid execution {}", v_name)
+	if _, err := _flow_execution_require(v_number, v_message); err != nil { return nil, err }
+	v_finite = _core_math_is_finite(v_value)
+	v_nonnegative = _core_gte(v_value, 0)
+	v_above = _core_lte(v_value, v_max)
+	v_unbounded = _core_lt(v_max, 0)
+	v_bounded = _core_or(v_above, v_unbounded)
+	v_range = _core_and(v_nonnegative, v_bounded)
+	v_valid = _core_and(v_finite, v_range)
+	if _, err := _flow_execution_require(v_valid, v_message); err != nil { return nil, err }
+	return v_value, nil
+}
+
+func _flow_execution_constraints(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_constraints")
+	var v_objective Value
+	var v_limits Value
+	var v_targets Value
+	var v_cost Value
+	var v_drop Value
+	var v_effort Value
+	var v_empty Value
+	var v_latency Value
+	var v_max_cost Value
+	var v_max_latency Value
+	var v_paths Value
+	var v_required Value
+	var v_tokens Value
+	var v_valid Value
+	if len(args) > 0 { v_objective = args[0] }
+	_ = v_objective
+	if len(args) > 1 { v_limits = args[1] }
+	_ = v_limits
+	if len(args) > 2 { v_targets = args[2] }
+	_ = v_targets
+	_ = v_cost
+	_ = v_drop
+	_ = v_effort
+	_ = v_empty
+	_ = v_latency
+	_ = v_max_cost
+	_ = v_max_latency
+	_ = v_paths
+	_ = v_required
+	_ = v_tokens
+	_ = v_valid
+	v_cost = _core_eq(v_objective, "cost")
+	v_latency = _core_eq(v_objective, "latency")
+	v_tokens = _core_eq(v_objective, "tokens")
+	v_effort = _core_or(v_latency, v_tokens)
+	v_valid = _core_or(v_cost, v_effort)
+	if _, err := _flow_execution_require(v_valid, "Unknown execution objective"); err != nil { return nil, err }
+	v_required = coreGet(v_limits, "minQuality", nil)
+	if _, err := _flow_execution_number(v_required, 1, "minimum quality"); err != nil { return nil, err }
+	v_drop = coreGet(v_limits, "maxQualityRegression", 1)
+	if _, err := _flow_execution_number(v_drop, 1, "quality regression"); err != nil { return nil, err }
+	v_max_cost = coreGet(v_limits, "maxCost", 0)
+	if _, err := _flow_execution_number(v_max_cost, -1, "cost"); err != nil { return nil, err }
+	v_max_latency = coreGet(v_limits, "maxLatencyMs", 0)
+	if _, err := _flow_execution_number(v_max_latency, -1, "latency"); err != nil { return nil, err }
+	v_empty = MutableArray()
+	v_paths = coreGet(v_limits, "requiredPaths", v_empty)
+	if _, err := _flow_execution_validate_paths(v_paths, v_targets); err != nil { return nil, err }
+	return nil, nil
+}
+
+func _flow_execution_validate_paths(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_validate_paths")
+	var v_paths Value
+	var v_targets Value
+	var v_list Value
+	var v_message Value
+	var v_path Value
+	var v_valid Value
+	if len(args) > 0 { v_paths = args[0] }
+	_ = v_paths
+	if len(args) > 1 { v_targets = args[1] }
+	_ = v_targets
+	_ = v_list
+	_ = v_message
+	_ = v_path
+	_ = v_valid
+	v_list = coreTypeIs(v_paths, "list")
+	if _, err := _flow_execution_require(v_list, "Execution paths must be a list"); err != nil { return nil, err }
+	for _, v_path = range coreIter(v_paths) {
+		v_valid = _core_map_contains(v_targets, v_path)
+		v_message = _core_string_format("Unknown execution path {}", v_path)
+		if _, err := _flow_execution_require(v_valid, v_message); err != nil { return nil, err }
+	}
+	return nil, nil
 }
 
 func _flow_add_step(args ...Value) (Value, error) {
@@ -119592,10 +119559,110 @@ func _flow_add_step(args ...Value) (Value, error) {
 		// empty
 		}
 	}
-	_core_map_delete(v_flow, "terminal")
 	v_steps = coreAppend(v_steps, v_step)
 	if err := coreSet(v_flow, "steps", v_steps); err != nil { return nil, err }
+	_core_map_delete(v_flow, "terminal_node")
 	return v_flow, nil
+}
+
+func _flow_execution_bind_routes(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_bind_routes")
+	var v_routes Value
+	var v_services Value
+	var v_targets Value
+	var v_paths Value
+	var v_deciding Value
+	var v_models Value
+	var v_allowed Value
+	var v_assigned Value
+	var v_available Value
+	var v_bound Value
+	var v_bound_service Value
+	var v_eligible Value
+	var v_free Value
+	var v_generator Value
+	var v_keys Value
+	var v_message Value
+	var v_name Value
+	var v_named Value
+	var v_node Value
+	var v_path Value
+	var v_pinned Value
+	var v_restricted Value
+	var v_service Value
+	var v_target Value
+	var v_usable Value
+	var v_valid Value
+	if len(args) > 0 { v_routes = args[0] }
+	_ = v_routes
+	if len(args) > 1 { v_services = args[1] }
+	_ = v_services
+	if len(args) > 2 { v_targets = args[2] }
+	_ = v_targets
+	if len(args) > 3 { v_paths = args[3] }
+	_ = v_paths
+	if len(args) > 4 { v_deciding = args[4] }
+	_ = v_deciding
+	if len(args) > 5 { v_models = args[5] }
+	_ = v_models
+	_ = v_allowed
+	_ = v_assigned
+	_ = v_available
+	_ = v_bound
+	_ = v_bound_service
+	_ = v_eligible
+	_ = v_free
+	_ = v_generator
+	_ = v_keys
+	_ = v_message
+	_ = v_name
+	_ = v_named
+	_ = v_node
+	_ = v_path
+	_ = v_pinned
+	_ = v_restricted
+	_ = v_service
+	_ = v_target
+	_ = v_usable
+	_ = v_valid
+	v_bound = Object()
+	v_valid = coreTypeIs(v_routes, "object")
+	if _, err := _flow_execution_require(v_valid, "Execution assignments must be an object"); err != nil { return nil, err }
+	v_keys = _core_map_keys(v_routes)
+	v_restricted = _core_is_not_none(v_paths)
+	for _, v_path = range coreIter(v_keys) {
+		v_node = coreGet(v_targets, v_path, nil)
+		v_pinned = coreGet(v_node, "pinned", true)
+		v_available = _core_not(v_pinned)
+		v_target = coreGet(v_node, "target", "generator")
+		v_generator = _core_eq(v_target, "generator")
+		v_available = _core_and(v_available, v_generator)
+		v_message = _core_string_format("Invalid execution binding at {}", v_path)
+		if _, err := _flow_execution_require(v_available, v_message); err != nil { return nil, err }
+		if coreTruthy(v_restricted) {
+			v_allowed = _core_contains(v_paths, v_path)
+			if _, err := _flow_execution_require(v_allowed, v_message); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		if coreTruthy(v_deciding) {
+			v_eligible = coreGet(v_node, "decisionEligible", false)
+			v_assigned = _core_map_contains(v_models, v_path)
+			v_free = _core_not(v_assigned)
+			v_usable = _core_and(v_eligible, v_free)
+			if _, err := _flow_execution_require(v_usable, v_message); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_name = coreGet(v_routes, v_path, nil)
+		v_named = coreTypeIs(v_name, "string")
+		if _, err := _flow_execution_require(v_named, v_message); err != nil { return nil, err }
+		v_service = coreGet(v_services, v_name, nil)
+		v_bound_service = _core_truthy(v_service)
+		if _, err := _flow_execution_require(v_bound_service, v_message); err != nil { return nil, err }
+		if err := coreSet(v_bound, v_path, v_service); err != nil { return nil, err }
+	}
+	return v_bound, nil
 }
 
 func _flow_set_returns(args ...Value) (Value, error) {
@@ -119620,9 +119687,486 @@ func _flow_set_returns(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	_core_map_delete(v_flow, "terminal")
 	if err := coreSet(v_flow, "returns", v_spec); err != nil { return nil, err }
+	_core_map_delete(v_flow, "terminal_node")
 	return v_flow, nil
+}
+
+func _flow_returns_node(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_returns_node")
+	var v_flow Value
+	var v_node Value
+	var v_actual Value
+	var v_contract Value
+	var v_count Value
+	var v_declared Value
+	var v_error Value
+	var v_executed Value
+	var v_field Value
+	var v_fields Value
+	var v_gen Value
+	var v_has_signature Value
+	var v_index Value
+	var v_internal Value
+	var v_key Value
+	var v_kind Value
+	var v_matches Value
+	var v_name Value
+	var v_node_output Value
+	var v_outputs Value
+	var v_path Value
+	var v_paths Value
+	var v_program Value
+	var v_program_kind Value
+	var v_public_types Value
+	var v_returns Value
+	var v_revision Value
+	var v_same Value
+	var v_signature Value
+	var v_step Value
+	var v_steps Value
+	var v_text Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_node = args[1] }
+	_ = v_node
+	_ = v_actual
+	_ = v_contract
+	_ = v_count
+	_ = v_declared
+	_ = v_error
+	_ = v_executed
+	_ = v_field
+	_ = v_fields
+	_ = v_gen
+	_ = v_has_signature
+	_ = v_index
+	_ = v_internal
+	_ = v_key
+	_ = v_kind
+	_ = v_matches
+	_ = v_name
+	_ = v_node_output
+	_ = v_outputs
+	_ = v_path
+	_ = v_paths
+	_ = v_program
+	_ = v_program_kind
+	_ = v_public_types
+	_ = v_returns
+	_ = v_revision
+	_ = v_same
+	_ = v_signature
+	_ = v_step
+	_ = v_steps
+	_ = v_text
+	v_steps = coreGet(v_flow, "steps", nil)
+	v_count = _core_len(v_steps)
+	v_index = _core_add(v_count, -1)
+	v_step = _core_list_get(v_steps, v_index, nil)
+	v_name = coreGet(v_step, "name", nil)
+	v_actual = _core_eq(v_name, v_node)
+	v_kind = coreGet(v_step, "kind", nil)
+	v_executed = _core_eq(v_kind, "execute")
+	v_matches = _core_and(v_actual, v_executed)
+	if coreTruthy(v_matches) {
+	// empty
+	} else {
+		v_error = _core_validation_error("Expected the final flow step to execute the terminal node")
+		return nil, asError(v_error)
+	}
+	v_program = coreGet(v_step, "program", nil)
+	{ v, err := _core_flow_program_revision(v_program); if err != nil { return nil, err }; v_revision = v }
+	v_program_kind = coreGet(v_revision, "kind", nil)
+	v_gen = _core_eq(v_program_kind, "axgen")
+	if coreTruthy(v_gen) {
+	// empty
+	} else {
+		v_error = _core_validation_error("Expected the terminal step to execute an AxGen")
+		return nil, asError(v_error)
+	}
+	v_text = coreGet(v_revision, "signature", nil)
+	v_has_signature = _core_truthy(v_text)
+	if coreTruthy(v_has_signature) {
+	// empty
+	} else {
+		v_error = _core_validation_error("Expected a terminal node signature")
+		return nil, asError(v_error)
+	}
+	{ v, err := parse_signature(v_text); if err != nil { return nil, err }; v_signature = v }
+	v_outputs = coreGet(v_signature, "output_fields", nil)
+	{ v, err := _flow_contract(v_flow); if err != nil { return nil, err }; v_contract = v }
+	v_declared = _core_is_not_none(v_contract)
+	if coreTruthy(v_declared) {
+		v_fields = coreGet(v_contract, "output_fields", nil)
+		{ v, err := _flow_public_output_types(v_fields); if err != nil { return nil, err }; v_public_types = v }
+		{ v, err := _flow_public_output_types(v_outputs); if err != nil { return nil, err }; v_node_output = v }
+		v_same = _core_eq(v_public_types, v_node_output)
+		if coreTruthy(v_same) {
+		// empty
+		} else {
+			v_error = _core_validation_error("Terminal node outputs must match the public signature")
+			return nil, asError(v_error)
+		}
+	} else {
+	// empty
+	}
+	v_returns = Object()
+	for _, v_field = range coreIter(v_outputs) {
+		v_internal = coreGet(v_field, "is_internal", false)
+		if coreTruthy(v_internal) {
+			continue
+		} else {
+		// empty
+		}
+		v_key = coreGet(v_field, "name", nil)
+		v_path = _core_string_format("{}Result.{}", v_node, v_key)
+		v_paths = MutableArray()
+		v_paths = coreAppend(v_paths, v_path)
+		if err := coreSet(v_returns, v_key, v_paths); err != nil { return nil, err }
+	}
+	if err := coreSet(v_step, "isBarrier", true); err != nil { return nil, err }
+	if err := coreSet(v_flow, "returns", v_returns); err != nil { return nil, err }
+	if err := coreSet(v_flow, "terminal_node", v_node); err != nil { return nil, err }
+	return v_flow, nil
+}
+
+func _flow_execution_prepare(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_prepare")
+	var v_strategy Value
+	var v_bindings Value
+	var v_logical Value
+	var v_targets Value
+	var v_limits Value
+	var v_allowed Value
+	var v_allowed_key Value
+	var v_allowed_keys Value
+	var v_any Value
+	var v_decided Value
+	var v_decision_names Value
+	var v_decisions Value
+	var v_different Value
+	var v_empty Value
+	var v_empty_list Value
+	var v_expected Value
+	var v_fuse Value
+	var v_has_decisions Value
+	var v_has_models Value
+	var v_has_omit Value
+	var v_key Value
+	var v_keys Value
+	var v_kind Value
+	var v_map Value
+	var v_message Value
+	var v_model_names Value
+	var v_models Value
+	var v_omit Value
+	var v_original Value
+	var v_paths Value
+	var v_permitted Value
+	var v_preserves_steps Value
+	var v_reduce Value
+	var v_restricted Value
+	var v_result Value
+	var v_rewrite Value
+	var v_rewrites_allowed Value
+	var v_rewritten Value
+	var v_routed Value
+	var v_same Value
+	var v_specs Value
+	var v_split Value
+	var v_submitted Value
+	var v_synthetic Value
+	var v_valid Value
+	if len(args) > 0 { v_strategy = args[0] }
+	_ = v_strategy
+	if len(args) > 1 { v_bindings = args[1] }
+	_ = v_bindings
+	if len(args) > 2 { v_logical = args[2] }
+	_ = v_logical
+	if len(args) > 3 { v_targets = args[3] }
+	_ = v_targets
+	if len(args) > 4 { v_limits = args[4] }
+	_ = v_limits
+	_ = v_allowed
+	_ = v_allowed_key
+	_ = v_allowed_keys
+	_ = v_any
+	_ = v_decided
+	_ = v_decision_names
+	_ = v_decisions
+	_ = v_different
+	_ = v_empty
+	_ = v_empty_list
+	_ = v_expected
+	_ = v_fuse
+	_ = v_has_decisions
+	_ = v_has_models
+	_ = v_has_omit
+	_ = v_key
+	_ = v_keys
+	_ = v_kind
+	_ = v_map
+	_ = v_message
+	_ = v_model_names
+	_ = v_models
+	_ = v_omit
+	_ = v_original
+	_ = v_paths
+	_ = v_permitted
+	_ = v_preserves_steps
+	_ = v_reduce
+	_ = v_restricted
+	_ = v_result
+	_ = v_rewrite
+	_ = v_rewrites_allowed
+	_ = v_rewritten
+	_ = v_routed
+	_ = v_same
+	_ = v_specs
+	_ = v_split
+	_ = v_submitted
+	_ = v_synthetic
+	_ = v_valid
+	v_map = coreTypeIs(v_strategy, "object")
+	if _, err := _flow_execution_require(v_map, "Invalid execution strategy"); err != nil { return nil, err }
+	v_keys = _core_map_keys(v_strategy)
+	v_allowed_keys = MutableArray()
+	v_allowed_keys = coreAppend(v_allowed_keys, "rewrite")
+	v_allowed_keys = coreAppend(v_allowed_keys, "models")
+	v_allowed_keys = coreAppend(v_allowed_keys, "decisions")
+	for _, v_key = range coreIter(v_keys) {
+		v_allowed_key = _core_contains(v_allowed_keys, v_key)
+		v_message = _core_string_format("Unknown execution strategy option {}", v_key)
+		if _, err := _flow_execution_require(v_allowed_key, v_message); err != nil { return nil, err }
+	}
+	v_rewrite = coreGet(v_strategy, "rewrite", nil)
+	v_kind = coreGet(v_rewrite, "kind", nil)
+	v_original = _core_eq(v_kind, "original")
+	v_reduce = _core_eq(v_kind, "reduce")
+	v_fuse = _core_eq(v_kind, "fuse")
+	v_split = _core_eq(v_kind, "split")
+	v_synthetic = _core_or(v_fuse, v_split)
+	v_preserves_steps = _core_or(v_original, v_reduce)
+	v_permitted = _core_or(v_preserves_steps, v_synthetic)
+	if _, err := _flow_execution_require(v_permitted, "Unauthorized execution rewrite"); err != nil { return nil, err }
+	v_empty = Object()
+	v_empty_list = MutableArray()
+	v_omit = MutableArray()
+	v_paths = coreGet(v_bindings, "paths", nil)
+	v_restricted = _core_is_not_none(v_paths)
+	if coreTruthy(v_restricted) {
+		if _, err := _flow_execution_validate_paths(v_paths, v_targets); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	if coreTruthy(v_reduce) {
+		{ v, err := _flow_execution_reduction(v_logical, v_bindings, v_limits); if err != nil { return nil, err }; v_allowed = v }
+		v_omit = coreGet(v_rewrite, "omit", v_empty_list)
+		v_expected = _core_json_stable_stringify(v_allowed)
+		v_submitted = _core_json_stable_stringify(v_omit)
+		v_same = _core_eq(v_expected, v_submitted)
+		v_has_omit = _core_truthy(v_omit)
+		v_valid = _core_and(v_same, v_has_omit)
+		if _, err := _flow_execution_require(v_valid, "Unauthorized execution rewrite"); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_model_names = coreGet(v_strategy, "models", v_empty)
+	v_models = coreGet(v_bindings, "models", v_empty)
+	v_decision_names = coreGet(v_strategy, "decisions", v_empty)
+	v_specs = MutableArray()
+	if coreTruthy(v_synthetic) {
+		{ v, err := _flow_execution_rewrite_specs(v_logical, v_bindings, v_limits, v_kind); if err != nil { return nil, err }; v_specs = v }
+		v_rewrites_allowed = _core_truthy(v_specs)
+		if _, err := _flow_execution_require(v_rewrites_allowed, "Unauthorized execution rewrite"); err != nil { return nil, err }
+		{ v, err := _flow_execution_synthetic_targets(v_specs); if err != nil { return nil, err }; v_targets = v }
+	} else {
+	// empty
+	}
+	{ v, err := _flow_execution_bind_routes(v_model_names, v_models, v_targets, v_paths, false, v_empty); if err != nil { return nil, err }; v_routed = v }
+	v_decisions = coreGet(v_bindings, "decisionModels", v_empty)
+	{ v, err := _flow_execution_bind_routes(v_decision_names, v_decisions, v_targets, v_paths, true, v_model_names); if err != nil { return nil, err }; v_decided = v }
+	v_has_models = _core_truthy(v_routed)
+	v_has_decisions = _core_truthy(v_decided)
+	v_any = _core_or(v_has_models, v_has_decisions)
+	v_rewritten = _core_or(v_reduce, v_synthetic)
+	v_different = _core_or(v_any, v_rewritten)
+	v_result = Object()
+	if err := coreSet(v_result, "nodeModels", v_routed); err != nil { return nil, err }
+	if err := coreSet(v_result, "nodeDecisionModels", v_decided); err != nil { return nil, err }
+	if err := coreSet(v_result, "changed", v_different); err != nil { return nil, err }
+	if err := coreSet(v_result, "omit", v_omit); err != nil { return nil, err }
+	if err := coreSet(v_result, "specs", v_specs); err != nil { return nil, err }
+	return v_result, nil
+}
+
+func _flow_public_output_types(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_public_output_types")
+	var v_fields Value
+	var v_entry Value
+	var v_field Value
+	var v_internal Value
+	var v_name Value
+	var v_optional Value
+	var v_out Value
+	var v_rendered Value
+	var v_type Value
+	if len(args) > 0 { v_fields = args[0] }
+	_ = v_fields
+	_ = v_entry
+	_ = v_field
+	_ = v_internal
+	_ = v_name
+	_ = v_optional
+	_ = v_out
+	_ = v_rendered
+	_ = v_type
+	v_out = Object()
+	for _, v_field = range coreIter(v_fields) {
+		v_internal = coreGet(v_field, "is_internal", false)
+		if coreTruthy(v_internal) {
+			continue
+		} else {
+		// empty
+		}
+		v_name = coreGet(v_field, "name", nil)
+		v_type = coreGet(v_field, "type", nil)
+		v_optional = coreGet(v_field, "is_optional", false)
+		v_entry = MutableArray()
+		{ v, err := _signature_render_type_impl(v_type, false); if err != nil { return nil, err }; v_rendered = v }
+		v_entry = coreAppend(v_entry, v_rendered)
+		v_entry = coreAppend(v_entry, v_optional)
+		if err := coreSet(v_out, v_name, v_entry); err != nil { return nil, err }
+	}
+	return v_out, nil
+}
+
+func _flow_execution_reduction(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_reduction")
+	var v_logical Value
+	var v_bindings Value
+	var v_limits Value
+	var v_contract Value
+	var v_declarative Value
+	var v_empty Value
+	var v_field Value
+	var v_fields Value
+	var v_found Value
+	var v_is_list Value
+	var v_may_omit Value
+	var v_name Value
+	var v_okay Value
+	var v_omit Value
+	var v_optional Value
+	var v_paths Value
+	var v_remaining Value
+	var v_removed Value
+	var v_requested Value
+	var v_required Value
+	var v_requires Value
+	var v_restricted Value
+	var v_rules Value
+	var v_signature Value
+	var v_unique Value
+	var v_unique_name Value
+	var v_valid Value
+	if len(args) > 0 { v_logical = args[0] }
+	_ = v_logical
+	if len(args) > 1 { v_bindings = args[1] }
+	_ = v_bindings
+	if len(args) > 2 { v_limits = args[2] }
+	_ = v_limits
+	_ = v_contract
+	_ = v_declarative
+	_ = v_empty
+	_ = v_field
+	_ = v_fields
+	_ = v_found
+	_ = v_is_list
+	_ = v_may_omit
+	_ = v_name
+	_ = v_okay
+	_ = v_omit
+	_ = v_optional
+	_ = v_paths
+	_ = v_remaining
+	_ = v_removed
+	_ = v_requested
+	_ = v_required
+	_ = v_requires
+	_ = v_restricted
+	_ = v_rules
+	_ = v_signature
+	_ = v_unique
+	_ = v_unique_name
+	_ = v_valid
+	v_empty = MutableArray()
+	v_declarative = coreGet(v_logical, "declarative", false)
+	if coreTruthy(v_declarative) {
+	// empty
+	} else {
+		return v_empty, nil
+	}
+	v_paths = coreGet(v_bindings, "paths", nil)
+	v_restricted = _core_is_not_none(v_paths)
+	if coreTruthy(v_restricted) {
+		return v_empty, nil
+	} else {
+	// empty
+	}
+	v_required = coreGet(v_limits, "requiredPaths", v_empty)
+	v_requires = _core_truthy(v_required)
+	if coreTruthy(v_requires) {
+		return v_empty, nil
+	} else {
+	// empty
+	}
+	v_rules = coreGet(v_bindings, "rewrites", nil)
+	v_omit = coreGet(v_rules, "omitOptional", v_empty)
+	v_requested = _core_truthy(v_omit)
+	if coreTruthy(v_requested) {
+	// empty
+	} else {
+		return v_empty, nil
+	}
+	v_is_list = coreTypeIs(v_omit, "list")
+	if _, err := _flow_execution_require(v_is_list, "Only optional inputs may be omitted"); err != nil { return nil, err }
+	v_signature = coreGet(v_logical, "signature", nil)
+	{ v, err := parse_signature(v_signature); if err != nil { return nil, err }; v_contract = v }
+	v_fields = coreGet(v_contract, "input_fields", nil)
+	v_optional = MutableArray()
+	v_remaining = false
+	for _, v_field = range coreIter(v_fields) {
+		v_name = coreGet(v_field, "name", nil)
+		v_may_omit = coreGet(v_field, "is_optional", false)
+		if coreTruthy(v_may_omit) {
+			v_optional = coreAppend(v_optional, v_name)
+		} else {
+		// empty
+		}
+		v_removed = _core_contains(v_omit, v_name)
+		if coreTruthy(v_removed) {
+		// empty
+		} else {
+			v_remaining = true
+		}
+	}
+	v_unique = MutableArray()
+	for _, v_name = range coreIter(v_omit) {
+		v_valid = _core_contains(v_optional, v_name)
+		v_found = _core_contains(v_unique, v_name)
+		v_unique_name = _core_not(v_found)
+		v_okay = _core_and(v_valid, v_unique_name)
+		if _, err := _flow_execution_require(v_okay, "Only optional inputs may be omitted"); err != nil { return nil, err }
+		v_unique = coreAppend(v_unique, v_name)
+	}
+	if coreTruthy(v_remaining) {
+		return v_unique, nil
+	} else {
+	// empty
+	}
+	return v_empty, nil
 }
 
 func _flow_plan_entry(args ...Value) (Value, error) {
@@ -119806,6 +120350,278 @@ func _flow_plan_can_share_group(args ...Value) (Value, error) {
 	return v_can_share, nil
 }
 
+func _flow_execution_path_matches(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_path_matches")
+	var v_path Value
+	var v_actual Value
+	var v_equal Value
+	var v_index Value
+	var v_items Value
+	var v_m Value
+	var v_matches Value
+	var v_matches_item Value
+	var v_matches_name Value
+	var v_n Value
+	var v_part Value
+	var v_parts Value
+	var v_previous Value
+	var v_same Value
+	var v_seen Value
+	var v_value Value
+	var v_wildcard Value
+	if len(args) > 0 { v_path = args[0] }
+	_ = v_path
+	if len(args) > 1 { v_actual = args[1] }
+	_ = v_actual
+	_ = v_equal
+	_ = v_index
+	_ = v_items
+	_ = v_m
+	_ = v_matches
+	_ = v_matches_item
+	_ = v_matches_name
+	_ = v_n
+	_ = v_part
+	_ = v_parts
+	_ = v_previous
+	_ = v_same
+	_ = v_seen
+	_ = v_value
+	_ = v_wildcard
+	v_same = _core_eq(v_path, v_actual)
+	if coreTruthy(v_same) {
+		return true, nil
+	} else {
+	// empty
+	}
+	v_parts = _core_string_split(v_path, "/")
+	v_seen = _core_string_split(v_actual, "/")
+	v_n = _core_len(v_parts)
+	v_m = _core_len(v_seen)
+	v_equal = _core_eq(v_n, v_m)
+	if coreTruthy(v_equal) {
+	// empty
+	} else {
+		return false, nil
+	}
+	v_index = 0
+	v_previous = ""
+	for _, v_part = range coreIter(v_parts) {
+		v_value = _core_list_get(v_seen, v_index, "")
+		v_wildcard = _core_eq(v_part, "{id}")
+		v_items = _core_eq(v_previous, "items")
+		v_matches_item = _core_and(v_wildcard, v_items)
+		v_matches_name = _core_eq(v_part, v_value)
+		v_matches = _core_or(v_matches_item, v_matches_name)
+		if coreTruthy(v_matches) {
+		// empty
+		} else {
+			return false, nil
+		}
+		v_previous = v_part
+		v_index = _core_add(v_index, 1)
+	}
+	return true, nil
+}
+
+func _flow_execution_covered(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_covered")
+	var v_report Value
+	var v_path Value
+	var v_expected_route Value
+	var v_actual Value
+	var v_any Value
+	var v_assigned Value
+	var v_cached Value
+	var v_completed Value
+	var v_covered Value
+	var v_event Value
+	var v_events Value
+	var v_matches Value
+	var v_ran Value
+	var v_route Value
+	var v_routed Value
+	var v_status Value
+	if len(args) > 0 { v_report = args[0] }
+	_ = v_report
+	if len(args) > 1 { v_path = args[1] }
+	_ = v_path
+	if len(args) > 2 { v_expected_route = args[2] }
+	_ = v_expected_route
+	_ = v_actual
+	_ = v_any
+	_ = v_assigned
+	_ = v_cached
+	_ = v_completed
+	_ = v_covered
+	_ = v_event
+	_ = v_events
+	_ = v_matches
+	_ = v_ran
+	_ = v_route
+	_ = v_routed
+	_ = v_status
+	v_events = coreGet(v_report, "events", nil)
+	for _, v_event = range coreIter(v_events) {
+		v_actual = coreGet(v_event, "path", "")
+		{ v, err := _flow_execution_path_matches(v_path, v_actual); if err != nil { return nil, err }; v_matches = v }
+		if coreTruthy(v_matches) {
+			v_status = coreGet(v_event, "status", nil)
+			v_completed = _core_eq(v_status, "completed")
+			v_cached = _core_eq(v_status, "cached")
+			v_ran = _core_or(v_completed, v_cached)
+			v_route = coreGet(v_event, "route", nil)
+			v_any = _core_eq(v_expected_route, "")
+			v_assigned = _core_eq(v_route, v_expected_route)
+			v_routed = _core_or(v_any, v_assigned)
+			v_covered = _core_and(v_ran, v_routed)
+			if coreTruthy(v_covered) {
+				return true, nil
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+	}
+	return false, nil
+}
+
+func _flow_execute_prepared_plan(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execute_prepared_plan")
+	var v_owner Value
+	var v_client Value
+	var v_values Value
+	var v_options Value
+	var v_prepared Value
+	var v_required Value
+	var v_blocked Value
+	var v_call Value
+	var v_copy Value
+	var v_counted Value
+	var v_counter Value
+	var v_covered Value
+	var v_decisions Value
+	var v_empty Value
+	var v_enabled Value
+	var v_input Value
+	var v_key Value
+	var v_max Value
+	var v_measured Value
+	var v_message Value
+	var v_models Value
+	var v_next Value
+	var v_omit Value
+	var v_output Value
+	var v_path Value
+	var v_permitted Value
+	var v_remaining Value
+	var v_report Value
+	var v_reports Value
+	var v_rewritten Value
+	var v_synthetic Value
+	var v_used Value
+	var v_value Value
+	if len(args) > 0 { v_owner = args[0] }
+	_ = v_owner
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_values = args[2] }
+	_ = v_values
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	if len(args) > 4 { v_prepared = args[4] }
+	_ = v_prepared
+	if len(args) > 5 { v_required = args[5] }
+	_ = v_required
+	_ = v_blocked
+	_ = v_call
+	_ = v_copy
+	_ = v_counted
+	_ = v_counter
+	_ = v_covered
+	_ = v_decisions
+	_ = v_empty
+	_ = v_enabled
+	_ = v_input
+	_ = v_key
+	_ = v_max
+	_ = v_measured
+	_ = v_message
+	_ = v_models
+	_ = v_next
+	_ = v_omit
+	_ = v_output
+	_ = v_path
+	_ = v_permitted
+	_ = v_remaining
+	_ = v_report
+	_ = v_reports
+	_ = v_rewritten
+	_ = v_synthetic
+	_ = v_used
+	_ = v_value
+	v_empty = Object()
+	v_call = _core_map_merge(v_empty, v_options)
+	v_models = coreGet(v_prepared, "nodeModels", nil)
+	v_decisions = coreGet(v_prepared, "nodeDecisionModels", nil)
+	if err := coreSet(v_call, "nodeModels", v_models); err != nil { return nil, err }
+	if err := coreSet(v_call, "nodeDecisionModels", v_decisions); err != nil { return nil, err }
+	v_input = _core_map_merge(v_empty, v_values)
+	v_omit = coreGet(v_prepared, "omit", nil)
+	for _, v_key = range coreIter(v_omit) {
+		_core_map_delete(v_input, v_key)
+	}
+	v_counter = coreGet(v_options, "_ax_execution_counter", nil)
+	v_counted = _core_is_not_none(v_counter)
+	if coreTruthy(v_counted) {
+		v_used = coreGet(v_counter, "evaluations", nil)
+		v_max = coreGet(v_counter, "max", nil)
+		v_remaining = _core_lt(v_used, v_max)
+		if _, err := _flow_execution_require(v_remaining, "Execution evaluation budget exhausted"); err != nil { return nil, err }
+		v_next = _core_add(v_used, 1)
+		if err := coreSet(v_counter, "evaluations", v_next); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_synthetic = coreGet(v_prepared, "specs", nil)
+	v_rewritten = _core_truthy(v_synthetic)
+	v_output = Object()
+	if coreTruthy(v_rewritten) {
+		v_blocked = MutableArray()
+		v_blocked = coreAppend(v_blocked, "executionContext")
+		v_blocked = coreAppend(v_blocked, "functions")
+		v_blocked = coreAppend(v_blocked, "tools")
+		v_blocked = coreAppend(v_blocked, "mcp")
+		v_blocked = coreAppend(v_blocked, "ucp")
+		for _, v_key = range coreIter(v_blocked) {
+			v_value = coreGet(v_call, v_key, nil)
+			v_enabled = _core_truthy(v_value)
+			v_permitted = _core_not(v_enabled)
+			if _, err := _flow_execution_require(v_permitted, "Execution rewrites require a tool-free flow"); err != nil { return nil, err }
+		}
+		{ v, err := _core_flow_forward_rewrite(v_owner, v_client, v_input, v_call, v_synthetic); if err != nil { return nil, err }; v_output = v }
+	} else {
+		{ v, err := _flow_forward(v_owner, v_client, v_input, v_call); if err != nil { return nil, err }; v_output = v }
+	}
+	if _, err := _flow_check_abort(v_call, "execution plan"); err != nil { return nil, err }
+	v_report = coreGet(v_owner, "last_run_report", nil)
+	v_reports = coreGet(v_options, "_ax_execution_reports", nil)
+	v_measured = _core_is_not_none(v_reports)
+	if coreTruthy(v_measured) {
+		{ v, err := _flow_execution_copy(v_report); if err != nil { return nil, err }; v_copy = v }
+		v_reports = coreAppend(v_reports, v_copy)
+	} else {
+	// empty
+	}
+	for _, v_path = range coreIter(v_required) {
+		{ v, err := _flow_execution_covered(v_report, v_path, ""); if err != nil { return nil, err }; v_covered = v }
+		v_message = _core_string_format("Missing required execution path {}", v_path)
+		if _, err := _flow_execution_require(v_covered, v_message); err != nil { return nil, err }
+	}
+	return v_output, nil
+}
+
 func _flow_plan(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_plan")
 	var v_flow Value
@@ -119984,6 +120800,256 @@ func _flow_plan(args ...Value) (Value, error) {
 	return v_plan, nil
 }
 
+func _flow_run_execution_plan(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_run_execution_plan")
+	var v_flow Value
+	var v_client Value
+	var v_values Value
+	var v_options Value
+	var v_artifact Value
+	var v_accept Value
+	var v_accepted Value
+	var v_authorized Value
+	var v_baseline Value
+	var v_binding Value
+	var v_buffered Value
+	var v_call Value
+	var v_callback Value
+	var v_changed Value
+	var v_check Value
+	var v_compatible Value
+	var v_current Value
+	var v_default_strategy Value
+	var v_empty Value
+	var v_empty_list Value
+	var v_expected Value
+	var v_expected_guard Value
+	var v_guard Value
+	var v_guarded Value
+	var v_has_required Value
+	var v_has_router Value
+	var v_hash Value
+	var v_input_copy Value
+	var v_is_bound Value
+	var v_leaf Value
+	var v_limits Value
+	var v_logical Value
+	var v_matches Value
+	var v_measured Value
+	var v_notify Value
+	var v_objective Value
+	var v_observation Value
+	var v_on_escalate Value
+	var v_original Value
+	var v_original_run Value
+	var v_output Value
+	var v_output_copy Value
+	var v_path Value
+	var v_physical Value
+	var v_plan Value
+	var v_prepared Value
+	var v_recorded Value
+	var v_required Value
+	var v_result Value
+	var v_revision Value
+	var v_root Value
+	var v_router Value
+	var v_row Value
+	var v_safe Value
+	var v_same Value
+	var v_same_guard Value
+	var v_serialized Value
+	var v_snake Value
+	var v_steps Value
+	var v_targets Value
+	var v_unverified Value
+	var v_v1 Value
+	var v_valid Value
+	var v_verification Value
+	var v_version Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_values = args[2] }
+	_ = v_values
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	if len(args) > 4 { v_artifact = args[4] }
+	_ = v_artifact
+	_ = v_accept
+	_ = v_accepted
+	_ = v_authorized
+	_ = v_baseline
+	_ = v_binding
+	_ = v_buffered
+	_ = v_call
+	_ = v_callback
+	_ = v_changed
+	_ = v_check
+	_ = v_compatible
+	_ = v_current
+	_ = v_default_strategy
+	_ = v_empty
+	_ = v_empty_list
+	_ = v_expected
+	_ = v_expected_guard
+	_ = v_guard
+	_ = v_guarded
+	_ = v_has_required
+	_ = v_has_router
+	_ = v_hash
+	_ = v_input_copy
+	_ = v_is_bound
+	_ = v_leaf
+	_ = v_limits
+	_ = v_logical
+	_ = v_matches
+	_ = v_measured
+	_ = v_notify
+	_ = v_objective
+	_ = v_observation
+	_ = v_on_escalate
+	_ = v_original
+	_ = v_original_run
+	_ = v_output
+	_ = v_output_copy
+	_ = v_path
+	_ = v_physical
+	_ = v_plan
+	_ = v_prepared
+	_ = v_recorded
+	_ = v_required
+	_ = v_result
+	_ = v_revision
+	_ = v_root
+	_ = v_router
+	_ = v_row
+	_ = v_safe
+	_ = v_same
+	_ = v_same_guard
+	_ = v_serialized
+	_ = v_snake
+	_ = v_steps
+	_ = v_targets
+	_ = v_unverified
+	_ = v_v1
+	_ = v_valid
+	_ = v_verification
+	_ = v_version
+	if _, err := _flow_check_abort(v_options, "execution plan"); err != nil { return nil, err }
+	{ v, err := _flow_execution_copy(v_artifact); if err != nil { return nil, err }; v_plan = v }
+	v_binding = coreGet(v_options, "executionBindings", nil)
+	v_verification = coreGet(v_plan, "verificationHash", nil)
+	v_unverified = _core_is_none(v_verification)
+	if _, err := _flow_execution_require(v_unverified, "Execution verification bindings are required"); err != nil { return nil, err }
+	v_revision = coreGet(v_binding, "revision", nil)
+	{ v, err := _flow_logical_execution_plan(v_flow, v_revision); if err != nil { return nil, err }; v_logical = v }
+	v_current = _core_json_stable_stringify(v_logical)
+	v_expected = coreGet(v_plan, "logical", nil)
+	v_serialized = _core_json_stable_stringify(v_expected)
+	v_same = _core_eq(v_current, v_serialized)
+	v_hash = _core_crypto_sha256_hex(v_current)
+	v_recorded = coreGet(v_plan, "graphFingerprint", nil)
+	v_matches = _core_eq(v_hash, v_recorded)
+	v_version = coreGet(v_plan, "version", nil)
+	v_v1 = _core_eq(v_version, 1)
+	v_compatible = _core_and(v_same, v_matches)
+	v_valid = _core_and(v_compatible, v_v1)
+	if _, err := _flow_execution_require(v_valid, "Execution plan version, revision or graph mismatch"); err != nil { return nil, err }
+	v_steps = coreGet(v_logical, "operations", nil)
+	{ v, err := _flow_execution_targets(v_steps); if err != nil { return nil, err }; v_targets = v }
+	v_limits = coreGet(v_plan, "constraints", nil)
+	v_objective = coreGet(v_plan, "objective", nil)
+	if _, err := _flow_execution_constraints(v_objective, v_limits, v_targets); err != nil { return nil, err }
+	v_guard = coreGet(v_binding, "escalation", nil)
+	v_guarded = _core_is_not_none(v_guard)
+	v_expected_guard = coreGet(v_plan, "guarded", nil)
+	v_same_guard = _core_eq(v_guarded, v_expected_guard)
+	if _, err := _flow_execution_require(v_same_guard, "Execution guard mismatch"); err != nil { return nil, err }
+	if coreTruthy(v_guarded) {
+		v_safe = coreGet(v_guard, "replaySafe", false)
+		v_authorized = _core_eq(v_safe, true)
+		if _, err := _flow_execution_require(v_authorized, "Execution guard requires replaySafe"); err != nil { return nil, err }
+		v_accept = coreGet(v_guard, "accept", nil)
+		v_is_bound = _core_is_not_none(v_accept)
+		if _, err := _flow_execution_require(v_is_bound, "Execution guard requires an accept callback"); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_snake = coreGet(v_options, "execution_path", "root")
+	v_path = coreGet(v_options, "executionPath", v_snake)
+	v_root = _core_eq(v_path, "root")
+	if _, err := _flow_execution_require(v_root, "Execution plans must run at the root path"); err != nil { return nil, err }
+	v_physical = coreGet(v_plan, "physical", nil)
+	v_default_strategy = coreGet(v_physical, "default", nil)
+	{ v, err := _flow_execution_prepare(v_default_strategy, v_binding, v_logical, v_targets, v_limits); if err != nil { return nil, err }; v_prepared = v }
+	v_router = coreGet(v_physical, "router", nil)
+	v_has_router = _core_is_not_none(v_router)
+	if coreTruthy(v_has_router) {
+		v_changed = coreGet(v_prepared, "changed", nil)
+		v_original = _core_not(v_changed)
+		if _, err := _flow_execution_require(v_original, "Execution router requires an original fallback"); err != nil { return nil, err }
+		{ v, err := _flow_execution_route(v_router, v_prepared, v_binding, v_logical, v_targets, v_limits, v_values); if err != nil { return nil, err }; v_prepared = v }
+	} else {
+	// empty
+	}
+	v_observation = coreGet(v_options, "_ax_execution_observation", nil)
+	v_measured = _core_is_not_none(v_observation)
+	if coreTruthy(v_measured) {
+		v_leaf = coreGet(v_prepared, "leaf", nil)
+		if err := coreSet(v_observation, "leaf", v_leaf); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_empty = Object()
+	v_empty_list = MutableArray()
+	v_call = _core_map_merge(v_empty, v_options)
+	_core_map_delete(v_call, "executionPlan")
+	_core_map_delete(v_call, "executionBindings")
+	_core_map_delete(v_call, "_ax_flow_cache_lookup")
+	if err := coreSet(v_call, "_ax_bypass_result_cache", true); err != nil { return nil, err }
+	v_required = coreGet(v_limits, "requiredPaths", v_empty_list)
+	v_changed = coreGet(v_prepared, "changed", nil)
+	v_check = _core_and(v_guarded, v_changed)
+	v_has_required = _core_truthy(v_required)
+	v_buffered = _core_or(v_has_required, v_check)
+	if coreTruthy(v_buffered) {
+		_core_map_delete(v_call, "_ax_flow_stream_sink")
+	} else {
+	// empty
+	}
+	{ v, err := _flow_execute_prepared_plan(v_flow, v_client, v_values, v_call, v_prepared, v_required); if err != nil { return nil, err }; v_output = v }
+	if coreTruthy(v_check) {
+		{ v, err := _flow_execution_copy(v_values); if err != nil { return nil, err }; v_input_copy = v }
+		{ v, err := _flow_execution_copy(v_output); if err != nil { return nil, err }; v_output_copy = v }
+		v_row = Object()
+		if err := coreSet(v_row, "input", v_input_copy); err != nil { return nil, err }
+		if err := coreSet(v_row, "output", v_output_copy); err != nil { return nil, err }
+		v_callback = coreGet(v_guard, "accept", nil)
+		{ v, err := _core_object_call_method(v_callback, "call", v_row); if err != nil { return nil, err }; v_result = v }
+		v_accepted = _core_eq(v_result, true)
+		if _, err := _flow_check_abort(v_call, "execution guard"); err != nil { return nil, err }
+		if coreTruthy(v_accepted) {
+		// empty
+		} else {
+			v_on_escalate = coreGet(v_binding, "onEscalate", nil)
+			v_notify = _core_is_not_none(v_on_escalate)
+			if coreTruthy(v_notify) {
+				if _, err := _core_object_call_method(v_on_escalate, "call", v_row); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			{ v, err := _flow_execution_original(); if err != nil { return nil, err }; v_baseline = v }
+			{ v, err := _flow_execution_prepare(v_baseline, v_binding, v_logical, v_targets, v_limits); if err != nil { return nil, err }; v_original_run = v }
+			{ v, err := _flow_execute_prepared_plan(v_flow, v_client, v_values, v_call, v_original_run, v_required); if err != nil { return nil, err }; v_output = v }
+		}
+	} else {
+	// empty
+	}
+	return v_output, nil
+}
+
 func _flow_step_revisions(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_step_revisions")
 	var v_steps Value
@@ -120045,22 +121111,22 @@ func _flow_step_revisions(args ...Value) (Value, error) {
 func _flow_cache_revision(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_cache_revision")
 	var v_flow Value
-	var v_has_terminal Value
+	var v_options Value
 	var v_plan Value
 	var v_returns Value
 	var v_revision Value
 	var v_revisions Value
+	var v_signature Value
 	var v_steps Value
-	var v_terminal Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
-	_ = v_has_terminal
+	_ = v_options
 	_ = v_plan
 	_ = v_returns
 	_ = v_revision
 	_ = v_revisions
+	_ = v_signature
 	_ = v_steps
-	_ = v_terminal
 	{ v, err := _flow_plan(v_flow); if err != nil { return nil, err }; v_plan = v }
 	v_steps = coreGet(v_flow, "steps", nil)
 	{ v, err := _flow_step_revisions(v_steps); if err != nil { return nil, err }; v_revisions = v }
@@ -120069,13 +121135,9 @@ func _flow_cache_revision(args ...Value) (Value, error) {
 	if err := coreSet(v_revision, "plan", v_plan); err != nil { return nil, err }
 	if err := coreSet(v_revision, "nodes", v_revisions); err != nil { return nil, err }
 	if err := coreSet(v_revision, "returns", v_returns); err != nil { return nil, err }
-	v_terminal = coreGet(v_flow, "terminal", nil)
-	v_has_terminal = _core_is_not_none(v_terminal)
-	if coreTruthy(v_has_terminal) {
-		if err := coreSet(v_revision, "terminal", v_terminal); err != nil { return nil, err }
-	} else {
-	// empty
-	}
+	v_options = coreGet(v_flow, "options", nil)
+	v_signature = coreGet(v_options, "signature", nil)
+	if err := coreSet(v_revision, "signature", v_signature); err != nil { return nil, err }
 	return v_revision, nil
 }
 
@@ -120111,97 +121173,2449 @@ func _flow_cache_key(args ...Value) (Value, error) {
 	return v_key, nil
 }
 
-func _flow_cache_lookup_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_cache_lookup_impl")
+func _flow_execution_route(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_route")
+	var v_router Value
+	var v_fallback Value
+	var v_bindings Value
+	var v_logical Value
+	var v_targets Value
+	var v_limits Value
+	var v_input Value
+	var v_after_min Value
+	var v_before_max Value
+	var v_bound Value
+	var v_feature Value
+	var v_features Value
+	var v_field Value
+	var v_finite Value
+	var v_high Value
+	var v_high_range Value
+	var v_inside Value
+	var v_low Value
+	var v_low_range Value
+	var v_low_side Value
+	var v_lower Value
+	var v_max Value
+	var v_min Value
+	var v_number Value
+	var v_range Value
+	var v_row Value
+	var v_safe_input Value
+	var v_threshold Value
+	var v_upper Value
+	var v_usable Value
+	var v_value Value
+	if len(args) > 0 { v_router = args[0] }
+	_ = v_router
+	if len(args) > 1 { v_fallback = args[1] }
+	_ = v_fallback
+	if len(args) > 2 { v_bindings = args[2] }
+	_ = v_bindings
+	if len(args) > 3 { v_logical = args[3] }
+	_ = v_logical
+	if len(args) > 4 { v_targets = args[4] }
+	_ = v_targets
+	if len(args) > 5 { v_limits = args[5] }
+	_ = v_limits
+	if len(args) > 6 { v_input = args[6] }
+	_ = v_input
+	_ = v_after_min
+	_ = v_before_max
+	_ = v_bound
+	_ = v_feature
+	_ = v_features
+	_ = v_field
+	_ = v_finite
+	_ = v_high
+	_ = v_high_range
+	_ = v_inside
+	_ = v_low
+	_ = v_low_range
+	_ = v_low_side
+	_ = v_lower
+	_ = v_max
+	_ = v_min
+	_ = v_number
+	_ = v_range
+	_ = v_row
+	_ = v_safe_input
+	_ = v_threshold
+	_ = v_upper
+	_ = v_usable
+	_ = v_value
+	v_field = coreGet(v_router, "feature", nil)
+	v_feature = coreTypeIs(v_field, "string")
+	if _, err := _flow_execution_require(v_feature, "Invalid execution router"); err != nil { return nil, err }
+	v_min = coreGet(v_router, "min", nil)
+	v_max = coreGet(v_router, "max", nil)
+	v_threshold = coreGet(v_router, "threshold", nil)
+	v_range = MutableArray()
+	v_range = coreAppend(v_range, v_min)
+	v_range = coreAppend(v_range, v_max)
+	v_range = coreAppend(v_range, v_threshold)
+	for _, v_value = range coreIter(v_range) {
+		v_number = coreTypeIs(v_value, "number")
+		if _, err := _flow_execution_require(v_number, "Invalid execution router"); err != nil { return nil, err }
+		v_finite = _core_math_is_finite(v_value)
+		if _, err := _flow_execution_require(v_finite, "Invalid execution router"); err != nil { return nil, err }
+	}
+	v_low_range = _core_lte(v_min, v_threshold)
+	v_high_range = _core_lt(v_threshold, v_max)
+	v_usable = _core_and(v_low_range, v_high_range)
+	if _, err := _flow_execution_require(v_usable, "Invalid execution router"); err != nil { return nil, err }
+	v_low = coreGet(v_router, "low", nil)
+	v_high = coreGet(v_router, "high", nil)
+	{ v, err := _flow_execution_prepare(v_low, v_bindings, v_logical, v_targets, v_limits); if err != nil { return nil, err }; v_lower = v }
+	{ v, err := _flow_execution_prepare(v_high, v_bindings, v_logical, v_targets, v_limits); if err != nil { return nil, err }; v_upper = v }
+	if err := coreSet(v_lower, "leaf", "low"); err != nil { return nil, err }
+	if err := coreSet(v_upper, "leaf", "high"); err != nil { return nil, err }
+	v_features = coreGet(v_bindings, "features", nil)
+	v_bound = _core_is_not_none(v_features)
+	if _, err := _flow_execution_require(v_bound, "Execution router requires a features callback"); err != nil { return nil, err }
+	{ v, err := _flow_execution_copy(v_input); if err != nil { return nil, err }; v_safe_input = v }
+	{ v, err := _core_object_call_method(v_features, "call", v_safe_input); if err != nil { return nil, err }; v_row = v }
+	v_value = coreGet(v_row, v_field, nil)
+	v_number = coreTypeIs(v_value, "number")
+	if coreTruthy(v_number) {
+	// empty
+	} else {
+		return v_fallback, nil
+	}
+	v_finite = _core_math_is_finite(v_value)
+	if coreTruthy(v_finite) {
+	// empty
+	} else {
+		return v_fallback, nil
+	}
+	v_after_min = _core_gte(v_value, v_min)
+	v_before_max = _core_lte(v_value, v_max)
+	v_inside = _core_and(v_after_min, v_before_max)
+	if coreTruthy(v_inside) {
+	// empty
+	} else {
+		return v_fallback, nil
+	}
+	v_low_side = _core_lte(v_value, v_threshold)
+	if coreTruthy(v_low_side) {
+		return v_lower, nil
+	} else {
+	// empty
+	}
+	return v_upper, nil
+}
+
+func _flow_policy_record(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_policy_record")
+	var v_version Value
+	var v_decide Value
+	var v_id Value
+	var v_input Value
+	var v_error Value
+	var v_isolated Value
+	var v_label Value
+	var v_record Value
+	var v_route Value
+	var v_serialized Value
+	var v_snapshot Value
+	if len(args) > 0 { v_version = args[0] }
+	_ = v_version
+	if len(args) > 1 { v_decide = args[1] }
+	_ = v_decide
+	if len(args) > 2 { v_id = args[2] }
+	_ = v_id
+	if len(args) > 3 { v_input = args[3] }
+	_ = v_input
+	_ = v_error
+	_ = v_isolated
+	_ = v_label
+	_ = v_record
+	_ = v_route
+	_ = v_serialized
+	_ = v_snapshot
+	v_serialized = _core_json_stable_stringify(v_input)
+	{ v, err := _core_json_parse_strict(v_serialized); if err != nil { return nil, err }; v_isolated = v }
+	{ v, err := _core_object_call_method(v_decide, "call", v_isolated); if err != nil { return nil, err }; v_route = v }
+	v_label = coreTypeIs(v_route, "string")
+	if coreTruthy(v_label) {
+	// empty
+	} else {
+		v_error = _core_validation_error("Expected a synchronous route label")
+		return nil, asError(v_error)
+	}
+	v_record = Object()
+	{ v, err := _core_json_parse_strict(v_serialized); if err != nil { return nil, err }; v_snapshot = v }
+	if err := coreSet(v_record, "id", v_id); err != nil { return nil, err }
+	if err := coreSet(v_record, "version", v_version); err != nil { return nil, err }
+	if err := coreSet(v_record, "input", v_snapshot); err != nil { return nil, err }
+	if err := coreSet(v_record, "route", v_route); err != nil { return nil, err }
+	return v_record, nil
+}
+
+func _flow_policy_replay(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_policy_replay")
+	var v_version Value
+	var v_decide Value
+	var v_records Value
+	var v_cases Value
+	var v_changed Value
+	var v_changed_ids Value
+	var v_count Value
+	var v_covered Value
+	var v_id Value
+	var v_input Value
+	var v_next Value
+	var v_old Value
+	var v_previous Value
+	var v_report Value
+	var v_route Value
+	var v_row Value
+	if len(args) > 0 { v_version = args[0] }
+	_ = v_version
+	if len(args) > 1 { v_decide = args[1] }
+	_ = v_decide
+	if len(args) > 2 { v_records = args[2] }
+	_ = v_records
+	_ = v_cases
+	_ = v_changed
+	_ = v_changed_ids
+	_ = v_count
+	_ = v_covered
+	_ = v_id
+	_ = v_input
+	_ = v_next
+	_ = v_old
+	_ = v_previous
+	_ = v_report
+	_ = v_route
+	_ = v_row
+	v_cases = MutableArray()
+	v_changed_ids = MutableArray()
+	v_covered = 0
+	for _, v_previous = range coreIter(v_records) {
+		v_id = coreGet(v_previous, "id", nil)
+		v_input = coreGet(v_previous, "input", nil)
+		v_old = coreGet(v_previous, "route", nil)
+		{ v, err := _flow_policy_record(v_version, v_decide, v_id, v_input); if err != nil { return nil, err }; v_next = v }
+		v_route = coreGet(v_next, "route", nil)
+		v_changed = _core_ne(v_route, v_old)
+		v_row = Object()
+		if err := coreSet(v_row, "id", v_id); err != nil { return nil, err }
+		if err := coreSet(v_row, "previous", v_old); err != nil { return nil, err }
+		if err := coreSet(v_row, "route", v_route); err != nil { return nil, err }
+		if err := coreSet(v_row, "changed", v_changed); err != nil { return nil, err }
+		if coreTruthy(v_changed) {
+			if err := coreSet(v_row, "outcome", "unknown"); err != nil { return nil, err }
+			v_changed_ids = coreAppend(v_changed_ids, v_id)
+		} else {
+			if err := coreSet(v_row, "outcome", "observed"); err != nil { return nil, err }
+			v_covered = _core_add(v_covered, 1)
+		}
+		v_cases = coreAppend(v_cases, v_row)
+	}
+	v_report = Object()
+	v_count = _core_len(v_cases)
+	if err := coreSet(v_report, "version", v_version); err != nil { return nil, err }
+	if err := coreSet(v_report, "cases", v_cases); err != nil { return nil, err }
+	if err := coreSet(v_report, "changed", v_changed_ids); err != nil { return nil, err }
+	if err := coreSet(v_report, "covered", v_covered); err != nil { return nil, err }
+	if err := coreSet(v_report, "total", v_count); err != nil { return nil, err }
+	return v_report, nil
+}
+
+func _flow_execution_candidates(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_candidates")
+	var v_logical Value
+	var v_targets Value
+	var v_bindings Value
+	var v_limits Value
+	var v_max Value
+	var v_allowed Value
+	var v_available Value
+	var v_binding Value
+	var v_compatible Value
+	var v_count Value
+	var v_cursor Value
+	var v_decision Value
+	var v_done Value
+	var v_empty Value
+	var v_exhausted Value
+	var v_first Value
+	var v_full Value
+	var v_generator Value
+	var v_index Value
+	var v_joined Value
+	var v_keys Value
+	var v_kind Value
+	var v_kinds Value
+	var v_last Value
+	var v_map Value
+	var v_models Value
+	var v_name Value
+	var v_names Value
+	var v_node Value
+	var v_omit Value
+	var v_partial Value
+	var v_partials Value
+	var v_path Value
+	var v_paths Value
+	var v_pinned Value
+	var v_reduce Value
+	var v_reduces Value
+	var v_restricted Value
+	var v_rewrite Value
+	var v_rewrites Value
+	var v_route_valid Value
+	var v_row Value
+	var v_second Value
+	var v_seen Value
+	var v_selected Value
+	var v_singles Value
+	var v_specs Value
+	var v_strategies Value
+	var v_strategy Value
+	var v_target Value
+	if len(args) > 0 { v_logical = args[0] }
+	_ = v_logical
+	if len(args) > 1 { v_targets = args[1] }
+	_ = v_targets
+	if len(args) > 2 { v_bindings = args[2] }
+	_ = v_bindings
+	if len(args) > 3 { v_limits = args[3] }
+	_ = v_limits
+	if len(args) > 4 { v_max = args[4] }
+	_ = v_max
+	_ = v_allowed
+	_ = v_available
+	_ = v_binding
+	_ = v_compatible
+	_ = v_count
+	_ = v_cursor
+	_ = v_decision
+	_ = v_done
+	_ = v_empty
+	_ = v_exhausted
+	_ = v_first
+	_ = v_full
+	_ = v_generator
+	_ = v_index
+	_ = v_joined
+	_ = v_keys
+	_ = v_kind
+	_ = v_kinds
+	_ = v_last
+	_ = v_map
+	_ = v_models
+	_ = v_name
+	_ = v_names
+	_ = v_node
+	_ = v_omit
+	_ = v_partial
+	_ = v_partials
+	_ = v_path
+	_ = v_paths
+	_ = v_pinned
+	_ = v_reduce
+	_ = v_reduces
+	_ = v_restricted
+	_ = v_rewrite
+	_ = v_rewrites
+	_ = v_route_valid
+	_ = v_row
+	_ = v_second
+	_ = v_seen
+	_ = v_selected
+	_ = v_singles
+	_ = v_specs
+	_ = v_strategies
+	_ = v_strategy
+	_ = v_target
+	v_strategies = MutableArray()
+	{ v, err := _flow_execution_reduction(v_logical, v_bindings, v_limits); if err != nil { return nil, err }; v_omit = v }
+	v_reduces = _core_truthy(v_omit)
+	if coreTruthy(v_reduces) {
+		{ v, err := _flow_execution_original(); if err != nil { return nil, err }; v_reduce = v }
+		v_rewrite = coreGet(v_reduce, "rewrite", nil)
+		if err := coreSet(v_rewrite, "kind", "reduce"); err != nil { return nil, err }
+		if err := coreSet(v_rewrite, "omit", v_omit); err != nil { return nil, err }
+		v_strategies = coreAppend(v_strategies, v_reduce)
+	} else {
+	// empty
+	}
+	v_rewrites = MutableArray()
+	v_rewrites = coreAppend(v_rewrites, "fuse")
+	v_rewrites = coreAppend(v_rewrites, "split")
+	for _, v_kind = range coreIter(v_rewrites) {
+		v_count = _core_len(v_strategies)
+		v_full = _core_gte(v_count, v_max)
+		if coreTruthy(v_full) {
+			return v_strategies, nil
+		} else {
+		// empty
+		}
+		{ v, err := _flow_execution_rewrite_specs(v_logical, v_bindings, v_limits, v_kind); if err != nil { return nil, err }; v_specs = v }
+		v_allowed = _core_truthy(v_specs)
+		if coreTruthy(v_allowed) {
+			{ v, err := _flow_execution_original(); if err != nil { return nil, err }; v_strategy = v }
+			v_rewrite = coreGet(v_strategy, "rewrite", nil)
+			if err := coreSet(v_rewrite, "kind", v_kind); err != nil { return nil, err }
+			v_strategies = coreAppend(v_strategies, v_strategy)
+		} else {
+		// empty
+		}
+	}
+	v_selected = coreGet(v_bindings, "paths", nil)
+	v_restricted = _core_is_not_none(v_selected)
+	if coreTruthy(v_restricted) {
+		if _, err := _flow_execution_validate_paths(v_selected, v_targets); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_keys = _core_map_keys(v_targets)
+	v_paths = _core_sorted_strings(v_keys)
+	v_singles = MutableArray()
+	v_partials = MutableArray()
+	v_kinds = MutableArray()
+	v_kinds = coreAppend(v_kinds, "models")
+	v_kinds = coreAppend(v_kinds, "decisions")
+	v_empty = Object()
+	for _, v_kind = range coreIter(v_kinds) {
+		v_models = _core_eq(v_kind, "models")
+		v_binding = "decisionModels"
+		if coreTruthy(v_models) {
+			v_binding = "models"
+		} else {
+		// empty
+		}
+		v_available = coreGet(v_bindings, v_binding, v_empty)
+		v_keys = _core_map_keys(v_available)
+		v_names = _core_sorted_strings(v_keys)
+		for _, v_name = range coreIter(v_names) {
+			for _, v_path = range coreIter(v_paths) {
+				v_count = _core_len(v_strategies)
+				v_full = _core_gte(v_count, v_max)
+				if coreTruthy(v_full) {
+					return v_strategies, nil
+				} else {
+				// empty
+				}
+				v_node = coreGet(v_targets, v_path, nil)
+				v_pinned = coreGet(v_node, "pinned", true)
+				if coreTruthy(v_pinned) {
+					continue
+				} else {
+				// empty
+				}
+				v_target = coreGet(v_node, "target", "generator")
+				v_generator = _core_eq(v_target, "generator")
+				if coreTruthy(v_generator) {
+				// empty
+				} else {
+					continue
+				}
+				v_decision = coreGet(v_node, "decisionEligible", false)
+				v_route_valid = _core_or(v_models, v_decision)
+				if coreTruthy(v_route_valid) {
+				// empty
+				} else {
+					continue
+				}
+				if coreTruthy(v_restricted) {
+					v_allowed = _core_contains(v_selected, v_path)
+					if coreTruthy(v_allowed) {
+					// empty
+					} else {
+						continue
+					}
+				} else {
+				// empty
+				}
+				{ v, err := _flow_execution_original(); if err != nil { return nil, err }; v_strategy = v }
+				v_map = coreGet(v_strategy, v_kind, nil)
+				if err := coreSet(v_map, v_path, v_name); err != nil { return nil, err }
+				v_partial = Object()
+				v_index = _core_len(v_singles)
+				if err := coreSet(v_partial, "strategy", v_strategy); err != nil { return nil, err }
+				if err := coreSet(v_partial, "last", v_index); err != nil { return nil, err }
+				v_singles = coreAppend(v_singles, v_strategy)
+				v_partials = coreAppend(v_partials, v_partial)
+				v_strategies = coreAppend(v_strategies, v_strategy)
+			}
+		}
+	}
+	v_cursor = 0
+	for {
+		v_count = _core_len(v_strategies)
+		v_full = _core_gte(v_count, v_max)
+		v_available = _core_len(v_partials)
+		v_exhausted = _core_gte(v_cursor, v_available)
+		v_done = _core_or(v_exhausted, v_full)
+		if coreTruthy(v_done) {
+			break
+		} else {
+		// empty
+		}
+		v_row = _core_list_get(v_partials, v_cursor, nil)
+		v_first = coreGet(v_row, "strategy", nil)
+		v_last = coreGet(v_row, "last", nil)
+		v_cursor = _core_add(v_cursor, 1)
+		v_index = -1
+		for _, v_second = range coreIter(v_singles) {
+			v_index = _core_add(v_index, 1)
+			v_seen = _core_lte(v_index, v_last)
+			if coreTruthy(v_seen) {
+				continue
+			} else {
+			// empty
+			}
+			v_count = _core_len(v_strategies)
+			v_full = _core_gte(v_count, v_max)
+			if coreTruthy(v_full) {
+				break
+			} else {
+			// empty
+			}
+			{ v, err := _flow_execution_combine(v_first, v_second); if err != nil { return nil, err }; v_joined = v }
+			v_compatible = _core_is_not_none(v_joined)
+			if coreTruthy(v_compatible) {
+				v_partial = Object()
+				if err := coreSet(v_partial, "strategy", v_joined); err != nil { return nil, err }
+				if err := coreSet(v_partial, "last", v_index); err != nil { return nil, err }
+				v_partials = coreAppend(v_partials, v_partial)
+				v_strategies = coreAppend(v_strategies, v_joined)
+			} else {
+			// empty
+			}
+		}
+	}
+	return v_strategies, nil
+}
+
+func _flow_compare_models(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_compare_models")
+	var v_flow Value
+	var v_client Value
+	var v_options Value
+	var v_before Value
+	var v_candidate Value
+	var v_choices Value
+	var v_error Value
+	var v_examples Value
+	var v_has_choices Value
+	var v_has_examples Value
+	var v_insert Value
+	var v_inserted Value
+	var v_name Value
+	var v_names Value
+	var v_old Value
+	var v_ordered Value
+	var v_pending Value
+	var v_results Value
+	var v_summary Value
+	var v_valid Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	_ = v_before
+	_ = v_candidate
+	_ = v_choices
+	_ = v_error
+	_ = v_examples
+	_ = v_has_choices
+	_ = v_has_examples
+	_ = v_insert
+	_ = v_inserted
+	_ = v_name
+	_ = v_names
+	_ = v_old
+	_ = v_ordered
+	_ = v_pending
+	_ = v_results
+	_ = v_summary
+	_ = v_valid
+	v_examples = coreGet(v_options, "examples", nil)
+	v_choices = coreGet(v_options, "candidates", nil)
+	v_names = _core_map_keys(v_choices)
+	v_has_examples = _core_truthy(v_examples)
+	v_has_choices = _core_truthy(v_names)
+	v_valid = _core_and(v_has_examples, v_has_choices)
+	if coreTruthy(v_valid) {
+	// empty
+	} else {
+		v_error = _core_validation_error("Expected held-out examples and at least one candidate")
+		return nil, asError(v_error)
+	}
+	v_results = MutableArray()
+	for _, v_name = range coreIter(v_names) {
+		v_candidate = coreGet(v_choices, v_name, nil)
+		{ v, err := _flow_compare_candidate(v_flow, v_client, v_options, v_name, v_candidate); if err != nil { return nil, err }; v_summary = v }
+		v_ordered = MutableArray()
+		v_inserted = false
+		for _, v_old = range coreIter(v_results) {
+			{ v, err := _flow_comparison_before(v_summary, v_old); if err != nil { return nil, err }; v_before = v }
+			v_pending = _core_not(v_inserted)
+			v_insert = _core_and(v_pending, v_before)
+			if coreTruthy(v_insert) {
+				v_ordered = coreAppend(v_ordered, v_summary)
+				v_inserted = true
+			} else {
+			// empty
+			}
+			v_ordered = coreAppend(v_ordered, v_old)
+		}
+		if coreTruthy(v_inserted) {
+		// empty
+		} else {
+			v_ordered = coreAppend(v_ordered, v_summary)
+		}
+		v_results = v_ordered
+	}
+	return v_results, nil
+}
+
+func _flow_compare_candidate(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_compare_candidate")
+	var v_flow Value
+	var v_client Value
+	var v_options Value
+	var v_name Value
+	var v_candidate Value
+	var v_accept Value
+	var v_assessment Value
+	var v_call Value
+	var v_cases Value
+	var v_configured Value
+	var v_context Value
+	var v_copy Value
+	var v_correct Value
+	var v_cost Value
+	var v_duration Value
+	var v_eligible Value
+	var v_empty Value
+	var v_error Value
+	var v_evaluated Value
+	var v_example Value
+	var v_examples Value
+	var v_failed Value
+	var v_finite Value
+	var v_id Value
+	var v_input Value
+	var v_judgment Value
+	var v_key Value
+	var v_label Value
+	var v_message Value
+	var v_metric Value
+	var v_metrics Value
+	var v_nonnegative Value
+	var v_normalized Value
+	var v_number Value
+	var v_output Value
+	var v_p95 Value
+	var v_passed Value
+	var v_path Value
+	var v_per_resolved Value
+	var v_price Value
+	var v_report Value
+	var v_resolved Value
+	var v_routed Value
+	var v_routes Value
+	var v_run_id Value
+	var v_score Value
+	var v_scored Value
+	var v_stage Value
+	var v_stage_count Value
+	var v_summary Value
+	var v_times Value
+	var v_total Value
+	var v_total_cost Value
+	var v_unused Value
+	var v_usable Value
+	var v_valid_price Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	if len(args) > 3 { v_name = args[3] }
+	_ = v_name
+	if len(args) > 4 { v_candidate = args[4] }
+	_ = v_candidate
+	_ = v_accept
+	_ = v_assessment
+	_ = v_call
+	_ = v_cases
+	_ = v_configured
+	_ = v_context
+	_ = v_copy
+	_ = v_correct
+	_ = v_cost
+	_ = v_duration
+	_ = v_eligible
+	_ = v_empty
+	_ = v_error
+	_ = v_evaluated
+	_ = v_example
+	_ = v_examples
+	_ = v_failed
+	_ = v_finite
+	_ = v_id
+	_ = v_input
+	_ = v_judgment
+	_ = v_key
+	_ = v_label
+	_ = v_message
+	_ = v_metric
+	_ = v_metrics
+	_ = v_nonnegative
+	_ = v_normalized
+	_ = v_number
+	_ = v_output
+	_ = v_p95
+	_ = v_passed
+	_ = v_path
+	_ = v_per_resolved
+	_ = v_price
+	_ = v_report
+	_ = v_resolved
+	_ = v_routed
+	_ = v_routes
+	_ = v_run_id
+	_ = v_score
+	_ = v_scored
+	_ = v_stage
+	_ = v_stage_count
+	_ = v_summary
+	_ = v_times
+	_ = v_total
+	_ = v_total_cost
+	_ = v_unused
+	_ = v_usable
+	_ = v_valid_price
+	v_score = coreGet(v_options, "score", nil)
+	v_price = coreGet(v_options, "price", nil)
+	v_accept = coreGet(v_options, "accept", nil)
+	v_path = coreGet(v_options, "path", nil)
+	v_examples = coreGet(v_options, "examples", nil)
+	v_empty = Object()
+	v_routes = Object()
+	if err := coreSet(v_routes, v_path, v_candidate); err != nil { return nil, err }
+	v_summary = Object()
+	v_cases = _core_len(v_examples)
+	if err := coreSet(v_summary, "candidate", v_name); err != nil { return nil, err }
+	if err := coreSet(v_summary, "cases", v_cases); err != nil { return nil, err }
+	v_failed = MutableArray()
+	v_times = MutableArray()
+	v_scored = Object()
+	if err := coreSet(v_scored, "correct", "correct"); err != nil { return nil, err }
+	if err := coreSet(v_scored, "stageCorrect", "stageCorrect"); err != nil { return nil, err }
+	if err := coreSet(v_scored, "reviews", "review"); err != nil { return nil, err }
+	if err := coreSet(v_scored, "missedIncidents", "missedIncident"); err != nil { return nil, err }
+	if err := coreSet(v_scored, "falseEscalations", "falseEscalation"); err != nil { return nil, err }
+	if err := coreSet(v_scored, "resolved", "resolved"); err != nil { return nil, err }
+	v_metrics = _core_map_keys(v_scored)
+	for _, v_metric = range coreIter(v_metrics) {
+		if err := coreSet(v_summary, v_metric, 0); err != nil { return nil, err }
+	}
+	if err := coreSet(v_summary, "stageScored", 0); err != nil { return nil, err }
+	if err := coreSet(v_summary, "evaluated", 0); err != nil { return nil, err }
+	if err := coreSet(v_summary, "cost", 0); err != nil { return nil, err }
+	for _, v_example = range coreIter(v_examples) {
+		v_configured = coreGet(v_options, "forwardOptions", v_empty)
+		v_call = _core_map_merge(v_empty, v_configured)
+		v_context = Object()
+		v_id = coreGet(v_example, "id", nil)
+		v_run_id = _core_string_format("{}/{}", v_name, v_id)
+		if err := coreSet(v_context, "runId", v_run_id); err != nil { return nil, err }
+		if err := coreSet(v_call, "usageContext", v_context); err != nil { return nil, err }
+		if err := coreSet(v_call, "nodeModels", v_routes); err != nil { return nil, err }
+		if err := coreSet(v_call, "_ax_bypass_result_cache", true); err != nil { return nil, err }
+		if _, err := _flow_check_abort(v_call, "flow-model-evaluation"); err != nil { return nil, err }
+		v_input = coreGet(v_example, "input", nil)
+		v_normalized = _core_json_stable_stringify(v_input)
+		{ v, err := _core_json_parse_strict(v_normalized); if err != nil { return nil, err }; v_copy = v }
+		{ v, err := _flow_forward(v_flow, v_client, v_copy, v_call); if err != nil { return nil, err }; v_output = v }
+		v_report = coreGet(v_flow, "last_run_report", nil)
+		{ v, err := _flow_comparison_exercised(v_report, v_path); if err != nil { return nil, err }; v_routed = v }
+		if coreTruthy(v_routed) {
+			v_evaluated = coreGet(v_summary, "evaluated", nil)
+			v_evaluated = _core_add(v_evaluated, 1)
+			if err := coreSet(v_summary, "evaluated", v_evaluated); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_assessment = Object()
+		v_label = coreGet(v_example, "label", nil)
+		if err := coreSet(v_assessment, "output", v_output); err != nil { return nil, err }
+		if err := coreSet(v_assessment, "label", v_label); err != nil { return nil, err }
+		if err := coreSet(v_assessment, "report", v_report); err != nil { return nil, err }
+		{ v, err := _core_object_call_method(v_score, "call", v_assessment); if err != nil { return nil, err }; v_judgment = v }
+		for _, v_metric = range coreIter(v_metrics) {
+			v_key = coreGet(v_scored, v_metric, nil)
+			v_passed = coreGet(v_judgment, v_key, false)
+			if coreTruthy(v_passed) {
+				v_total = coreGet(v_summary, v_metric, nil)
+				v_total = _core_add(v_total, 1)
+				if err := coreSet(v_summary, v_metric, v_total); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+		}
+		v_stage = _core_map_contains(v_judgment, "stageCorrect")
+		if coreTruthy(v_stage) {
+			v_stage_count = coreGet(v_summary, "stageScored", nil)
+			v_stage_count = _core_add(v_stage_count, 1)
+			if err := coreSet(v_summary, "stageScored", v_stage_count); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_correct = coreGet(v_judgment, "correct", false)
+		if coreTruthy(v_correct) {
+		// empty
+		} else {
+			v_failed = coreAppend(v_failed, v_id)
+		}
+		{ v, err := _core_object_call_method(v_price, "call", v_report); if err != nil { return nil, err }; v_cost = v }
+		v_number = coreTypeIs(v_cost, "number")
+		v_valid_price = false
+		if coreTruthy(v_number) {
+			v_finite = _core_math_is_finite(v_cost)
+			v_nonnegative = _core_gte(v_cost, 0)
+			v_valid_price = _core_and(v_finite, v_nonnegative)
+		} else {
+		// empty
+		}
+		if coreTruthy(v_valid_price) {
+		// empty
+		} else {
+			v_error = _core_validation_error("Invalid flow price")
+			return nil, asError(v_error)
+		}
+		v_total_cost = coreGet(v_summary, "cost", nil)
+		v_total_cost = _core_add(v_total_cost, v_cost)
+		if err := coreSet(v_summary, "cost", v_total_cost); err != nil { return nil, err }
+		v_duration = coreGet(v_report, "durationMs", 0)
+		v_times = coreAppend(v_times, v_duration)
+	}
+	v_evaluated = coreGet(v_summary, "evaluated", nil)
+	v_unused = _core_eq(v_evaluated, 0)
+	if coreTruthy(v_unused) {
+		v_message = _core_string_format("No candidate ran at {}. Check the path, pins and example coverage.", v_path)
+		v_error = _core_validation_error(v_message)
+		return nil, asError(v_error)
+	} else {
+	// empty
+	}
+	v_resolved = coreGet(v_summary, "resolved", nil)
+	v_usable = _core_gt(v_resolved, 0)
+	v_per_resolved = _core_none()
+	if coreTruthy(v_usable) {
+		v_cost = coreGet(v_summary, "cost", nil)
+		v_per_resolved = _core_div(v_cost, v_resolved)
+	} else {
+	// empty
+	}
+	{ v, err := _flow_p95(v_times); if err != nil { return nil, err }; v_p95 = v }
+	if err := coreSet(v_summary, "costPerResolved", v_per_resolved); err != nil { return nil, err }
+	if err := coreSet(v_summary, "p95Ms", v_p95); err != nil { return nil, err }
+	if err := coreSet(v_summary, "failedIds", v_failed); err != nil { return nil, err }
+	{ v, err := _core_object_call_method(v_accept, "call", v_summary); if err != nil { return nil, err }; v_eligible = v }
+	if err := coreSet(v_summary, "eligible", v_eligible); err != nil { return nil, err }
+	return v_summary, nil
+}
+
+func _flow_execution_combine(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_combine")
+	var v_first Value
+	var v_second Value
+	var v_all_decisions Value
+	var v_all_models Value
+	var v_combined Value
+	var v_decisions Value
+	var v_duplicate Value
+	var v_incoming Value
+	var v_models Value
+	var v_new_decisions Value
+	var v_new_models Value
+	var v_occupied Value
+	var v_path Value
+	var v_paths Value
+	if len(args) > 0 { v_first = args[0] }
+	_ = v_first
+	if len(args) > 1 { v_second = args[1] }
+	_ = v_second
+	_ = v_all_decisions
+	_ = v_all_models
+	_ = v_combined
+	_ = v_decisions
+	_ = v_duplicate
+	_ = v_incoming
+	_ = v_models
+	_ = v_new_decisions
+	_ = v_new_models
+	_ = v_occupied
+	_ = v_path
+	_ = v_paths
+	v_models = coreGet(v_first, "models", nil)
+	v_decisions = coreGet(v_first, "decisions", nil)
+	v_new_models = coreGet(v_second, "models", nil)
+	v_new_decisions = coreGet(v_second, "decisions", nil)
+	v_occupied = _core_map_merge(v_models, v_decisions)
+	v_incoming = _core_map_merge(v_new_models, v_new_decisions)
+	v_paths = _core_map_keys(v_incoming)
+	for _, v_path = range coreIter(v_paths) {
+		v_duplicate = _core_map_contains(v_occupied, v_path)
+		if coreTruthy(v_duplicate) {
+			return nil, nil
+		} else {
+		// empty
+		}
+	}
+	{ v, err := _flow_execution_original(); if err != nil { return nil, err }; v_combined = v }
+	v_all_models = _core_map_merge(v_models, v_new_models)
+	v_all_decisions = _core_map_merge(v_decisions, v_new_decisions)
+	if err := coreSet(v_combined, "models", v_all_models); err != nil { return nil, err }
+	if err := coreSet(v_combined, "decisions", v_all_decisions); err != nil { return nil, err }
+	return v_combined, nil
+}
+
+func _flow_execution_partitions(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_partitions")
+	var v_train Value
+	var v_validation Value
+	var v_example Value
+	var v_exists Value
+	var v_fingerprint Value
+	var v_id Value
+	var v_ids Value
+	var v_input Value
+	var v_key Value
+	var v_known Value
+	var v_label Value
+	var v_list Value
+	var v_nonempty Value
+	var v_object Value
+	var v_partition Value
+	var v_partitions Value
+	var v_seen Value
+	var v_unique Value
+	var v_used Value
+	var v_valid Value
+	if len(args) > 0 { v_train = args[0] }
+	_ = v_train
+	if len(args) > 1 { v_validation = args[1] }
+	_ = v_validation
+	_ = v_example
+	_ = v_exists
+	_ = v_fingerprint
+	_ = v_id
+	_ = v_ids
+	_ = v_input
+	_ = v_key
+	_ = v_known
+	_ = v_label
+	_ = v_list
+	_ = v_nonempty
+	_ = v_object
+	_ = v_partition
+	_ = v_partitions
+	_ = v_seen
+	_ = v_unique
+	_ = v_used
+	_ = v_valid
+	v_seen = Object()
+	v_ids = Object()
+	v_partitions = MutableArray()
+	v_partitions = coreAppend(v_partitions, v_train)
+	v_partitions = coreAppend(v_partitions, v_validation)
+	for _, v_partition = range coreIter(v_partitions) {
+		v_list = coreTypeIs(v_partition, "list")
+		v_nonempty = _core_truthy(v_partition)
+		v_valid = _core_and(v_list, v_nonempty)
+		if _, err := _flow_execution_require(v_valid, "Training and validation examples are required"); err != nil { return nil, err }
+		for _, v_example = range coreIter(v_partition) {
+			v_input = coreGet(v_example, "input", nil)
+			v_object = coreTypeIs(v_input, "object")
+			if _, err := _flow_execution_require(v_object, "Each execution example requires an input object"); err != nil { return nil, err }
+			v_key = _core_json_stable_stringify(v_input)
+			v_fingerprint = _core_crypto_sha256_hex(v_key)
+			v_exists = _core_map_contains(v_seen, v_fingerprint)
+			v_unique = _core_not(v_exists)
+			if _, err := _flow_execution_require(v_unique, "Evaluation partitions must be disjoint"); err != nil { return nil, err }
+			if err := coreSet(v_seen, v_fingerprint, true); err != nil { return nil, err }
+			v_id = coreGet(v_example, "id", nil)
+			v_known = _core_is_not_none(v_id)
+			if coreTruthy(v_known) {
+				v_label = coreTypeIs(v_id, "string")
+				v_nonempty = _core_truthy(v_id)
+				v_valid = _core_and(v_label, v_nonempty)
+				if _, err := _flow_execution_require(v_valid, "Expected a nonempty execution example ID"); err != nil { return nil, err }
+				v_used = _core_map_contains(v_ids, v_id)
+				v_unique = _core_not(v_used)
+				if _, err := _flow_execution_require(v_unique, "Evaluation partitions must be disjoint"); err != nil { return nil, err }
+				if err := coreSet(v_ids, v_id, true); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+		}
+	}
+	return nil, nil
+}
+
+func _flow_comparison_exercised(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_comparison_exercised")
+	var v_report Value
+	var v_path Value
+	var v_candidate Value
+	var v_completed Value
+	var v_event Value
+	var v_events Value
+	var v_route Value
+	var v_same Value
+	var v_status Value
+	var v_used Value
+	var v_visit Value
+	if len(args) > 0 { v_report = args[0] }
+	_ = v_report
+	if len(args) > 1 { v_path = args[1] }
+	_ = v_path
+	_ = v_candidate
+	_ = v_completed
+	_ = v_event
+	_ = v_events
+	_ = v_route
+	_ = v_same
+	_ = v_status
+	_ = v_used
+	_ = v_visit
+	v_events = coreGet(v_report, "events", nil)
+	for _, v_event = range coreIter(v_events) {
+		v_visit = coreGet(v_event, "path", nil)
+		v_route = coreGet(v_event, "route", nil)
+		v_status = coreGet(v_event, "status", nil)
+		v_same = _core_eq(v_visit, v_path)
+		v_candidate = _core_eq(v_route, "candidate")
+		v_completed = _core_eq(v_status, "completed")
+		v_used = _core_and(v_same, v_candidate)
+		v_used = _core_and(v_used, v_completed)
+		if coreTruthy(v_used) {
+			return true, nil
+		} else {
+		// empty
+		}
+	}
+	return false, nil
+}
+
+func _flow_execution_measure(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_measure")
+	var v_flow Value
+	var v_client Value
+	var v_plan Value
+	var v_options Value
+	var v_data Value
+	var v_counter Value
+	var v_answer Value
+	var v_bindings Value
+	var v_call Value
+	var v_completed Value
+	var v_copy Value
+	var v_cost Value
+	var v_cost_sum Value
+	var v_count Value
+	var v_direct Value
+	var v_elapsed Value
+	var v_empty Value
+	var v_ended Value
+	var v_event Value
+	var v_events Value
+	var v_example Value
+	var v_forward Value
+	var v_has_price Value
+	var v_input Value
+	var v_isolated Value
+	var v_legacy Value
+	var v_metric Value
+	var v_needs_tokens Value
+	var v_negative Value
+	var v_objective Value
+	var v_observation Value
+	var v_observations Value
+	var v_observed Value
+	var v_output Value
+	var v_present Value
+	var v_price Value
+	var v_prices Value
+	var v_progress Value
+	var v_quality Value
+	var v_report Value
+	var v_reported Value
+	var v_reported_tokens Value
+	var v_reports Value
+	var v_reports_copy Value
+	var v_reports_count Value
+	var v_result Value
+	var v_row Value
+	var v_score Value
+	var v_snake Value
+	var v_started Value
+	var v_status Value
+	var v_token_sum Value
+	var v_tokens Value
+	var v_usage Value
+	var v_usage_row Value
+	var v_values Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_plan = args[2] }
+	_ = v_plan
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	if len(args) > 4 { v_data = args[4] }
+	_ = v_data
+	if len(args) > 5 { v_counter = args[5] }
+	_ = v_counter
+	_ = v_answer
+	_ = v_bindings
+	_ = v_call
+	_ = v_completed
+	_ = v_copy
+	_ = v_cost
+	_ = v_cost_sum
+	_ = v_count
+	_ = v_direct
+	_ = v_elapsed
+	_ = v_empty
+	_ = v_ended
+	_ = v_event
+	_ = v_events
+	_ = v_example
+	_ = v_forward
+	_ = v_has_price
+	_ = v_input
+	_ = v_isolated
+	_ = v_legacy
+	_ = v_metric
+	_ = v_needs_tokens
+	_ = v_negative
+	_ = v_objective
+	_ = v_observation
+	_ = v_observations
+	_ = v_observed
+	_ = v_output
+	_ = v_present
+	_ = v_price
+	_ = v_prices
+	_ = v_progress
+	_ = v_quality
+	_ = v_report
+	_ = v_reported
+	_ = v_reported_tokens
+	_ = v_reports
+	_ = v_reports_copy
+	_ = v_reports_count
+	_ = v_result
+	_ = v_row
+	_ = v_score
+	_ = v_snake
+	_ = v_started
+	_ = v_status
+	_ = v_token_sum
+	_ = v_tokens
+	_ = v_usage
+	_ = v_usage_row
+	_ = v_values
+	v_empty = Object()
+	v_prices = coreGet(v_options, "price", nil)
+	v_has_price = _core_is_not_none(v_prices)
+	v_metric = coreGet(v_options, "metric", nil)
+	v_bindings = coreGet(v_options, "bindings", v_options)
+	v_forward = coreGet(v_options, "forwardOptions", v_empty)
+	v_objective = coreGet(v_plan, "objective", nil)
+	v_needs_tokens = _core_eq(v_objective, "tokens")
+	v_observations = MutableArray()
+	for _, v_example = range coreIter(v_data) {
+		if _, err := _flow_check_abort(v_forward, "execution evaluation"); err != nil { return nil, err }
+		v_call = _core_map_merge(v_empty, v_forward)
+		v_isolated = _core_map_merge(v_empty, v_flow)
+		v_input = coreGet(v_example, "input", nil)
+		{ v, err := _flow_execution_copy(v_input); if err != nil { return nil, err }; v_values = v }
+		v_reports = MutableArray()
+		v_observation = Object()
+		if err := coreSet(v_call, "executionBindings", v_bindings); err != nil { return nil, err }
+		if err := coreSet(v_call, "_ax_execution_reports", v_reports); err != nil { return nil, err }
+		if err := coreSet(v_call, "_ax_execution_counter", v_counter); err != nil { return nil, err }
+		if err := coreSet(v_call, "_ax_execution_observation", v_observation); err != nil { return nil, err }
+		_core_map_delete(v_call, "_ax_flow_stream_sink")
+		v_started = _core_flow_now()
+		{ v, err := _flow_run_execution_plan(v_isolated, v_client, v_values, v_call, v_plan); if err != nil { return nil, err }; v_output = v }
+		v_ended = _core_flow_now()
+		v_negative = _core_mul(v_started, -1)
+		v_elapsed = _core_add(v_ended, v_negative)
+		v_token_sum = 0
+		v_cost_sum = 0
+		v_events = MutableArray()
+		v_row = Object()
+		{ v, err := _flow_execution_copy(v_example); if err != nil { return nil, err }; v_copy = v }
+		{ v, err := _flow_execution_copy(v_output); if err != nil { return nil, err }; v_answer = v }
+		{ v, err := _flow_execution_copy(v_reports); if err != nil { return nil, err }; v_reports_copy = v }
+		if err := coreSet(v_row, "example", v_copy); err != nil { return nil, err }
+		if err := coreSet(v_row, "output", v_answer); err != nil { return nil, err }
+		if err := coreSet(v_row, "reports", v_reports_copy); err != nil { return nil, err }
+		{ v, err := _core_object_call_method(v_metric, "call", v_row); if err != nil { return nil, err }; v_score = v }
+		{ v, err := _flow_execution_number(v_score, 1, "quality score"); if err != nil { return nil, err }; v_quality = v }
+		if _, err := _flow_check_abort(v_forward, "execution evaluation"); err != nil { return nil, err }
+		v_reports_count = _core_len(v_reports)
+		v_observed = _core_gt(v_reports_count, 0)
+		if _, err := _flow_execution_require(v_observed, "Missing execution report"); err != nil { return nil, err }
+		for _, v_report = range coreIter(v_reports) {
+			v_status = coreGet(v_report, "status", nil)
+			v_completed = _core_eq(v_status, "completed")
+			if _, err := _flow_execution_require(v_completed, "Incomplete execution report"); err != nil { return nil, err }
+			v_progress = coreGet(v_report, "events", nil)
+			for _, v_event = range coreIter(v_progress) {
+				v_events = coreAppend(v_events, v_event)
+			}
+			v_usage = coreGet(v_report, "usage", nil)
+			if coreTruthy(v_needs_tokens) {
+				v_present = _core_truthy(v_usage)
+				if _, err := _flow_execution_require(v_present, "Missing token usage"); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			for _, v_usage_row = range coreIter(v_usage) {
+				v_tokens = coreGet(v_usage_row, "tokens", nil)
+				v_legacy = coreGet(v_usage_row, "total_tokens", nil)
+				v_direct = coreGet(v_usage_row, "totalTokens", v_legacy)
+				v_snake = coreGet(v_tokens, "total_tokens", v_direct)
+				v_count = coreGet(v_tokens, "totalTokens", v_snake)
+				v_reported_tokens = _core_is_not_none(v_count)
+				if coreTruthy(v_needs_tokens) {
+					if _, err := _flow_execution_require(v_reported_tokens, "Missing token usage"); err != nil { return nil, err }
+				} else {
+				// empty
+				}
+				if coreTruthy(v_reported_tokens) {
+					{ v, err := _flow_execution_number(v_count, -1, "token count"); if err != nil { return nil, err }; v_count = v }
+					v_token_sum = _core_add(v_token_sum, v_count)
+				} else {
+				// empty
+				}
+			}
+			if coreTruthy(v_has_price) {
+				{ v, err := _flow_execution_copy(v_report); if err != nil { return nil, err }; v_reported = v }
+				{ v, err := _core_object_call_method(v_prices, "call", v_reported); if err != nil { return nil, err }; v_price = v }
+				{ v, err := _flow_execution_number(v_price, -1, "price"); if err != nil { return nil, err }; v_cost = v }
+				v_cost_sum = _core_add(v_cost_sum, v_cost)
+			} else {
+			// empty
+			}
+		}
+		if err := coreSet(v_observation, "quality", v_quality); err != nil { return nil, err }
+		if err := coreSet(v_observation, "tokens", v_token_sum); err != nil { return nil, err }
+		if err := coreSet(v_observation, "duration", v_elapsed); err != nil { return nil, err }
+		if err := coreSet(v_observation, "events", v_events); err != nil { return nil, err }
+		if coreTruthy(v_has_price) {
+			if err := coreSet(v_observation, "cost", v_cost_sum); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_observations = coreAppend(v_observations, v_observation)
+	}
+	{ v, err := _flow_execution_summarize(v_observations); if err != nil { return nil, err }; v_result = v }
+	if err := coreSet(v_result, "observations", v_observations); err != nil { return nil, err }
+	return v_result, nil
+}
+
+func _flow_p95(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_p95")
+	var v_times Value
+	var v_below Value
+	var v_count Value
+	var v_covered Value
+	var v_done Value
+	var v_high Value
+	var v_included Value
+	var v_later Value
+	var v_low Value
+	var v_middle Value
+	var v_rank Value
+	var v_sample Value
+	var v_sum Value
+	if len(args) > 0 { v_times = args[0] }
+	_ = v_times
+	_ = v_below
+	_ = v_count
+	_ = v_covered
+	_ = v_done
+	_ = v_high
+	_ = v_included
+	_ = v_later
+	_ = v_low
+	_ = v_middle
+	_ = v_rank
+	_ = v_sample
+	_ = v_sum
+	v_count = _core_len(v_times)
+	v_rank = _core_mul(v_count, 0.95)
+	v_high = 0
+	for _, v_sample = range coreIter(v_times) {
+		v_later = _core_gt(v_sample, v_high)
+		if coreTruthy(v_later) {
+			v_high = v_sample
+		} else {
+		// empty
+		}
+	}
+	v_low = 0
+	for {
+		v_done = _core_gte(v_low, v_high)
+		if coreTruthy(v_done) {
+			break
+		} else {
+		// empty
+		}
+		v_sum = _core_add(v_low, v_high)
+		v_middle = _core_div(v_sum, 2)
+		v_middle = _core_math_floor(v_middle)
+		v_below = 0
+		for _, v_sample = range coreIter(v_times) {
+			v_included = _core_lte(v_sample, v_middle)
+			if coreTruthy(v_included) {
+				v_below = _core_add(v_below, 1)
+			} else {
+			// empty
+			}
+		}
+		v_covered = _core_gte(v_below, v_rank)
+		if coreTruthy(v_covered) {
+			v_high = v_middle
+		} else {
+			v_low = _core_add(v_middle, 1)
+		}
+	}
+	return v_low, nil
+}
+
+func _flow_comparison_before(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_comparison_before")
+	var v_left Value
+	var v_right Value
+	var v_before Value
+	var v_cost_left Value
+	var v_cost_right Value
+	var v_different Value
+	var v_no_left Value
+	var v_no_right Value
+	var v_time_left Value
+	var v_time_right Value
+	var v_valid_left Value
+	var v_valid_right Value
+	if len(args) > 0 { v_left = args[0] }
+	_ = v_left
+	if len(args) > 1 { v_right = args[1] }
+	_ = v_right
+	_ = v_before
+	_ = v_cost_left
+	_ = v_cost_right
+	_ = v_different
+	_ = v_no_left
+	_ = v_no_right
+	_ = v_time_left
+	_ = v_time_right
+	_ = v_valid_left
+	_ = v_valid_right
+	v_valid_left = coreGet(v_left, "eligible", nil)
+	v_valid_right = coreGet(v_right, "eligible", nil)
+	v_different = _core_ne(v_valid_left, v_valid_right)
+	if coreTruthy(v_different) {
+		return v_valid_left, nil
+	} else {
+	// empty
+	}
+	v_cost_left = coreGet(v_left, "costPerResolved", nil)
+	v_cost_right = coreGet(v_right, "costPerResolved", nil)
+	v_no_left = _core_is_none(v_cost_left)
+	v_no_right = _core_is_none(v_cost_right)
+	v_different = _core_ne(v_no_left, v_no_right)
+	if coreTruthy(v_different) {
+		return v_no_right, nil
+	} else {
+	// empty
+	}
+	v_different = _core_ne(v_cost_left, v_cost_right)
+	if coreTruthy(v_different) {
+		v_before = _core_lt(v_cost_left, v_cost_right)
+		return v_before, nil
+	} else {
+	// empty
+	}
+	v_time_left = coreGet(v_left, "p95Ms", nil)
+	v_time_right = coreGet(v_right, "p95Ms", nil)
+	v_before = _core_lt(v_time_left, v_time_right)
+	return v_before, nil
+}
+
+func _flow_contract(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_contract")
+	var v_flow Value
+	var v_missing Value
+	var v_options Value
+	var v_parsed Value
+	var v_signature Value
+	var v_text Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	_ = v_missing
+	_ = v_options
+	_ = v_parsed
+	_ = v_signature
+	_ = v_text
+	v_options = coreGet(v_flow, "options", nil)
+	v_signature = coreGet(v_options, "signature", nil)
+	v_missing = _core_is_none(v_signature)
+	if coreTruthy(v_missing) {
+		return nil, nil
+	} else {
+	// empty
+	}
+	v_text = coreTypeIs(v_signature, "string")
+	if coreTruthy(v_text) {
+		{ v, err := parse_signature(v_signature); if err != nil { return nil, err }; v_parsed = v }
+		return v_parsed, nil
+	} else {
+	// empty
+	}
+	if _, err := validate_signature(v_signature); err != nil { return nil, err }
+	return v_signature, nil
+}
+
+func _flow_execution_summarize(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_summarize")
+	var v_observations Value
+	var v_cost Value
+	var v_cost_sum Value
+	var v_count Value
+	var v_duration Value
+	var v_event Value
+	var v_events Value
+	var v_has_price Value
+	var v_observation Value
+	var v_p95 Value
+	var v_priced Value
+	var v_progress Value
+	var v_quality Value
+	var v_quality_sum Value
+	var v_result Value
+	var v_score Value
+	var v_times Value
+	var v_token_sum Value
+	var v_tokens Value
+	if len(args) > 0 { v_observations = args[0] }
+	_ = v_observations
+	_ = v_cost
+	_ = v_cost_sum
+	_ = v_count
+	_ = v_duration
+	_ = v_event
+	_ = v_events
+	_ = v_has_price
+	_ = v_observation
+	_ = v_p95
+	_ = v_priced
+	_ = v_progress
+	_ = v_quality
+	_ = v_quality_sum
+	_ = v_result
+	_ = v_score
+	_ = v_times
+	_ = v_token_sum
+	_ = v_tokens
+	v_count = _core_len(v_observations)
+	v_quality_sum = 0
+	v_token_sum = 0
+	v_cost_sum = 0
+	v_has_price = true
+	v_times = MutableArray()
+	v_events = MutableArray()
+	for _, v_observation = range coreIter(v_observations) {
+		v_quality = coreGet(v_observation, "quality", nil)
+		v_quality_sum = _core_add(v_quality_sum, v_quality)
+		v_tokens = coreGet(v_observation, "tokens", nil)
+		v_token_sum = _core_add(v_token_sum, v_tokens)
+		v_cost = coreGet(v_observation, "cost", nil)
+		v_priced = _core_is_not_none(v_cost)
+		if coreTruthy(v_priced) {
+			v_cost_sum = _core_add(v_cost_sum, v_cost)
+		} else {
+			v_has_price = false
+		}
+		v_duration = coreGet(v_observation, "duration", nil)
+		v_times = coreAppend(v_times, v_duration)
+		v_progress = coreGet(v_observation, "events", nil)
+		for _, v_event = range coreIter(v_progress) {
+			v_events = coreAppend(v_events, v_event)
+		}
+	}
+	v_score = Object()
+	v_quality = _core_div(v_quality_sum, v_count)
+	v_tokens = _core_div(v_token_sum, v_count)
+	{ v, err := _flow_p95(v_times); if err != nil { return nil, err }; v_p95 = v }
+	if err := coreSet(v_score, "cases", v_count); err != nil { return nil, err }
+	if err := coreSet(v_score, "quality", v_quality); err != nil { return nil, err }
+	if err := coreSet(v_score, "tokens", v_tokens); err != nil { return nil, err }
+	if err := coreSet(v_score, "p95Ms", v_p95); err != nil { return nil, err }
+	if coreTruthy(v_has_price) {
+		v_cost = _core_div(v_cost_sum, v_count)
+		if err := coreSet(v_score, "cost", v_cost); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_result = Object()
+	if err := coreSet(v_result, "score", v_score); err != nil { return nil, err }
+	if err := coreSet(v_result, "events", v_events); err != nil { return nil, err }
+	return v_result, nil
+}
+
+func _flow_project_contract(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_project_contract")
 	var v_flow Value
 	var v_values Value
-	var v_options Value
-	var v_cached Value
-	var v_cached_hit Value
-	var v_empty_map Value
-	var v_error Value
-	var v_event Value
-	var v_hit Value
-	var v_inputs Value
-	var v_lookup Value
-	var v_opts Value
-	var v_opts_missing Value
-	var v_output Value
-	var v_root Value
-	var v_run Value
+	var v_side Value
+	var v_fields Value
+	var v_key Value
+	var v_result Value
+	var v_signature Value
+	var v_untyped Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
 	if len(args) > 1 { v_values = args[1] }
 	_ = v_values
-	if len(args) > 2 { v_options = args[2] }
-	_ = v_options
-	_ = v_cached
-	_ = v_cached_hit
-	_ = v_empty_map
-	_ = v_error
-	_ = v_event
-	_ = v_hit
-	_ = v_inputs
-	_ = v_lookup
-	_ = v_opts
-	_ = v_opts_missing
-	_ = v_output
-	_ = v_root
-	_ = v_run
-	v_empty_map = Object()
-	v_opts_missing = _core_is_none(v_options)
-	v_opts = v_options
-	if coreTruthy(v_opts_missing) {
-		v_opts = v_empty_map
+	if len(args) > 2 { v_side = args[2] }
+	_ = v_side
+	_ = v_fields
+	_ = v_key
+	_ = v_result
+	_ = v_signature
+	_ = v_untyped
+	{ v, err := _flow_contract(v_flow); if err != nil { return nil, err }; v_signature = v }
+	v_untyped = _core_is_none(v_signature)
+	if coreTruthy(v_untyped) {
+		return v_values, nil
 	} else {
 	// empty
 	}
-	{ v, err := _flow_new_run(v_flow); if err != nil { return nil, err }; v_run = v }
-	v_lookup = Object()
+	v_key = _core_string_format("{}_fields", v_side)
+	v_fields = coreGet(v_signature, v_key, nil)
+	{ v, err := _flow_project_fields(v_fields, v_values, v_side); if err != nil { return nil, err }; v_result = v }
+	return v_result, nil
+}
+
+func _flow_project_fields(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_project_fields")
+	var v_fields Value
+	var v_values Value
+	var v_side Value
+	var v_array Value
+	var v_error Value
+	var v_field Value
+	var v_has Value
+	var v_internal Value
+	var v_is_null Value
+	var v_item Value
+	var v_item_field Value
+	var v_items Value
+	var v_list Value
+	var v_message Value
+	var v_missing Value
+	var v_name Value
+	var v_object Value
+	var v_omit Value
+	var v_optional Value
+	var v_out Value
+	var v_projected Value
+	var v_type Value
+	var v_value Value
+	if len(args) > 0 { v_fields = args[0] }
+	_ = v_fields
+	if len(args) > 1 { v_values = args[1] }
+	_ = v_values
+	if len(args) > 2 { v_side = args[2] }
+	_ = v_side
+	_ = v_array
+	_ = v_error
+	_ = v_field
+	_ = v_has
+	_ = v_internal
+	_ = v_is_null
+	_ = v_item
+	_ = v_item_field
+	_ = v_items
+	_ = v_list
+	_ = v_message
+	_ = v_missing
+	_ = v_name
+	_ = v_object
+	_ = v_omit
+	_ = v_optional
+	_ = v_out
+	_ = v_projected
+	_ = v_type
+	_ = v_value
+	v_object = coreTypeIs(v_values, "object")
+	if coreTruthy(v_object) {
+	// empty
+	} else {
+		v_message = _core_string_format("Expected flow {} to be an object", v_side)
+		v_error = _core_validation_error(v_message)
+		return nil, asError(v_error)
+	}
+	v_out = Object()
+	for _, v_field = range coreIter(v_fields) {
+		v_internal = coreGet(v_field, "is_internal", false)
+		if coreTruthy(v_internal) {
+			continue
+		} else {
+		// empty
+		}
+		v_name = coreGet(v_field, "name", nil)
+		v_has = _core_map_contains(v_values, v_name)
+		v_missing = _core_not(v_has)
+		v_optional = coreGet(v_field, "is_optional", false)
+		v_omit = _core_and(v_missing, v_optional)
+		if coreTruthy(v_omit) {
+			continue
+		} else {
+		// empty
+		}
+		v_value = coreGet(v_values, v_name, nil)
+		v_is_null = _core_is_none(v_value)
+		if coreTruthy(v_is_null) {
+			v_message = _core_string_format("Missing flow {} \"{}\"", v_side, v_name)
+			v_error = _core_validation_error(v_message)
+			return nil, asError(v_error)
+		} else {
+		// empty
+		}
+		v_type = coreGet(v_field, "type", nil)
+		v_array = coreGet(v_type, "is_array", false)
+		if coreTruthy(v_array) {
+			v_list = coreTypeIs(v_value, "list")
+			if coreTruthy(v_list) {
+			// empty
+			} else {
+				v_message = _core_string_format("{} must be an array", v_name)
+				v_error = _core_validation_error(v_message)
+				return nil, asError(v_error)
+			}
+			v_items = MutableArray()
+			v_item_field = _core_field_item(v_field)
+			for _, v_item = range coreIter(v_value) {
+				{ v, err := _flow_project_field(v_item_field, v_item, v_side); if err != nil { return nil, err }; v_projected = v }
+				v_items = coreAppend(v_items, v_projected)
+			}
+			if err := coreSet(v_out, v_name, v_items); err != nil { return nil, err }
+		} else {
+			{ v, err := _flow_project_field(v_field, v_value, v_side); if err != nil { return nil, err }; v_projected = v }
+			if err := coreSet(v_out, v_name, v_projected); err != nil { return nil, err }
+		}
+	}
+	return v_out, nil
+}
+
+func _flow_execution_observed(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_observed")
+	var v_strategy Value
+	var v_row Value
+	var v_covered Value
+	var v_decision_paths Value
+	var v_decisions Value
+	var v_model_paths Value
+	var v_models Value
+	var v_path Value
+	if len(args) > 0 { v_strategy = args[0] }
+	_ = v_strategy
+	if len(args) > 1 { v_row = args[1] }
+	_ = v_row
+	_ = v_covered
+	_ = v_decision_paths
+	_ = v_decisions
+	_ = v_model_paths
+	_ = v_models
+	_ = v_path
+	v_models = coreGet(v_strategy, "models", nil)
+	v_model_paths = _core_map_keys(v_models)
+	for _, v_path = range coreIter(v_model_paths) {
+		{ v, err := _flow_execution_covered(v_row, v_path, "candidate"); if err != nil { return nil, err }; v_covered = v }
+		if coreTruthy(v_covered) {
+		// empty
+		} else {
+			return false, nil
+		}
+	}
+	v_decisions = coreGet(v_strategy, "decisions", nil)
+	v_decision_paths = _core_map_keys(v_decisions)
+	for _, v_path = range coreIter(v_decision_paths) {
+		{ v, err := _flow_execution_covered(v_row, v_path, "decision"); if err != nil { return nil, err }; v_covered = v }
+		if coreTruthy(v_covered) {
+		// empty
+		} else {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func _flow_optimize_execution(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_optimize_execution")
+	var v_flow Value
+	var v_client Value
+	var v_options Value
+	var v_abort Value
+	var v_acceptable_leaf Value
+	var v_accepted Value
+	var v_available Value
+	var v_base Value
+	var v_baseline_sample Value
+	var v_batch Value
+	var v_better Value
+	var v_bindings Value
+	var v_bound Value
+	var v_budget Value
+	var v_candidate_cost Value
+	var v_candidates Value
+	var v_choice Value
+	var v_cost_limit Value
+	var v_counter Value
+	var v_covered Value
+	var v_eligible Value
+	var v_empty Value
+	var v_enough Value
+	var v_error Value
+	var v_escalation Value
+	var v_evaluations Value
+	var v_exercised Value
+	var v_features Value
+	var v_field Value
+	var v_fit Value
+	var v_fitted Value
+	var v_fixed Value
+	var v_forward Value
+	var v_found Value
+	var v_guarded Value
+	var v_has_metric Value
+	var v_has_trials Value
+	var v_held_out Value
+	var v_index Value
+	var v_integer Value
+	var v_integer_leaf Value
+	var v_latency Value
+	var v_learned Value
+	var v_limits Value
+	var v_logical Value
+	var v_max Value
+	var v_max_candidates Value
+	var v_measure Value
+	var v_metric Value
+	var v_min Value
+	var v_min_leaf Value
+	var v_need_price Value
+	var v_negative Value
+	var v_objective Value
+	var v_observed_trials Value
+	var v_one Value
+	var v_operations Value
+	var v_original Value
+	var v_out Value
+	var v_overhead Value
+	var v_physical Value
+	var v_plan Value
+	var v_plans Value
+	var v_positive_leaf Value
+	var v_price Value
+	var v_priced Value
+	var v_quotient Value
+	var v_reason Value
+	var v_reference Value
+	var v_replays Value
+	var v_reserve Value
+	var v_revision Value
+	var v_routed Value
+	var v_router Value
+	var v_safe Value
+	var v_score Value
+	var v_scores Value
+	var v_selection Value
+	var v_status Value
+	var v_strategy Value
+	var v_targets Value
+	var v_trained Value
+	var v_training Value
+	var v_training_summary Value
+	var v_trial Value
+	var v_trials Value
+	var v_try_router Value
+	var v_unchanged Value
+	var v_valid_leaf Value
+	var v_validation Value
+	var v_validation_rows Value
+	var v_whole Value
+	var v_whole_leaf Value
+	var v_winner Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	_ = v_abort
+	_ = v_acceptable_leaf
+	_ = v_accepted
+	_ = v_available
+	_ = v_base
+	_ = v_baseline_sample
+	_ = v_batch
+	_ = v_better
+	_ = v_bindings
+	_ = v_bound
+	_ = v_budget
+	_ = v_candidate_cost
+	_ = v_candidates
+	_ = v_choice
+	_ = v_cost_limit
+	_ = v_counter
+	_ = v_covered
+	_ = v_eligible
+	_ = v_empty
+	_ = v_enough
+	_ = v_error
+	_ = v_escalation
+	_ = v_evaluations
+	_ = v_exercised
+	_ = v_features
+	_ = v_field
+	_ = v_fit
+	_ = v_fitted
+	_ = v_fixed
+	_ = v_forward
+	_ = v_found
+	_ = v_guarded
+	_ = v_has_metric
+	_ = v_has_trials
+	_ = v_held_out
+	_ = v_index
+	_ = v_integer
+	_ = v_integer_leaf
+	_ = v_latency
+	_ = v_learned
+	_ = v_limits
+	_ = v_logical
+	_ = v_max
+	_ = v_max_candidates
+	_ = v_measure
+	_ = v_metric
+	_ = v_min
+	_ = v_min_leaf
+	_ = v_need_price
+	_ = v_negative
+	_ = v_objective
+	_ = v_observed_trials
+	_ = v_one
+	_ = v_operations
+	_ = v_original
+	_ = v_out
+	_ = v_overhead
+	_ = v_physical
+	_ = v_plan
+	_ = v_plans
+	_ = v_positive_leaf
+	_ = v_price
+	_ = v_priced
+	_ = v_quotient
+	_ = v_reason
+	_ = v_reference
+	_ = v_replays
+	_ = v_reserve
+	_ = v_revision
+	_ = v_routed
+	_ = v_router
+	_ = v_safe
+	_ = v_score
+	_ = v_scores
+	_ = v_selection
+	_ = v_status
+	_ = v_strategy
+	_ = v_targets
+	_ = v_trained
+	_ = v_training
+	_ = v_training_summary
+	_ = v_trial
+	_ = v_trials
+	_ = v_try_router
+	_ = v_unchanged
+	_ = v_valid_leaf
+	_ = v_validation
+	_ = v_validation_rows
+	_ = v_whole
+	_ = v_whole_leaf
+	_ = v_winner
+	v_safe = coreGet(v_options, "replaySafe", false)
+	v_replays = _core_eq(v_safe, true)
+	if _, err := _flow_execution_require(v_replays, "Use replay-safe execution evaluation"); err != nil { return nil, err }
+	v_objective = coreGet(v_options, "objective", nil)
+	v_limits = coreGet(v_options, "constraints", nil)
+	v_training = coreGet(v_options, "examples", nil)
+	v_validation = coreGet(v_options, "validationExamples", nil)
+	if _, err := _flow_execution_partitions(v_training, v_validation); err != nil { return nil, err }
+	v_bindings = coreGet(v_options, "bindings", v_options)
+	v_revision = coreGet(v_bindings, "revision", nil)
+	{ v, err := _flow_logical_execution_plan(v_flow, v_revision); if err != nil { return nil, err }; v_logical = v }
+	v_operations = coreGet(v_logical, "operations", nil)
+	{ v, err := _flow_execution_targets(v_operations); if err != nil { return nil, err }; v_targets = v }
+	if _, err := _flow_execution_constraints(v_objective, v_limits, v_targets); err != nil { return nil, err }
+	v_priced = _core_eq(v_objective, "cost")
+	v_cost_limit = _core_map_contains(v_limits, "maxCost")
+	v_need_price = _core_or(v_priced, v_cost_limit)
+	if coreTruthy(v_need_price) {
+		v_price = coreGet(v_options, "price", nil)
+		v_bound = _core_is_not_none(v_price)
+		if _, err := _flow_execution_require(v_bound, "Cost requires a price callback"); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_metric = coreGet(v_options, "metric", nil)
+	v_has_metric = _core_is_not_none(v_metric)
+	if _, err := _flow_execution_require(v_has_metric, "Execution search requires a metric callback"); err != nil { return nil, err }
+	v_escalation = coreGet(v_bindings, "escalation", nil)
+	v_guarded = _core_is_not_none(v_escalation)
+	v_batch = _core_len(v_training)
+	v_validation_rows = _core_len(v_validation)
+	v_candidate_cost = v_batch
+	v_reserve = _core_mul(v_validation_rows, 2)
+	if coreTruthy(v_guarded) {
+		v_candidate_cost = _core_mul(v_batch, 2)
+		v_reserve = _core_mul(v_validation_rows, 3)
+	} else {
+	// empty
+	}
+	v_budget = coreGet(v_options, "budget", nil)
+	v_max = coreGet(v_budget, "maxEvaluations", nil)
+	{ v, err := _flow_execution_number(v_max, 9007199254740991, "evaluation budget"); if err != nil { return nil, err }; v_max = v }
+	v_integer = _core_math_floor(v_max)
+	v_whole = _core_eq(v_max, v_integer)
+	v_overhead = _core_add(v_batch, v_reserve)
+	v_min = _core_add(v_candidate_cost, v_overhead)
+	v_enough = _core_gte(v_max, v_min)
+	v_fixed = _core_and(v_whole, v_enough)
+	if _, err := _flow_execution_require(v_fixed, "Budget must cover baseline, one candidate and independent validation"); err != nil { return nil, err }
+	v_negative = _core_mul(v_overhead, -1)
+	v_available = _core_add(v_max, v_negative)
+	v_quotient = _core_div(v_available, v_candidate_cost)
+	v_max_candidates = _core_math_floor(v_quotient)
+	{ v, err := _flow_execution_candidates(v_logical, v_targets, v_bindings, v_limits, v_max_candidates); if err != nil { return nil, err }; v_candidates = v }
+	v_min_leaf = coreGet(v_options, "minLeafSize", 2)
+	{ v, err := _flow_execution_number(v_min_leaf, 9007199254740991, "minimum leaf size"); if err != nil { return nil, err }; v_valid_leaf = v }
+	v_whole_leaf = _core_math_floor(v_valid_leaf)
+	v_integer_leaf = _core_eq(v_whole_leaf, v_valid_leaf)
+	v_positive_leaf = _core_gt(v_valid_leaf, 0)
+	v_acceptable_leaf = _core_and(v_integer_leaf, v_positive_leaf)
+	if _, err := _flow_execution_require(v_acceptable_leaf, "Invalid minimum leaf size"); err != nil { return nil, err }
+	v_counter = Object()
+	if err := coreSet(v_counter, "evaluations", 0); err != nil { return nil, err }
+	if err := coreSet(v_counter, "max", v_max); err != nil { return nil, err }
+	{ v, err := _flow_execution_original(); if err != nil { return nil, err }; v_original = v }
+	{ v, err := _flow_execution_artifact(v_logical, v_original, v_objective, v_limits, v_guarded); if err != nil { return nil, err }; v_base = v }
+	{ v, err := _flow_execution_measure(v_flow, v_client, v_base, v_options, v_training, v_counter); if err != nil { return nil, err }; v_baseline_sample = v }
+	if err := coreSet(v_baseline_sample, "strategy", v_original); err != nil { return nil, err }
+	v_reference = coreGet(v_baseline_sample, "score", nil)
+	v_training_summary = Object()
+	if err := coreSet(v_training_summary, "baseline", v_reference); err != nil { return nil, err }
+	v_out = Object()
+	v_trials = MutableArray()
+	v_plans = MutableArray()
+	v_scores = MutableArray()
+	v_observed_trials = MutableArray()
+	if err := coreSet(v_out, "status", "infeasible"); err != nil { return nil, err }
+	if err := coreSet(v_out, "training", v_training_summary); err != nil { return nil, err }
+	if err := coreSet(v_out, "trials", v_trials); err != nil { return nil, err }
+	v_empty = Object()
+	v_forward = coreGet(v_options, "forwardOptions", v_empty)
+	v_field = v_objective
+	v_latency = _core_eq(v_objective, "latency")
+	if coreTruthy(v_latency) {
+		v_field = "p95Ms"
+	} else {
+	// empty
+	}
+	for _, v_strategy = range coreIter(v_candidates) {
+		v_trial = Object()
+		if err := coreSet(v_trial, "strategy", v_strategy); err != nil { return nil, err }
+		if err := coreSet(v_trial, "eligible", false); err != nil { return nil, err }
+		{ v, err := _flow_execution_artifact(v_logical, v_strategy, v_objective, v_limits, v_guarded); if err != nil { return nil, err }; v_plan = v }
+		{
+			__flow, __err := func() (coreFlow, error) {
+				{ v, err := _flow_execution_measure(v_flow, v_client, v_plan, v_options, v_training, v_counter); if err != nil { return coreFlow{}, err }; v_measure = v }
+				v_score = coreGet(v_measure, "score", nil)
+				if err := coreSet(v_trial, "score", v_score); err != nil { return coreFlow{}, err }
+				{ v, err := _flow_execution_observed(v_strategy, v_measure); if err != nil { return coreFlow{}, err }; v_exercised = v }
+				if coreTruthy(v_exercised) {
+					{ v, err := _flow_score_status(v_score, v_reference, v_field, v_limits); if err != nil { return coreFlow{}, err }; v_status = v }
+					v_eligible = _core_eq(v_status, "eligible")
+					if err := coreSet(v_trial, "eligible", v_eligible); err != nil { return coreFlow{}, err }
+					if coreTruthy(v_eligible) {
+					// empty
+					} else {
+						if err := coreSet(v_trial, "reason", "constraints"); err != nil { return coreFlow{}, err }
+					}
+					v_plans = coreAppend(v_plans, v_plan)
+					v_scores = coreAppend(v_scores, v_score)
+					if err := coreSet(v_measure, "strategy", v_strategy); err != nil { return coreFlow{}, err }
+					v_observed_trials = coreAppend(v_observed_trials, v_measure)
+				} else {
+					if err := coreSet(v_trial, "reason", "unobserved path"); err != nil { return coreFlow{}, err }
+				}
+				return coreFlow{}, nil
+			}()
+			if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+			if __err != nil {
+				v_error = errorValue(__err)
+				v_abort = _core_exception_is_aborted(v_error)
+				if coreTruthy(v_abort) {
+					return nil, asError(v_error)
+				} else {
+				// empty
+				}
+				if _, err := _flow_check_abort(v_forward, "execution evaluation"); err != nil { return nil, err }
+				if err := coreSet(v_trial, "reason", "evaluation failed"); err != nil { return nil, err }
+			}
+		}
+		v_trials = coreAppend(v_trials, v_trial)
+	}
+	v_features = coreGet(v_bindings, "features", nil)
+	v_fit = _core_is_not_none(v_features)
+	v_has_trials = _core_truthy(v_observed_trials)
+	v_try_router = _core_and(v_fit, v_has_trials)
+	if coreTruthy(v_try_router) {
+		{ v, err := _flow_execution_fit_router(v_baseline_sample, v_observed_trials, v_training, v_base, v_features, v_valid_leaf); if err != nil { return nil, err }; v_fitted = v }
+		v_router = coreGet(v_fitted, "router", nil)
+		v_learned = _core_is_not_none(v_router)
+		if coreTruthy(v_learned) {
+			{ v, err := _flow_execution_copy(v_base); if err != nil { return nil, err }; v_routed = v }
+			v_physical = coreGet(v_routed, "physical", nil)
+			if err := coreSet(v_physical, "router", v_router); err != nil { return nil, err }
+			v_score = coreGet(v_fitted, "score", nil)
+			v_plans = coreAppend(v_plans, v_routed)
+			v_scores = coreAppend(v_scores, v_score)
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	{ v, err := _flow_select_execution(v_reference, v_scores, v_objective, v_limits); if err != nil { return nil, err }; v_selection = v }
+	v_index = coreGet(v_selection, "index", nil)
+	v_found = _core_gte(v_index, 0)
+	v_evaluations = coreGet(v_counter, "evaluations", nil)
+	if err := coreSet(v_out, "evaluations", v_evaluations); err != nil { return nil, err }
+	if coreTruthy(v_found) {
+	// empty
+	} else {
+		v_unchanged = coreGet(v_selection, "reason", nil)
+		if err := coreSet(v_out, "status", v_unchanged); err != nil { return nil, err }
+		return v_out, nil
+	}
+	v_winner = _core_list_get(v_plans, v_index, nil)
+	v_trained = _core_list_get(v_scores, v_index, nil)
+	if err := coreSet(v_training_summary, "selected", v_trained); err != nil { return nil, err }
+	v_held_out = Object()
+	if err := coreSet(v_out, "validation", v_held_out); err != nil { return nil, err }
+	if err := coreSet(v_out, "status", "rejected"); err != nil { return nil, err }
+	{ v, err := _flow_execution_measure(v_flow, v_client, v_base, v_options, v_validation, v_counter); if err != nil { return nil, err }; v_baseline_sample = v }
+	v_reference = coreGet(v_baseline_sample, "score", nil)
+	if err := coreSet(v_held_out, "baseline", v_reference); err != nil { return nil, err }
 	{
 		__flow, __err := func() (coreFlow, error) {
-			{ v, err := _flow_public_values(v_flow, v_values, "input"); if err != nil { return coreFlow{}, err }; v_inputs = v }
-			{ v, err := _flow_read_cache(v_flow, v_inputs, v_opts); if err != nil { return coreFlow{}, err }; v_lookup = v }
-			if err := coreSet(v_lookup, "inputs", v_inputs); err != nil { return coreFlow{}, err }
-			v_hit = coreGet(v_lookup, "hit", nil)
-			if coreTruthy(v_hit) {
-				v_cached = coreGet(v_lookup, "value", nil)
-				{ v, err := _flow_public_values(v_flow, v_cached, "output"); if err != nil { return coreFlow{}, err }; v_output = v }
-				if err := coreSet(v_lookup, "value", v_output); err != nil { return coreFlow{}, err }
-				v_event = Object()
-				v_root = coreGet(v_opts, "execution_path", "root")
-				v_root = coreGet(v_opts, "executionPath", v_root)
-				if err := coreSet(v_event, "path", v_root); err != nil { return coreFlow{}, err }
-				if err := coreSet(v_event, "status", "cached"); err != nil { return coreFlow{}, err }
-				if err := coreSet(v_event, "tokens", 0); err != nil { return coreFlow{}, err }
-				if _, err := _flow_progress(v_run, v_opts, v_event); err != nil { return coreFlow{}, err }
+			{ v, err := _flow_execution_measure(v_flow, v_client, v_winner, v_options, v_validation, v_counter); if err != nil { return coreFlow{}, err }; v_measure = v }
+			v_score = coreGet(v_measure, "score", nil)
+			if err := coreSet(v_held_out, "selected", v_score); err != nil { return coreFlow{}, err }
+			{ v, err := _flow_execution_validate_leaves(v_winner, v_baseline_sample, v_measure); if err != nil { return coreFlow{}, err }; v_covered = v }
+			v_one = MutableArray()
+			v_one = coreAppend(v_one, v_score)
+			{ v, err := _flow_select_execution(v_reference, v_one, v_objective, v_limits); if err != nil { return coreFlow{}, err }; v_choice = v }
+			v_index = coreGet(v_choice, "index", nil)
+			v_better = _core_eq(v_index, 0)
+			v_accepted = _core_and(v_better, v_covered)
+			if coreTruthy(v_accepted) {
+				if err := coreSet(v_out, "status", "recommended"); err != nil { return coreFlow{}, err }
+				if err := coreSet(v_out, "plan", v_winner); err != nil { return coreFlow{}, err }
 			} else {
 			// empty
 			}
+			v_reason = coreGet(v_choice, "reason", nil)
+			if coreTruthy(v_covered) {
+			// empty
+			} else {
+				v_reason = "unobserved path"
+			}
+			if err := coreSet(v_out, "validationReason", v_reason); err != nil { return coreFlow{}, err }
 			return coreFlow{}, nil
 		}()
 		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
 		if __err != nil {
 			v_error = errorValue(__err)
-			if _, err := _flow_publish(v_flow, v_run, v_opts, "failed"); err != nil { return nil, err }
-			return nil, asError(v_error)
+			v_abort = _core_exception_is_aborted(v_error)
+			if coreTruthy(v_abort) {
+				return nil, asError(v_error)
+			} else {
+			// empty
+			}
+			if _, err := _flow_check_abort(v_forward, "execution validation"); err != nil { return nil, err }
+			if err := coreSet(v_out, "validationReason", "evaluation failed"); err != nil { return nil, err }
 		}
 	}
-	v_cached_hit = coreGet(v_lookup, "hit", nil)
-	if coreTruthy(v_cached_hit) {
-		if _, err := _flow_publish(v_flow, v_run, v_opts, "cached"); err != nil { return nil, err }
+	v_evaluations = coreGet(v_counter, "evaluations", nil)
+	if err := coreSet(v_out, "evaluations", v_evaluations); err != nil { return nil, err }
+	return v_out, nil
+}
+
+func _flow_project_field(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_project_field")
+	var v_field Value
+	var v_value Value
+	var v_side Value
+	var v_agrees Value
+	var v_allow Value
+	var v_answer Value
+	var v_bounded Value
+	var v_decision Value
+	var v_error Value
+	var v_evidence Value
+	var v_fields Value
+	var v_finite Value
+	var v_has_fields Value
+	var v_high Value
+	var v_is_boolean Value
+	var v_is_class Value
+	var v_kind Value
+	var v_known Value
+	var v_labels Value
+	var v_low Value
+	var v_matches Value
+	var v_message Value
+	var v_name Value
+	var v_nested Value
+	var v_number Value
+	var v_numeric Value
+	var v_object Value
+	var v_policy Value
+	var v_probability Value
+	var v_range Value
+	var v_refused Value
+	var v_returns_refusal Value
+	var v_selected Value
+	var v_status Value
+	var v_structured Value
+	var v_threshold Value
+	var v_type Value
+	var v_typed Value
+	var v_valid Value
+	if len(args) > 0 { v_field = args[0] }
+	_ = v_field
+	if len(args) > 1 { v_value = args[1] }
+	_ = v_value
+	if len(args) > 2 { v_side = args[2] }
+	_ = v_side
+	_ = v_agrees
+	_ = v_allow
+	_ = v_answer
+	_ = v_bounded
+	_ = v_decision
+	_ = v_error
+	_ = v_evidence
+	_ = v_fields
+	_ = v_finite
+	_ = v_has_fields
+	_ = v_high
+	_ = v_is_boolean
+	_ = v_is_class
+	_ = v_kind
+	_ = v_known
+	_ = v_labels
+	_ = v_low
+	_ = v_matches
+	_ = v_message
+	_ = v_name
+	_ = v_nested
+	_ = v_number
+	_ = v_numeric
+	_ = v_object
+	_ = v_policy
+	_ = v_probability
+	_ = v_range
+	_ = v_refused
+	_ = v_returns_refusal
+	_ = v_selected
+	_ = v_status
+	_ = v_structured
+	_ = v_threshold
+	_ = v_type
+	_ = v_typed
+	_ = v_valid
+	v_type = coreGet(v_field, "type", nil)
+	v_kind = coreGet(v_type, "name", nil)
+	v_name = coreGet(v_field, "name", nil)
+	v_nested = coreGet(v_type, "fields", nil)
+	v_object = _core_eq(v_kind, "object")
+	v_has_fields = _core_truthy(v_nested)
+	v_structured = _core_and(v_object, v_has_fields)
+	if coreTruthy(v_structured) {
+		{ v, err := _validate_keyed_fields_impl(v_nested); if err != nil { return nil, err }; v_fields = v }
+		{ v, err := _flow_project_fields(v_fields, v_value, v_side); if err != nil { return nil, err }; v_object = v }
+		return v_object, nil
 	} else {
 	// empty
 	}
-	if err := coreSet(v_lookup, "run", v_run); err != nil { return nil, err }
-	return v_lookup, nil
+	if _, err := validate_value(v_field, v_value, v_name); err != nil { return nil, err }
+	v_evidence = coreGet(v_type, "evidence", nil)
+	v_decision = _core_truthy(v_evidence)
+	v_is_boolean = _core_eq(v_kind, "boolean")
+	v_is_class = _core_eq(v_kind, "class")
+	v_number = _core_eq(v_kind, "number")
+	if coreTruthy(v_decision) {
+		v_policy = coreGet(v_evidence, "onRefusal", nil)
+		v_returns_refusal = _core_eq(v_policy, "return")
+		v_status = coreGet(v_value, "status", nil)
+		v_refused = _core_eq(v_status, "refused")
+		v_allow = _core_and(v_returns_refusal, v_refused)
+		if coreTruthy(v_allow) {
+			return v_value, nil
+		} else {
+		// empty
+		}
+		v_selected = coreGet(v_value, "value", nil)
+		if coreTruthy(v_is_boolean) {
+			v_probability = coreGet(v_value, "probability", nil)
+			v_numeric = coreTypeIs(v_probability, "number")
+			v_valid = false
+			if coreTruthy(v_numeric) {
+				v_finite = _core_math_is_finite(v_probability)
+				v_low = _core_gte(v_probability, 0)
+				v_high = _core_lte(v_probability, 1)
+				v_range = _core_and(v_low, v_high)
+				v_threshold = coreGet(v_evidence, "threshold", 0.5)
+				v_answer = _core_gte(v_probability, v_threshold)
+				v_typed = coreTypeIs(v_selected, "boolean")
+				v_matches = _core_eq(v_selected, v_answer)
+				v_agrees = _core_and(v_typed, v_matches)
+				v_bounded = _core_and(v_finite, v_range)
+				v_valid = _core_and(v_bounded, v_agrees)
+			} else {
+			// empty
+			}
+			if coreTruthy(v_valid) {
+			// empty
+			} else {
+				v_message = _core_string_format("Invalid boolean evidence for {}", v_name)
+				v_error = _core_validation_error(v_message)
+				return nil, asError(v_error)
+			}
+		} else {
+		// empty
+		}
+		if coreTruthy(v_is_class) {
+			v_labels = coreGet(v_type, "options", nil)
+			v_known = _core_contains(v_labels, v_selected)
+			if coreTruthy(v_known) {
+			// empty
+			} else {
+				v_message = _core_string_format("Invalid class evidence for {}", v_name)
+				v_error = _core_validation_error(v_message)
+				return nil, asError(v_error)
+			}
+		} else {
+		// empty
+		}
+	} else {
+		if coreTruthy(v_number) {
+			v_finite = _core_math_is_finite(v_value)
+			if coreTruthy(v_finite) {
+			// empty
+			} else {
+				v_message = _core_string_format("Invalid number for {}", v_name)
+				v_error = _core_validation_error(v_message)
+				return nil, asError(v_error)
+			}
+		} else {
+		// empty
+		}
+	}
+	return v_value, nil
 }
 
-func _flow_read_cache(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_read_cache")
+func _flow_bind_fields(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_bind_fields")
+	var v_values Value
+	var v_bindings Value
+	var v_inputs Value
+	var v_missing Value
+	var v_name Value
+	var v_names Value
+	var v_path Value
+	var v_present Value
+	var v_value Value
+	if len(args) > 0 { v_values = args[0] }
+	_ = v_values
+	if len(args) > 1 { v_bindings = args[1] }
+	_ = v_bindings
+	_ = v_inputs
+	_ = v_missing
+	_ = v_name
+	_ = v_names
+	_ = v_path
+	_ = v_present
+	_ = v_value
+	v_missing = _core_is_none(v_bindings)
+	if coreTruthy(v_missing) {
+		return v_values, nil
+	} else {
+	// empty
+	}
+	v_inputs = Object()
+	v_names = _core_map_keys(v_bindings)
+	for _, v_name = range coreIter(v_names) {
+		v_path = coreGet(v_bindings, v_name, nil)
+		{ v, err := _flow_get_path(v_values, v_path); if err != nil { return nil, err }; v_value = v }
+		v_present = _core_is_not_none(v_value)
+		if coreTruthy(v_present) {
+			if err := coreSet(v_inputs, v_name, v_value); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+	}
+	return v_inputs, nil
+}
+
+func _flow_binding_reads(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_binding_reads")
+	var v_bindings Value
+	var v_program Value
+	var v_allowed Value
+	var v_can_bind Value
+	var v_error Value
+	var v_field Value
+	var v_fields Value
+	var v_input_fields Value
+	var v_known Value
+	var v_known_program Value
+	var v_message Value
+	var v_name Value
+	var v_nonempty Value
+	var v_optional Value
+	var v_parts Value
+	var v_path Value
+	var v_present Value
+	var v_reads Value
+	var v_root Value
+	var v_seen Value
+	var v_signature Value
+	var v_signature_text Value
+	var v_text Value
+	var v_valid Value
+	if len(args) > 0 { v_bindings = args[0] }
+	_ = v_bindings
+	if len(args) > 1 { v_program = args[1] }
+	_ = v_program
+	_ = v_allowed
+	_ = v_can_bind
+	_ = v_error
+	_ = v_field
+	_ = v_fields
+	_ = v_input_fields
+	_ = v_known
+	_ = v_known_program
+	_ = v_message
+	_ = v_name
+	_ = v_nonempty
+	_ = v_optional
+	_ = v_parts
+	_ = v_path
+	_ = v_present
+	_ = v_reads
+	_ = v_root
+	_ = v_seen
+	_ = v_signature
+	_ = v_signature_text
+	_ = v_text
+	_ = v_valid
+	v_fields = _core_map_keys(v_bindings)
+	v_signature_text = _core_program_signature(v_program)
+	v_known_program = _core_truthy(v_signature_text)
+	if coreTruthy(v_known_program) {
+		{ v, err := parse_signature(v_signature_text); if err != nil { return nil, err }; v_signature = v }
+		v_input_fields = coreGet(v_signature, "input_fields", nil)
+		v_allowed = MutableArray()
+		for _, v_field = range coreIter(v_input_fields) {
+			v_name = coreGet(v_field, "name", nil)
+			v_allowed = coreAppend(v_allowed, v_name)
+			v_present = _core_map_contains(v_bindings, v_name)
+			v_optional = coreGet(v_field, "is_optional", false)
+			v_can_bind = _core_or(v_present, v_optional)
+			if coreTruthy(v_can_bind) {
+			// empty
+			} else {
+				v_message = _core_string_format("Missing flow binding for node input \"{}\"", v_name)
+				v_error = _core_validation_error(v_message)
+				return nil, asError(v_error)
+			}
+		}
+		for _, v_name = range coreIter(v_fields) {
+			v_known = _core_contains(v_allowed, v_name)
+			if coreTruthy(v_known) {
+			// empty
+			} else {
+				v_message = _core_string_format("Unknown flow node input \"{}\"", v_name)
+				v_error = _core_validation_error(v_message)
+				return nil, asError(v_error)
+			}
+		}
+	} else {
+	// empty
+	}
+	v_reads = MutableArray()
+	for _, v_name = range coreIter(v_fields) {
+		v_path = coreGet(v_bindings, v_name, nil)
+		v_text = coreTypeIs(v_path, "string")
+		v_nonempty = _core_truthy(v_path)
+		v_valid = _core_and(v_text, v_nonempty)
+		if coreTruthy(v_valid) {
+		// empty
+		} else {
+			v_message = _core_string_format("Expected a state path for flow binding \"{}\"", v_name)
+			v_error = _core_validation_error(v_message)
+			return nil, asError(v_error)
+		}
+		v_parts = _core_string_split(v_path, ".")
+		v_root = _core_list_get(v_parts, 0, "")
+		v_seen = _core_contains(v_reads, v_root)
+		if coreTruthy(v_seen) {
+		// empty
+		} else {
+			v_reads = coreAppend(v_reads, v_root)
+		}
+	}
+	return v_reads, nil
+}
+
+func _flow_cache_lookup(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_cache_lookup")
 	var v_flow Value
 	var v_values Value
-	var v_opts Value
+	var v_options Value
 	var v_bypass Value
 	var v_cache_fn Value
 	var v_cached Value
@@ -120211,14 +123625,21 @@ func _flow_read_cache(args ...Value) (Value, error) {
 	var v_decisions Value
 	var v_decisions_snake Value
 	var v_digest Value
+	var v_empty_map Value
+	var v_execution_plan Value
 	var v_hit Value
 	var v_key Value
 	var v_lookup Value
 	var v_namespace Value
 	var v_no_cache Value
 	var v_none Value
+	var v_opts Value
+	var v_opts_missing Value
+	var v_planned Value
 	var v_policy Value
 	var v_policy_text Value
+	var v_public_input Value
+	var v_public_output Value
 	var v_read_error Value
 	var v_routed Value
 	var v_routes Value
@@ -120228,8 +123649,8 @@ func _flow_read_cache(args ...Value) (Value, error) {
 	_ = v_flow
 	if len(args) > 1 { v_values = args[1] }
 	_ = v_values
-	if len(args) > 2 { v_opts = args[2] }
-	_ = v_opts
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
 	_ = v_bypass
 	_ = v_cache_fn
 	_ = v_cached
@@ -120239,19 +123660,34 @@ func _flow_read_cache(args ...Value) (Value, error) {
 	_ = v_decisions
 	_ = v_decisions_snake
 	_ = v_digest
+	_ = v_empty_map
+	_ = v_execution_plan
 	_ = v_hit
 	_ = v_key
 	_ = v_lookup
 	_ = v_namespace
 	_ = v_no_cache
 	_ = v_none
+	_ = v_opts
+	_ = v_opts_missing
+	_ = v_planned
 	_ = v_policy
 	_ = v_policy_text
+	_ = v_public_input
+	_ = v_public_output
 	_ = v_read_error
 	_ = v_routed
 	_ = v_routes
 	_ = v_routes_snake
 	_ = v_scoped
+	v_empty_map = Object()
+	v_opts_missing = _core_is_none(v_options)
+	v_opts = v_options
+	if coreTruthy(v_opts_missing) {
+		v_opts = v_empty_map
+	} else {
+	// empty
+	}
 	v_none = _core_none()
 	v_lookup = Object()
 	if err := coreSet(v_lookup, "fn", v_none); err != nil { return nil, err }
@@ -120259,6 +123695,13 @@ func _flow_read_cache(args ...Value) (Value, error) {
 	if err := coreSet(v_lookup, "hit", false); err != nil { return nil, err }
 	v_bypass = coreGet(v_opts, "_ax_bypass_result_cache", false)
 	if coreTruthy(v_bypass) {
+		return v_lookup, nil
+	} else {
+	// empty
+	}
+	v_execution_plan = coreGet(v_opts, "executionPlan", nil)
+	v_planned = _core_is_not_none(v_execution_plan)
+	if coreTruthy(v_planned) {
 		return v_lookup, nil
 	} else {
 	// empty
@@ -120293,7 +123736,8 @@ func _flow_read_cache(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	{ v, err := _flow_cache_key(v_flow, v_values); if err != nil { return nil, err }; v_digest = v }
+	{ v, err := _flow_project_contract(v_flow, v_values, "input"); if err != nil { return nil, err }; v_public_input = v }
+	{ v, err := _flow_cache_key(v_flow, v_public_input); if err != nil { return nil, err }; v_digest = v }
 	v_namespace = coreGet(v_flow, "cache_namespace", "")
 	{ v, err := _flow_decision_policy(v_flow, v_opts); if err != nil { return nil, err }; v_policy = v }
 	v_policy_text = _core_json_stable_stringify(v_policy)
@@ -120316,11 +123760,449 @@ func _flow_read_cache(args ...Value) (Value, error) {
 	v_hit = _core_is_not_none(v_cached)
 	if coreTruthy(v_hit) {
 		if err := coreSet(v_lookup, "hit", true); err != nil { return nil, err }
-		if err := coreSet(v_lookup, "value", v_cached); err != nil { return nil, err }
+		{ v, err := _flow_project_contract(v_flow, v_cached, "output"); if err != nil { return nil, err }; v_public_output = v }
+		if err := coreSet(v_lookup, "value", v_public_output); err != nil { return nil, err }
 	} else {
 	// empty
 	}
 	return v_lookup, nil
+}
+
+func _flow_execution_subset(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_subset")
+	var v_rows Value
+	var v_indices Value
+	var v_index Value
+	var v_row Value
+	var v_subset Value
+	if len(args) > 0 { v_rows = args[0] }
+	_ = v_rows
+	if len(args) > 1 { v_indices = args[1] }
+	_ = v_indices
+	_ = v_index
+	_ = v_row
+	_ = v_subset
+	v_subset = MutableArray()
+	for _, v_index = range coreIter(v_indices) {
+		v_row = _core_list_get(v_rows, v_index, nil)
+		v_subset = coreAppend(v_subset, v_row)
+	}
+	return v_subset, nil
+}
+
+func _flow_execution_router_leaf(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_router_leaf")
+	var v_baseline Value
+	var v_trials Value
+	var v_indices Value
+	var v_plan Value
+	var v_base Value
+	var v_choices Value
+	var v_chosen Value
+	var v_covered Value
+	var v_index Value
+	var v_keep Value
+	var v_limits Value
+	var v_measure Value
+	var v_objective Value
+	var v_observations Value
+	var v_reason Value
+	var v_reference Value
+	var v_rows Value
+	var v_score Value
+	var v_scores Value
+	var v_selection Value
+	var v_source Value
+	var v_strategy Value
+	var v_trial Value
+	if len(args) > 0 { v_baseline = args[0] }
+	_ = v_baseline
+	if len(args) > 1 { v_trials = args[1] }
+	_ = v_trials
+	if len(args) > 2 { v_indices = args[2] }
+	_ = v_indices
+	if len(args) > 3 { v_plan = args[3] }
+	_ = v_plan
+	_ = v_base
+	_ = v_choices
+	_ = v_chosen
+	_ = v_covered
+	_ = v_index
+	_ = v_keep
+	_ = v_limits
+	_ = v_measure
+	_ = v_objective
+	_ = v_observations
+	_ = v_reason
+	_ = v_reference
+	_ = v_rows
+	_ = v_score
+	_ = v_scores
+	_ = v_selection
+	_ = v_source
+	_ = v_strategy
+	_ = v_trial
+	v_source = coreGet(v_baseline, "observations", nil)
+	{ v, err := _flow_execution_subset(v_source, v_indices); if err != nil { return nil, err }; v_rows = v }
+	{ v, err := _flow_execution_summarize(v_rows); if err != nil { return nil, err }; v_base = v }
+	v_reference = coreGet(v_base, "score", nil)
+	v_scores = MutableArray()
+	v_choices = MutableArray()
+	for _, v_trial = range coreIter(v_trials) {
+		v_observations = coreGet(v_trial, "observations", nil)
+		{ v, err := _flow_execution_subset(v_observations, v_indices); if err != nil { return nil, err }; v_rows = v }
+		{ v, err := _flow_execution_summarize(v_rows); if err != nil { return nil, err }; v_measure = v }
+		v_strategy = coreGet(v_trial, "strategy", nil)
+		{ v, err := _flow_execution_observed(v_strategy, v_measure); if err != nil { return nil, err }; v_covered = v }
+		if coreTruthy(v_covered) {
+			v_score = coreGet(v_measure, "score", nil)
+			v_scores = coreAppend(v_scores, v_score)
+			v_choices = coreAppend(v_choices, v_trial)
+		} else {
+		// empty
+		}
+	}
+	v_objective = coreGet(v_plan, "objective", nil)
+	v_limits = coreGet(v_plan, "constraints", nil)
+	{ v, err := _flow_select_execution(v_reference, v_scores, v_objective, v_limits); if err != nil { return nil, err }; v_selection = v }
+	v_index = coreGet(v_selection, "index", nil)
+	v_chosen = _core_gte(v_index, 0)
+	if coreTruthy(v_chosen) {
+		v_trial = _core_list_get(v_choices, v_index, nil)
+		return v_trial, nil
+	} else {
+	// empty
+	}
+	v_reason = coreGet(v_selection, "reason", nil)
+	v_keep = _core_eq(v_reason, "unchanged")
+	if coreTruthy(v_keep) {
+		return v_baseline, nil
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
+func _flow_execution_fit_router(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_fit_router")
+	var v_baseline Value
+	var v_trials Value
+	var v_data Value
+	var v_plan Value
+	var v_features Value
+	var v_min_leaf Value
+	var v_above Value
+	var v_adjacent Value
+	var v_beats_best Value
+	var v_below Value
+	var v_best_router Value
+	var v_best_score Value
+	var v_choice Value
+	var v_choices Value
+	var v_enough Value
+	var v_enough_left Value
+	var v_enough_right Value
+	var v_example Value
+	var v_feature_rows Value
+	var v_field Value
+	var v_fields Value
+	var v_finite Value
+	var v_first Value
+	var v_first_features Value
+	var v_high Value
+	var v_high_count Value
+	var v_high_json Value
+	var v_index Value
+	var v_input Value
+	var v_keys Value
+	var v_larger Value
+	var v_last Value
+	var v_left Value
+	var v_left_half Value
+	var v_left_ready Value
+	var v_left_rows Value
+	var v_limits Value
+	var v_low Value
+	var v_low_count Value
+	var v_low_json Value
+	var v_lower Value
+	var v_max Value
+	var v_min Value
+	var v_next Value
+	var v_number Value
+	var v_object Value
+	var v_objective Value
+	var v_point Value
+	var v_ready Value
+	var v_reference Value
+	var v_result Value
+	var v_right Value
+	var v_right_half Value
+	var v_right_ready Value
+	var v_right_rows Value
+	var v_router Value
+	var v_row Value
+	var v_rows Value
+	var v_safe Value
+	var v_same Value
+	var v_score Value
+	var v_seen Value
+	var v_series Value
+	var v_smaller Value
+	var v_strict Value
+	var v_summary Value
+	var v_tail Value
+	var v_threshold Value
+	var v_unique_values Value
+	var v_upper Value
+	var v_valid Value
+	var v_value Value
+	if len(args) > 0 { v_baseline = args[0] }
+	_ = v_baseline
+	if len(args) > 1 { v_trials = args[1] }
+	_ = v_trials
+	if len(args) > 2 { v_data = args[2] }
+	_ = v_data
+	if len(args) > 3 { v_plan = args[3] }
+	_ = v_plan
+	if len(args) > 4 { v_features = args[4] }
+	_ = v_features
+	if len(args) > 5 { v_min_leaf = args[5] }
+	_ = v_min_leaf
+	_ = v_above
+	_ = v_adjacent
+	_ = v_beats_best
+	_ = v_below
+	_ = v_best_router
+	_ = v_best_score
+	_ = v_choice
+	_ = v_choices
+	_ = v_enough
+	_ = v_enough_left
+	_ = v_enough_right
+	_ = v_example
+	_ = v_feature_rows
+	_ = v_field
+	_ = v_fields
+	_ = v_finite
+	_ = v_first
+	_ = v_first_features
+	_ = v_high
+	_ = v_high_count
+	_ = v_high_json
+	_ = v_index
+	_ = v_input
+	_ = v_keys
+	_ = v_larger
+	_ = v_last
+	_ = v_left
+	_ = v_left_half
+	_ = v_left_ready
+	_ = v_left_rows
+	_ = v_limits
+	_ = v_low
+	_ = v_low_count
+	_ = v_low_json
+	_ = v_lower
+	_ = v_max
+	_ = v_min
+	_ = v_next
+	_ = v_number
+	_ = v_object
+	_ = v_objective
+	_ = v_point
+	_ = v_ready
+	_ = v_reference
+	_ = v_result
+	_ = v_right
+	_ = v_right_half
+	_ = v_right_ready
+	_ = v_right_rows
+	_ = v_router
+	_ = v_row
+	_ = v_rows
+	_ = v_safe
+	_ = v_same
+	_ = v_score
+	_ = v_seen
+	_ = v_series
+	_ = v_smaller
+	_ = v_strict
+	_ = v_summary
+	_ = v_tail
+	_ = v_threshold
+	_ = v_unique_values
+	_ = v_upper
+	_ = v_valid
+	_ = v_value
+	v_feature_rows = MutableArray()
+	for _, v_example = range coreIter(v_data) {
+		v_input = coreGet(v_example, "input", nil)
+		{ v, err := _flow_execution_copy(v_input); if err != nil { return nil, err }; v_safe = v }
+		{ v, err := _core_object_call_method(v_features, "call", v_safe); if err != nil { return nil, err }; v_row = v }
+		v_object = coreTypeIs(v_row, "object")
+		if _, err := _flow_execution_require(v_object, "Execution features must return an object"); err != nil { return nil, err }
+		v_feature_rows = coreAppend(v_feature_rows, v_row)
+	}
+	v_first_features = _core_list_get(v_feature_rows, 0, nil)
+	v_keys = _core_map_keys(v_first_features)
+	v_fields = _core_sorted_strings(v_keys)
+	v_objective = coreGet(v_plan, "objective", nil)
+	v_limits = coreGet(v_plan, "constraints", nil)
+	v_reference = coreGet(v_baseline, "score", nil)
+	v_best_score = v_reference
+	v_best_router = _core_none()
+	for _, v_field = range coreIter(v_fields) {
+		v_series = MutableArray()
+		v_unique_values = MutableArray()
+		v_valid = true
+		v_first = coreGet(v_first_features, v_field, nil)
+		v_min = v_first
+		v_max = v_first
+		for _, v_row = range coreIter(v_feature_rows) {
+			v_value = coreGet(v_row, v_field, nil)
+			v_number = coreTypeIs(v_value, "number")
+			if coreTruthy(v_number) {
+			// empty
+			} else {
+				v_valid = false
+				break
+			}
+			v_finite = _core_math_is_finite(v_value)
+			if coreTruthy(v_finite) {
+			// empty
+			} else {
+				v_valid = false
+				break
+			}
+			v_series = coreAppend(v_series, v_value)
+			v_seen = _core_contains(v_unique_values, v_value)
+			if coreTruthy(v_seen) {
+			// empty
+			} else {
+				v_unique_values = coreAppend(v_unique_values, v_value)
+			}
+			v_smaller = _core_lt(v_value, v_min)
+			v_larger = _core_gt(v_value, v_max)
+			if coreTruthy(v_smaller) {
+				v_min = v_value
+			} else {
+			// empty
+			}
+			if coreTruthy(v_larger) {
+				v_max = v_value
+			} else {
+			// empty
+			}
+		}
+		if coreTruthy(v_valid) {
+		// empty
+		} else {
+			continue
+		}
+		for _, v_point = range coreIter(v_unique_values) {
+			v_last = _core_eq(v_point, v_max)
+			if coreTruthy(v_last) {
+				continue
+			} else {
+			// empty
+			}
+			v_next = v_max
+			for _, v_value = range coreIter(v_unique_values) {
+				v_above = _core_gt(v_value, v_point)
+				v_below = _core_lt(v_value, v_next)
+				v_adjacent = _core_and(v_above, v_below)
+				if coreTruthy(v_adjacent) {
+					v_next = v_value
+				} else {
+				// empty
+				}
+			}
+			v_left_half = _core_div(v_point, 2)
+			v_right_half = _core_div(v_next, 2)
+			v_threshold = _core_add(v_left_half, v_right_half)
+			v_strict = _core_lt(v_threshold, v_next)
+			if coreTruthy(v_strict) {
+			// empty
+			} else {
+				v_threshold = v_point
+			}
+			v_lower = MutableArray()
+			v_upper = MutableArray()
+			v_index = 0
+			for _, v_value = range coreIter(v_series) {
+				v_low = _core_lte(v_value, v_threshold)
+				if coreTruthy(v_low) {
+					v_lower = coreAppend(v_lower, v_index)
+				} else {
+					v_upper = coreAppend(v_upper, v_index)
+				}
+				v_index = _core_add(v_index, 1)
+			}
+			v_low_count = _core_len(v_lower)
+			v_high_count = _core_len(v_upper)
+			v_enough_left = _core_gte(v_low_count, v_min_leaf)
+			v_enough_right = _core_gte(v_high_count, v_min_leaf)
+			v_enough = _core_and(v_enough_left, v_enough_right)
+			if coreTruthy(v_enough) {
+			// empty
+			} else {
+				continue
+			}
+			{ v, err := _flow_execution_router_leaf(v_baseline, v_trials, v_lower, v_plan); if err != nil { return nil, err }; v_left = v }
+			{ v, err := _flow_execution_router_leaf(v_baseline, v_trials, v_upper, v_plan); if err != nil { return nil, err }; v_right = v }
+			v_left_ready = _core_is_not_none(v_left)
+			v_right_ready = _core_is_not_none(v_right)
+			v_ready = _core_and(v_left_ready, v_right_ready)
+			if coreTruthy(v_ready) {
+			// empty
+			} else {
+				continue
+			}
+			v_low = coreGet(v_left, "strategy", nil)
+			v_high = coreGet(v_right, "strategy", nil)
+			v_low_json = _core_json_stable_stringify(v_low)
+			v_high_json = _core_json_stable_stringify(v_high)
+			v_same = _core_eq(v_low_json, v_high_json)
+			if coreTruthy(v_same) {
+				continue
+			} else {
+			// empty
+			}
+			v_left_rows = coreGet(v_left, "observations", nil)
+			v_right_rows = coreGet(v_right, "observations", nil)
+			{ v, err := _flow_execution_subset(v_left_rows, v_lower); if err != nil { return nil, err }; v_rows = v }
+			{ v, err := _flow_execution_subset(v_right_rows, v_upper); if err != nil { return nil, err }; v_tail = v }
+			for _, v_row = range coreIter(v_tail) {
+				v_rows = coreAppend(v_rows, v_row)
+			}
+			{ v, err := _flow_execution_summarize(v_rows); if err != nil { return nil, err }; v_summary = v }
+			v_score = coreGet(v_summary, "score", nil)
+			v_choices = MutableArray()
+			v_choices = coreAppend(v_choices, v_best_score)
+			v_choices = coreAppend(v_choices, v_score)
+			{ v, err := _flow_select_execution(v_reference, v_choices, v_objective, v_limits); if err != nil { return nil, err }; v_choice = v }
+			v_index = coreGet(v_choice, "index", nil)
+			v_beats_best = _core_eq(v_index, 1)
+			if coreTruthy(v_beats_best) {
+				v_router = Object()
+				if err := coreSet(v_router, "feature", v_field); err != nil { return nil, err }
+				if err := coreSet(v_router, "min", v_min); err != nil { return nil, err }
+				if err := coreSet(v_router, "max", v_max); err != nil { return nil, err }
+				if err := coreSet(v_router, "threshold", v_threshold); err != nil { return nil, err }
+				if err := coreSet(v_router, "low", v_low); err != nil { return nil, err }
+				if err := coreSet(v_router, "high", v_high); err != nil { return nil, err }
+				v_best_router = v_router
+				v_best_score = v_score
+			} else {
+			// empty
+			}
+		}
+	}
+	v_result = Object()
+	if err := coreSet(v_result, "router", v_best_router); err != nil { return nil, err }
+	if err := coreSet(v_result, "score", v_best_score); err != nil { return nil, err }
+	return v_result, nil
 }
 
 func _flow_cache_store_impl(args ...Value) (Value, error) {
@@ -120491,6 +124373,236 @@ func _flow_project_returns(args ...Value) (Value, error) {
 	return v_output, nil
 }
 
+func _flow_project_output(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_project_output")
+	var v_flow Value
+	var v_state Value
+	var v_returns Value
+	var v_field Value
+	var v_fields Value
+	var v_name Value
+	var v_optional Value
+	var v_out Value
+	var v_path Value
+	var v_present Value
+	var v_result Value
+	var v_signature Value
+	var v_single Value
+	var v_untyped Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_state = args[1] }
+	_ = v_state
+	if len(args) > 2 { v_returns = args[2] }
+	_ = v_returns
+	_ = v_field
+	_ = v_fields
+	_ = v_name
+	_ = v_optional
+	_ = v_out
+	_ = v_path
+	_ = v_present
+	_ = v_result
+	_ = v_signature
+	_ = v_single
+	_ = v_untyped
+	{ v, err := _flow_project_returns(v_state, v_returns); if err != nil { return nil, err }; v_result = v }
+	{ v, err := _flow_contract(v_flow); if err != nil { return nil, err }; v_signature = v }
+	v_untyped = _core_is_none(v_signature)
+	if coreTruthy(v_untyped) {
+		return v_result, nil
+	} else {
+	// empty
+	}
+	v_fields = coreGet(v_signature, "output_fields", nil)
+	for _, v_field = range coreIter(v_fields) {
+		v_optional = coreGet(v_field, "is_optional", false)
+		if coreTruthy(v_optional) {
+			v_name = coreGet(v_field, "name", nil)
+			v_path = coreGet(v_returns, v_name, nil)
+			v_single = coreTypeIs(v_path, "string")
+			if coreTruthy(v_single) {
+				{ v, err := _flow_path_present(v_state, v_path); if err != nil { return nil, err }; v_present = v }
+				if coreTruthy(v_present) {
+				// empty
+				} else {
+					_core_map_delete(v_result, v_name)
+				}
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+	}
+	{ v, err := _flow_project_fields(v_fields, v_result, "output"); if err != nil { return nil, err }; v_out = v }
+	return v_out, nil
+}
+
+func _flow_path_present(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_path_present")
+	var v_state Value
+	var v_path Value
+	var v_current Value
+	var v_key Value
+	var v_parts Value
+	var v_present Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_path = args[1] }
+	_ = v_path
+	_ = v_current
+	_ = v_key
+	_ = v_parts
+	_ = v_present
+	v_parts = _core_string_split(v_path, ".")
+	v_current = v_state
+	for _, v_key = range coreIter(v_parts) {
+		v_present = _core_map_contains(v_current, v_key)
+		if coreTruthy(v_present) {
+		// empty
+		} else {
+			return false, nil
+		}
+		v_current = coreGet(v_current, v_key, nil)
+	}
+	return true, nil
+}
+
+func _flow_execution_validate_leaves(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_validate_leaves")
+	var v_plan Value
+	var v_base Value
+	var v_measure Value
+	var v_baseline Value
+	var v_cases Value
+	var v_covered Value
+	var v_eligible Value
+	var v_exercised Value
+	var v_field Value
+	var v_index Value
+	var v_indices Value
+	var v_is_router Value
+	var v_latency Value
+	var v_leaf Value
+	var v_leaves Value
+	var v_limits Value
+	var v_matches Value
+	var v_members Value
+	var v_nonempty Value
+	var v_objective Value
+	var v_original_cases Value
+	var v_physical Value
+	var v_reference Value
+	var v_references Value
+	var v_router Value
+	var v_row Value
+	var v_sample Value
+	var v_score Value
+	var v_selected Value
+	var v_status Value
+	var v_strategy Value
+	if len(args) > 0 { v_plan = args[0] }
+	_ = v_plan
+	if len(args) > 1 { v_base = args[1] }
+	_ = v_base
+	if len(args) > 2 { v_measure = args[2] }
+	_ = v_measure
+	_ = v_baseline
+	_ = v_cases
+	_ = v_covered
+	_ = v_eligible
+	_ = v_exercised
+	_ = v_field
+	_ = v_index
+	_ = v_indices
+	_ = v_is_router
+	_ = v_latency
+	_ = v_leaf
+	_ = v_leaves
+	_ = v_limits
+	_ = v_matches
+	_ = v_members
+	_ = v_nonempty
+	_ = v_objective
+	_ = v_original_cases
+	_ = v_physical
+	_ = v_reference
+	_ = v_references
+	_ = v_router
+	_ = v_row
+	_ = v_sample
+	_ = v_score
+	_ = v_selected
+	_ = v_status
+	_ = v_strategy
+	v_physical = coreGet(v_plan, "physical", nil)
+	v_router = coreGet(v_physical, "router", nil)
+	v_is_router = _core_is_not_none(v_router)
+	if coreTruthy(v_is_router) {
+	// empty
+	} else {
+		v_strategy = coreGet(v_physical, "default", nil)
+		{ v, err := _flow_execution_observed(v_strategy, v_measure); if err != nil { return nil, err }; v_covered = v }
+		return v_covered, nil
+	}
+	v_cases = coreGet(v_measure, "observations", nil)
+	v_original_cases = coreGet(v_base, "observations", nil)
+	v_objective = coreGet(v_plan, "objective", nil)
+	v_limits = coreGet(v_plan, "constraints", nil)
+	v_field = v_objective
+	v_latency = _core_eq(v_objective, "latency")
+	if coreTruthy(v_latency) {
+		v_field = "p95Ms"
+	} else {
+	// empty
+	}
+	v_leaves = MutableArray()
+	v_leaves = coreAppend(v_leaves, "low")
+	v_leaves = coreAppend(v_leaves, "high")
+	for _, v_leaf = range coreIter(v_leaves) {
+		v_index = 0
+		v_indices = MutableArray()
+		for _, v_row = range coreIter(v_cases) {
+			v_selected = coreGet(v_row, "leaf", nil)
+			v_matches = _core_eq(v_selected, v_leaf)
+			if coreTruthy(v_matches) {
+				v_indices = coreAppend(v_indices, v_index)
+			} else {
+			// empty
+			}
+			v_index = _core_add(v_index, 1)
+		}
+		v_nonempty = _core_truthy(v_indices)
+		if coreTruthy(v_nonempty) {
+		// empty
+		} else {
+			return false, nil
+		}
+		{ v, err := _flow_execution_subset(v_cases, v_indices); if err != nil { return nil, err }; v_members = v }
+		{ v, err := _flow_execution_summarize(v_members); if err != nil { return nil, err }; v_sample = v }
+		v_strategy = coreGet(v_router, v_leaf, nil)
+		{ v, err := _flow_execution_observed(v_strategy, v_sample); if err != nil { return nil, err }; v_exercised = v }
+		if coreTruthy(v_exercised) {
+		// empty
+		} else {
+			return false, nil
+		}
+		{ v, err := _flow_execution_subset(v_original_cases, v_indices); if err != nil { return nil, err }; v_references = v }
+		{ v, err := _flow_execution_summarize(v_references); if err != nil { return nil, err }; v_baseline = v }
+		v_score = coreGet(v_sample, "score", nil)
+		v_reference = coreGet(v_baseline, "score", nil)
+		{ v, err := _flow_score_status(v_score, v_reference, v_field, v_limits); if err != nil { return nil, err }; v_status = v }
+		v_eligible = _core_eq(v_status, "eligible")
+		if coreTruthy(v_eligible) {
+		// empty
+		} else {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 func _flow_get_path(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_get_path")
 	var v_state Value
@@ -120524,6 +124636,687 @@ func _flow_get_path(args ...Value) (Value, error) {
 		}
 	}
 	return v_current, nil
+}
+
+func _flow_progress(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_progress")
+	var v_flow Value
+	var v_options Value
+	var v_event Value
+	var v_callback Value
+	var v_copy Value
+	var v_empty Value
+	var v_empty_map Value
+	var v_events Value
+	var v_notify Value
+	var v_owned Value
+	var v_snake Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_options = args[1] }
+	_ = v_options
+	if len(args) > 2 { v_event = args[2] }
+	_ = v_event
+	_ = v_callback
+	_ = v_copy
+	_ = v_empty
+	_ = v_empty_map
+	_ = v_events
+	_ = v_notify
+	_ = v_owned
+	_ = v_snake
+	v_empty = MutableArray()
+	v_events = coreGet(v_flow, "run_events", v_empty)
+	v_events = coreAppend(v_events, v_event)
+	if err := coreSet(v_flow, "run_events", v_events); err != nil { return nil, err }
+	v_owned = coreGet(v_flow, "_ax_owned_node", false)
+	if coreTruthy(v_owned) {
+		return nil, nil
+	} else {
+	// empty
+	}
+	v_snake = coreGet(v_options, "on_progress", nil)
+	v_callback = coreGet(v_options, "onProgress", v_snake)
+	v_notify = _core_is_not_none(v_callback)
+	if coreTruthy(v_notify) {
+		v_empty_map = Object()
+		v_copy = _core_map_merge(v_empty_map, v_event)
+		if _, err := _core_object_call_method(v_callback, "call", v_copy); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
+func _flow_execution_rewrite_specs(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_rewrite_specs")
+	var v_logical Value
+	var v_bindings Value
+	var v_limits Value
+	var v_kind Value
+	var v_allowed Value
+	var v_approved Value
+	var v_can_split Value
+	var v_configured Value
+	var v_contract Value
+	var v_count Value
+	var v_decisions Value
+	var v_declarative Value
+	var v_described Value
+	var v_description Value
+	var v_detail Value
+	var v_eligible Value
+	var v_enabled Value
+	var v_field Value
+	var v_first Value
+	var v_fuse Value
+	var v_has_decisions Value
+	var v_has_inputs Value
+	var v_has_others Value
+	var v_identity Value
+	var v_instruction Value
+	var v_left Value
+	var v_mapping Value
+	var v_mixed Value
+	var v_multi Value
+	var v_name Value
+	var v_names Value
+	var v_needs_paths Value
+	var v_operation Value
+	var v_operations Value
+	var v_others Value
+	var v_outputs Value
+	var v_path Value
+	var v_paths Value
+	var v_required Value
+	var v_restricted Value
+	var v_right Value
+	var v_row Value
+	var v_shared Value
+	var v_signature Value
+	var v_single Value
+	var v_source Value
+	var v_spec Value
+	var v_specs Value
+	var v_text_signature Value
+	var v_trace Value
+	var v_used Value
+	var v_visible Value
+	var v_wiring Value
+	if len(args) > 0 { v_logical = args[0] }
+	_ = v_logical
+	if len(args) > 1 { v_bindings = args[1] }
+	_ = v_bindings
+	if len(args) > 2 { v_limits = args[2] }
+	_ = v_limits
+	if len(args) > 3 { v_kind = args[3] }
+	_ = v_kind
+	_ = v_allowed
+	_ = v_approved
+	_ = v_can_split
+	_ = v_configured
+	_ = v_contract
+	_ = v_count
+	_ = v_decisions
+	_ = v_declarative
+	_ = v_described
+	_ = v_description
+	_ = v_detail
+	_ = v_eligible
+	_ = v_enabled
+	_ = v_field
+	_ = v_first
+	_ = v_fuse
+	_ = v_has_decisions
+	_ = v_has_inputs
+	_ = v_has_others
+	_ = v_identity
+	_ = v_instruction
+	_ = v_left
+	_ = v_mapping
+	_ = v_mixed
+	_ = v_multi
+	_ = v_name
+	_ = v_names
+	_ = v_needs_paths
+	_ = v_operation
+	_ = v_operations
+	_ = v_others
+	_ = v_outputs
+	_ = v_path
+	_ = v_paths
+	_ = v_required
+	_ = v_restricted
+	_ = v_right
+	_ = v_row
+	_ = v_shared
+	_ = v_signature
+	_ = v_single
+	_ = v_source
+	_ = v_spec
+	_ = v_specs
+	_ = v_text_signature
+	_ = v_trace
+	_ = v_used
+	_ = v_visible
+	_ = v_wiring
+	v_specs = MutableArray()
+	v_declarative = coreGet(v_logical, "declarative", false)
+	if coreTruthy(v_declarative) {
+	// empty
+	} else {
+		return v_specs, nil
+	}
+	v_allowed = coreGet(v_bindings, "rewrites", nil)
+	v_approved = coreGet(v_allowed, v_kind, nil)
+	v_enabled = _core_eq(v_approved, true)
+	if coreTruthy(v_enabled) {
+	// empty
+	} else {
+		return v_specs, nil
+	}
+	v_paths = coreGet(v_bindings, "paths", nil)
+	v_restricted = _core_is_not_none(v_paths)
+	if coreTruthy(v_restricted) {
+		return v_specs, nil
+	} else {
+	// empty
+	}
+	v_required = coreGet(v_limits, "requiredPaths", nil)
+	v_needs_paths = _core_truthy(v_required)
+	if coreTruthy(v_needs_paths) {
+		return v_specs, nil
+	} else {
+	// empty
+	}
+	v_operations = coreGet(v_logical, "operations", nil)
+	v_count = _core_len(v_operations)
+	v_fuse = _core_eq(v_kind, "fuse")
+	if coreTruthy(v_fuse) {
+		v_multi = _core_gt(v_count, 1)
+		if coreTruthy(v_multi) {
+		// empty
+		} else {
+			return v_specs, nil
+		}
+	} else {
+		v_single = _core_eq(v_count, 1)
+		if coreTruthy(v_single) {
+		// empty
+		} else {
+			return v_specs, nil
+		}
+	}
+	v_wiring = MutableArray()
+	v_used = Object()
+	for _, v_operation = range coreIter(v_operations) {
+		v_path = coreGet(v_operation, "path", nil)
+		v_signature = coreGet(v_operation, "signature", nil)
+		v_mapping = coreGet(v_operation, "bindings", nil)
+		v_names = _core_map_keys(v_mapping)
+		for _, v_name = range coreIter(v_names) {
+			v_source = coreGet(v_mapping, v_name, nil)
+			if err := coreSet(v_used, v_source, true); err != nil { return nil, err }
+		}
+		v_row = MutableArray()
+		v_row = coreAppend(v_row, v_path)
+		v_row = coreAppend(v_row, v_signature)
+		v_row = coreAppend(v_row, v_mapping)
+		v_wiring = coreAppend(v_wiring, v_row)
+	}
+	v_contract = coreGet(v_logical, "signature", nil)
+	{ v, err := parse_signature(v_contract); if err != nil { return nil, err }; v_signature = v }
+	v_configured = coreGet(v_signature, "input_fields", nil)
+	v_visible = MutableArray()
+	v_identity = Object()
+	for _, v_field = range coreIter(v_configured) {
+		v_name = coreGet(v_field, "name", nil)
+		v_shared = _core_map_contains(v_used, v_name)
+		if coreTruthy(v_shared) {
+			v_visible = coreAppend(v_visible, v_field)
+			if err := coreSet(v_identity, v_name, v_name); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+	}
+	v_has_inputs = _core_truthy(v_visible)
+	if coreTruthy(v_has_inputs) {
+	// empty
+	} else {
+		return v_specs, nil
+	}
+	v_description = coreGet(v_signature, "description", "")
+	v_instruction = "Use the original task definition below. Return only your assigned output fields."
+	if coreTruthy(v_fuse) {
+		v_instruction = "Perform these steps in order using the specified input bindings."
+	} else {
+	// empty
+	}
+	v_trace = _core_json_stable_stringify(v_wiring)
+	v_detail = _core_string_format("{}\n{}", v_instruction, v_trace)
+	v_described = _core_truthy(v_description)
+	if coreTruthy(v_described) {
+		v_detail = _core_string_format("{}\n{}", v_description, v_detail)
+	} else {
+	// empty
+	}
+	v_text_signature = Object()
+	if err := coreSet(v_text_signature, "input_fields", v_visible); err != nil { return nil, err }
+	if err := coreSet(v_text_signature, "description", v_detail); err != nil { return nil, err }
+	v_outputs = coreGet(v_signature, "output_fields", nil)
+	if coreTruthy(v_fuse) {
+		if err := coreSet(v_text_signature, "output_fields", v_outputs); err != nil { return nil, err }
+		{ v, err := _flow_execution_synthetic_spec("fused", v_text_signature, v_identity); if err != nil { return nil, err }; v_spec = v }
+		v_specs = coreAppend(v_specs, v_spec)
+		return v_specs, nil
+	} else {
+	// empty
+	}
+	v_count = _core_len(v_outputs)
+	v_can_split = _core_gt(v_count, 1)
+	if coreTruthy(v_can_split) {
+	// empty
+	} else {
+		return v_specs, nil
+	}
+	v_decisions = MutableArray()
+	v_others = MutableArray()
+	for _, v_field = range coreIter(v_outputs) {
+		{ v, err := decision_field_compatible(v_field); if err != nil { return nil, err }; v_eligible = v }
+		if coreTruthy(v_eligible) {
+			v_decisions = coreAppend(v_decisions, v_field)
+		} else {
+			v_others = coreAppend(v_others, v_field)
+		}
+	}
+	v_has_decisions = _core_truthy(v_decisions)
+	v_has_others = _core_truthy(v_others)
+	v_mixed = _core_and(v_has_decisions, v_has_others)
+	if coreTruthy(v_mixed) {
+	// empty
+	} else {
+		v_decisions = MutableArray()
+		v_others = MutableArray()
+		v_first = true
+		for _, v_field = range coreIter(v_outputs) {
+			if coreTruthy(v_first) {
+				v_decisions = coreAppend(v_decisions, v_field)
+				v_first = false
+			} else {
+				v_others = coreAppend(v_others, v_field)
+			}
+		}
+	}
+	if err := coreSet(v_text_signature, "output_fields", v_decisions); err != nil { return nil, err }
+	{ v, err := _flow_execution_synthetic_spec("first", v_text_signature, v_identity); if err != nil { return nil, err }; v_left = v }
+	if err := coreSet(v_text_signature, "output_fields", v_others); err != nil { return nil, err }
+	{ v, err := _flow_execution_synthetic_spec("second", v_text_signature, v_identity); if err != nil { return nil, err }; v_right = v }
+	v_specs = coreAppend(v_specs, v_left)
+	v_specs = coreAppend(v_specs, v_right)
+	return v_specs, nil
+}
+
+func _flow_usage_rows(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_usage_rows")
+	var v_usage Value
+	var v_children Value
+	var v_key Value
+	var v_keys Value
+	var v_list Value
+	var v_object Value
+	var v_row Value
+	var v_rows Value
+	var v_value Value
+	if len(args) > 0 { v_usage = args[0] }
+	_ = v_usage
+	_ = v_children
+	_ = v_key
+	_ = v_keys
+	_ = v_list
+	_ = v_object
+	_ = v_row
+	_ = v_rows
+	_ = v_value
+	v_rows = MutableArray()
+	v_list = coreTypeIs(v_usage, "list")
+	if coreTruthy(v_list) {
+		return v_usage, nil
+	} else {
+	// empty
+	}
+	v_object = coreTypeIs(v_usage, "object")
+	if coreTruthy(v_object) {
+		v_keys = _core_map_keys(v_usage)
+		for _, v_key = range coreIter(v_keys) {
+			v_value = coreGet(v_usage, v_key, nil)
+			{ v, err := _flow_usage_rows(v_value); if err != nil { return nil, err }; v_children = v }
+			for _, v_row = range coreIter(v_children) {
+				v_rows = coreAppend(v_rows, v_row)
+			}
+		}
+	} else {
+	// empty
+	}
+	return v_rows, nil
+}
+
+func _flow_merge_usage(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_merge_usage")
+	var v_prev Value
+	var v_added Value
+	var v_after Value
+	var v_before Value
+	var v_empty Value
+	var v_next Value
+	var v_node Value
+	var v_nodes Value
+	var v_prior Value
+	var v_row Value
+	var v_rows Value
+	var v_usage Value
+	if len(args) > 0 { v_prev = args[0] }
+	_ = v_prev
+	if len(args) > 1 { v_added = args[1] }
+	_ = v_added
+	_ = v_after
+	_ = v_before
+	_ = v_empty
+	_ = v_next
+	_ = v_node
+	_ = v_nodes
+	_ = v_prior
+	_ = v_row
+	_ = v_rows
+	_ = v_usage
+	v_empty = Object()
+	v_usage = _core_map_merge(v_empty, v_prev)
+	v_nodes = _core_map_keys(v_added)
+	for _, v_node = range coreIter(v_nodes) {
+		v_rows = MutableArray()
+		v_before = coreGet(v_prev, v_node, nil)
+		{ v, err := _flow_usage_rows(v_before); if err != nil { return nil, err }; v_prior = v }
+		for _, v_row = range coreIter(v_prior) {
+			v_rows = coreAppend(v_rows, v_row)
+		}
+		v_after = coreGet(v_added, v_node, nil)
+		{ v, err := _flow_usage_rows(v_after); if err != nil { return nil, err }; v_next = v }
+		for _, v_row = range coreIter(v_next) {
+			v_rows = coreAppend(v_rows, v_row)
+		}
+		if err := coreSet(v_usage, v_node, v_rows); err != nil { return nil, err }
+	}
+	return v_usage, nil
+}
+
+func _flow_node_progress(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_node_progress")
+	var v_flow Value
+	var v_prepared Value
+	var v_status Value
+	var v_started Value
+	var v_count Value
+	var v_direct Value
+	var v_duration Value
+	var v_event Value
+	var v_identity Value
+	var v_item Value
+	var v_model Value
+	var v_named Value
+	var v_negated Value
+	var v_now Value
+	var v_options Value
+	var v_path Value
+	var v_program Value
+	var v_route Value
+	var v_rows Value
+	var v_running Value
+	var v_snake Value
+	var v_tokens Value
+	var v_total Value
+	var v_turn Value
+	var v_usage Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_prepared = args[1] }
+	_ = v_prepared
+	if len(args) > 2 { v_status = args[2] }
+	_ = v_status
+	if len(args) > 3 { v_started = args[3] }
+	_ = v_started
+	_ = v_count
+	_ = v_direct
+	_ = v_duration
+	_ = v_event
+	_ = v_identity
+	_ = v_item
+	_ = v_model
+	_ = v_named
+	_ = v_negated
+	_ = v_now
+	_ = v_options
+	_ = v_path
+	_ = v_program
+	_ = v_route
+	_ = v_rows
+	_ = v_running
+	_ = v_snake
+	_ = v_tokens
+	_ = v_total
+	_ = v_turn
+	_ = v_usage
+	v_options = coreGet(v_prepared, "options", nil)
+	v_program = coreGet(v_prepared, "program", nil)
+	v_event = Object()
+	v_path = coreGet(v_options, "executionPath", "root")
+	v_identity = coreGet(v_options, "stageIdentity", nil)
+	v_turn = coreGet(v_identity, "turn", 0)
+	v_route = coreGet(v_prepared, "route", "primary")
+	if err := coreSet(v_event, "path", v_path); err != nil { return nil, err }
+	if err := coreSet(v_event, "status", v_status); err != nil { return nil, err }
+	if err := coreSet(v_event, "turn", v_turn); err != nil { return nil, err }
+	if err := coreSet(v_event, "route", v_route); err != nil { return nil, err }
+	v_running = _core_eq(v_status, "started")
+	if coreTruthy(v_running) {
+	// empty
+	} else {
+		v_now = _core_flow_now()
+		v_negated = _core_mul(v_started, -1)
+		v_duration = _core_add(v_now, v_negated)
+		if err := coreSet(v_event, "durationMs", v_duration); err != nil { return nil, err }
+		v_usage = _core_agent_stage_usage(v_program)
+		{ v, err := _flow_usage_rows(v_usage); if err != nil { return nil, err }; v_rows = v }
+		v_total = 0
+		v_model = coreGet(v_options, "model", nil)
+		for _, v_item = range coreIter(v_rows) {
+			v_direct = coreGet(v_item, "total_tokens", 0)
+			v_direct = coreGet(v_item, "totalTokens", v_direct)
+			v_tokens = coreGet(v_item, "tokens", nil)
+			v_snake = coreGet(v_tokens, "total_tokens", v_direct)
+			v_count = coreGet(v_tokens, "totalTokens", v_snake)
+			v_total = _core_add(v_total, v_count)
+			v_model = coreGet(v_item, "model", v_model)
+		}
+		if err := coreSet(v_event, "tokens", v_total); err != nil { return nil, err }
+		v_named = _core_is_not_none(v_model)
+		if coreTruthy(v_named) {
+			if err := coreSet(v_event, "model", v_model); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+	}
+	if _, err := _flow_progress(v_flow, v_options, v_event); err != nil { return nil, err }
+	return nil, nil
+}
+
+func _flow_publish_report(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_publish_report")
+	var v_owner Value
+	var v_run Value
+	var v_options Value
+	var v_started Value
+	var v_status Value
+	var v_callback Value
+	var v_context Value
+	var v_context_snake Value
+	var v_duration Value
+	var v_empty Value
+	var v_events Value
+	var v_generate Value
+	var v_key Value
+	var v_keys Value
+	var v_negated Value
+	var v_notify Value
+	var v_now Value
+	var v_random Value
+	var v_report Value
+	var v_rows Value
+	var v_run_id Value
+	var v_snake Value
+	var v_usage Value
+	var v_value Value
+	if len(args) > 0 { v_owner = args[0] }
+	_ = v_owner
+	if len(args) > 1 { v_run = args[1] }
+	_ = v_run
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	if len(args) > 3 { v_started = args[3] }
+	_ = v_started
+	if len(args) > 4 { v_status = args[4] }
+	_ = v_status
+	_ = v_callback
+	_ = v_context
+	_ = v_context_snake
+	_ = v_duration
+	_ = v_empty
+	_ = v_events
+	_ = v_generate
+	_ = v_key
+	_ = v_keys
+	_ = v_negated
+	_ = v_notify
+	_ = v_now
+	_ = v_random
+	_ = v_report
+	_ = v_rows
+	_ = v_run_id
+	_ = v_snake
+	_ = v_usage
+	_ = v_value
+	v_empty = MutableArray()
+	v_events = coreGet(v_run, "run_events", v_empty)
+	v_usage = coreGet(v_run, "usage", nil)
+	{ v, err := _flow_usage_rows(v_usage); if err != nil { return nil, err }; v_rows = v }
+	v_now = _core_flow_now()
+	v_negated = _core_mul(v_started, -1)
+	v_duration = _core_add(v_now, v_negated)
+	v_context_snake = coreGet(v_options, "usage_context", nil)
+	v_context = coreGet(v_options, "usageContext", v_context_snake)
+	v_run_id = coreGet(v_context, "runId", nil)
+	v_generate = _core_is_none(v_run_id)
+	if coreTruthy(v_generate) {
+		v_random = _core_math_random()
+		v_run_id = _core_string_format("flow-{}-{}", v_started, v_random)
+	} else {
+	// empty
+	}
+	v_report = Object()
+	if err := coreSet(v_report, "runId", v_run_id); err != nil { return nil, err }
+	if err := coreSet(v_report, "durationMs", v_duration); err != nil { return nil, err }
+	if err := coreSet(v_report, "status", v_status); err != nil { return nil, err }
+	if err := coreSet(v_report, "events", v_events); err != nil { return nil, err }
+	if err := coreSet(v_report, "usage", v_rows); err != nil { return nil, err }
+	v_keys = MutableArray()
+	v_keys = coreAppend(v_keys, "usage")
+	v_keys = coreAppend(v_keys, "traces")
+	v_keys = coreAppend(v_keys, "chat_log")
+	v_keys = coreAppend(v_keys, "completed_state")
+	for _, v_key = range coreIter(v_keys) {
+		v_value = coreGet(v_run, v_key, nil)
+		if err := coreSet(v_owner, v_key, v_value); err != nil { return nil, err }
+	}
+	if err := coreSet(v_owner, "last_run_report", v_report); err != nil { return nil, err }
+	v_snake = coreGet(v_options, "on_run", nil)
+	v_callback = coreGet(v_options, "onRun", v_snake)
+	v_notify = _core_is_not_none(v_callback)
+	if coreTruthy(v_notify) {
+		if _, err := _core_object_call_method(v_callback, "call", v_report); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
+func _flow_execution_synthetic_spec(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_synthetic_spec")
+	var v_name Value
+	var v_signature Value
+	var v_bindings Value
+	var v_decision Value
+	var v_field Value
+	var v_fields Value
+	var v_internal Value
+	var v_output Value
+	var v_outputs Value
+	var v_spec Value
+	var v_text Value
+	if len(args) > 0 { v_name = args[0] }
+	_ = v_name
+	if len(args) > 1 { v_signature = args[1] }
+	_ = v_signature
+	if len(args) > 2 { v_bindings = args[2] }
+	_ = v_bindings
+	_ = v_decision
+	_ = v_field
+	_ = v_fields
+	_ = v_internal
+	_ = v_output
+	_ = v_outputs
+	_ = v_spec
+	_ = v_text
+	v_spec = Object()
+	{ v, err := signature_to_string(v_signature); if err != nil { return nil, err }; v_text = v }
+	{ v, err := decision_signature_compatible(v_signature); if err != nil { return nil, err }; v_decision = v }
+	v_outputs = coreGet(v_signature, "output_fields", nil)
+	v_fields = MutableArray()
+	for _, v_output = range coreIter(v_outputs) {
+		v_internal = coreGet(v_output, "is_internal", false)
+		if coreTruthy(v_internal) {
+		// empty
+		} else {
+			v_field = coreGet(v_output, "name", nil)
+			v_fields = coreAppend(v_fields, v_field)
+		}
+	}
+	if err := coreSet(v_spec, "name", v_name); err != nil { return nil, err }
+	if err := coreSet(v_spec, "signature", v_text); err != nil { return nil, err }
+	if err := coreSet(v_spec, "bindings", v_bindings); err != nil { return nil, err }
+	if err := coreSet(v_spec, "outputs", v_fields); err != nil { return nil, err }
+	if err := coreSet(v_spec, "pinned", false); err != nil { return nil, err }
+	if err := coreSet(v_spec, "decisionEligible", v_decision); err != nil { return nil, err }
+	return v_spec, nil
+}
+
+func _flow_execution_synthetic_targets(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_synthetic_targets")
+	var v_specs Value
+	var v_name Value
+	var v_path Value
+	var v_spec Value
+	var v_targets Value
+	if len(args) > 0 { v_specs = args[0] }
+	_ = v_specs
+	_ = v_name
+	_ = v_path
+	_ = v_spec
+	_ = v_targets
+	v_targets = Object()
+	for _, v_spec = range coreIter(v_specs) {
+		v_name = coreGet(v_spec, "name", nil)
+		v_path = _core_string_format("root/{}", v_name)
+		if err := coreSet(v_targets, v_path, v_spec); err != nil { return nil, err }
+	}
+	return v_targets, nil
 }
 
 func _flow_record_child_chat_log(args ...Value) (Value, error) {
@@ -120569,14 +125362,114 @@ func _flow_record_child_chat_log(args ...Value) (Value, error) {
 	return v_chat_log, nil
 }
 
+func _flow_execution_synthetic_forward(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_synthetic_forward")
+	var v_owner Value
+	var v_client Value
+	var v_input Value
+	var v_options Value
+	var v_specs Value
+	var v_base Value
+	var v_bindings Value
+	var v_count Value
+	var v_error Value
+	var v_field Value
+	var v_fields Value
+	var v_flow Value
+	var v_last Value
+	var v_name Value
+	var v_node Value
+	var v_output Value
+	var v_path Value
+	var v_program Value
+	var v_projection Value
+	var v_single Value
+	var v_sources Value
+	var v_spec Value
+	var v_step Value
+	if len(args) > 0 { v_owner = args[0] }
+	_ = v_owner
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_input = args[2] }
+	_ = v_input
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	if len(args) > 4 { v_specs = args[4] }
+	_ = v_specs
+	_ = v_base
+	_ = v_bindings
+	_ = v_count
+	_ = v_error
+	_ = v_field
+	_ = v_fields
+	_ = v_flow
+	_ = v_last
+	_ = v_name
+	_ = v_node
+	_ = v_output
+	_ = v_path
+	_ = v_program
+	_ = v_projection
+	_ = v_single
+	_ = v_sources
+	_ = v_spec
+	_ = v_step
+	v_base = coreGet(v_owner, "options", nil)
+	{ v, err := _flow_factory(v_base); if err != nil { return nil, err }; v_flow = v }
+	v_projection = Object()
+	v_last = ""
+	for _, v_spec = range coreIter(v_specs) {
+		v_name = coreGet(v_spec, "name", nil)
+		v_program = coreGet(v_spec, "program", nil)
+		v_bindings = coreGet(v_spec, "bindings", nil)
+		v_node = Object()
+		if err := coreSet(v_node, "bindings", v_bindings); err != nil { return nil, err }
+		{ v, err := _flow_step("execute", v_name, v_program, v_node); if err != nil { return nil, err }; v_step = v }
+		if _, err := _flow_add_step(v_flow, v_step); err != nil { return nil, err }
+		v_fields = coreGet(v_spec, "outputs", nil)
+		for _, v_field = range coreIter(v_fields) {
+			v_path = _core_string_format("{}Result.{}", v_name, v_field)
+			v_sources = MutableArray()
+			v_sources = coreAppend(v_sources, v_path)
+			if err := coreSet(v_projection, v_field, v_sources); err != nil { return nil, err }
+		}
+		v_last = v_name
+	}
+	v_count = _core_len(v_specs)
+	v_single = _core_eq(v_count, 1)
+	if coreTruthy(v_single) {
+		if _, err := _flow_returns_node(v_flow, v_last); err != nil { return nil, err }
+	} else {
+		if _, err := _flow_set_returns(v_flow, v_projection); err != nil { return nil, err }
+	}
+	v_output = Object()
+	{
+		__flow, __err := func() (coreFlow, error) {
+			{ v, err := _flow_forward(v_flow, v_client, v_input, v_options); if err != nil { return coreFlow{}, err }; v_output = v }
+			return coreFlow{}, nil
+		}()
+		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+		if __err != nil {
+			v_error = errorValue(__err)
+			if _, err := _flow_execution_adopt_report(v_owner, v_flow); err != nil { return nil, err }
+			return nil, asError(v_error)
+		}
+	}
+	if _, err := _flow_execution_adopt_report(v_owner, v_flow); err != nil { return nil, err }
+	return v_output, nil
+}
+
 func _flow_record_child_usage(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_record_child_usage")
 	var v_flow Value
 	var v_node Value
 	var v_program Value
+	var v_addition Value
 	var v_child_usage Value
 	var v_empty_map Value
 	var v_has_usage Value
+	var v_previous Value
 	var v_usage Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
@@ -120584,16 +125477,21 @@ func _flow_record_child_usage(args ...Value) (Value, error) {
 	_ = v_node
 	if len(args) > 2 { v_program = args[2] }
 	_ = v_program
+	_ = v_addition
 	_ = v_child_usage
 	_ = v_empty_map
 	_ = v_has_usage
+	_ = v_previous
 	_ = v_usage
 	v_empty_map = Object()
-	v_usage = coreGet(v_flow, "usage", v_empty_map)
+	v_previous = coreGet(v_flow, "usage", v_empty_map)
+	v_usage = v_previous
 	v_child_usage = _core_agent_stage_usage(v_program)
 	v_has_usage = _core_truthy(v_child_usage)
 	if coreTruthy(v_has_usage) {
-		if _, err := _flow_append_usage(v_usage, v_node, v_child_usage); err != nil { return nil, err }
+		v_addition = Object()
+		if err := coreSet(v_addition, v_node, v_child_usage); err != nil { return nil, err }
+		{ v, err := _flow_merge_usage(v_previous, v_addition); if err != nil { return nil, err }; v_usage = v }
 	} else {
 	// empty
 	}
@@ -120636,377 +125534,31 @@ func _flow_record_child_traces(args ...Value) (Value, error) {
 	return v_traces, nil
 }
 
-func _flow_bindings(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_bindings")
-	var v_step Value
-	var v_state Value
-	var v_bound Value
-	var v_carry Value
-	var v_empty Value
-	var v_fields Value
-	var v_inputs Value
+func _flow_execution_adopt_report(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execution_adopt_report")
+	var v_owner Value
+	var v_flow Value
 	var v_key Value
 	var v_keys Value
-	var v_missing Value
-	var v_options Value
-	var v_path Value
-	var v_revision Value
 	var v_value Value
-	if len(args) > 0 { v_step = args[0] }
-	_ = v_step
-	if len(args) > 1 { v_state = args[1] }
-	_ = v_state
-	_ = v_bound
-	_ = v_carry
-	_ = v_empty
-	_ = v_fields
-	_ = v_inputs
+	if len(args) > 0 { v_owner = args[0] }
+	_ = v_owner
+	if len(args) > 1 { v_flow = args[1] }
+	_ = v_flow
 	_ = v_key
 	_ = v_keys
-	_ = v_missing
-	_ = v_options
-	_ = v_path
-	_ = v_revision
 	_ = v_value
-	v_options = coreGet(v_step, "options", nil)
-	v_inputs = coreGet(v_options, "_itemInput", v_state)
-	v_fields = coreGet(v_options, "fields", nil)
-	v_bound = _core_is_not_none(v_fields)
-	if coreTruthy(v_bound) {
-		{ v, err := _flow_project_returns(v_state, v_fields); if err != nil { return nil, err }; v_inputs = v }
-	} else {
-	// empty
+	v_keys = MutableArray()
+	v_keys = coreAppend(v_keys, "usage")
+	v_keys = coreAppend(v_keys, "chat_log")
+	v_keys = coreAppend(v_keys, "traces")
+	v_keys = coreAppend(v_keys, "completed_state")
+	v_keys = coreAppend(v_keys, "last_run_report")
+	for _, v_key = range coreIter(v_keys) {
+		v_value = coreGet(v_flow, v_key, nil)
+		if err := coreSet(v_owner, v_key, v_value); err != nil { return nil, err }
 	}
-	v_carry = coreGet(v_options, "_carry", nil)
-	v_revision = _core_is_not_none(v_carry)
-	if coreTruthy(v_revision) {
-		v_empty = Object()
-		v_inputs = _core_map_merge(v_state, v_empty)
-		v_keys = _core_map_keys(v_carry)
-		for _, v_key = range coreIter(v_keys) {
-			v_path = coreGet(v_carry, v_key, nil)
-			{ v, err := _flow_get_path(v_state, v_path); if err != nil { return nil, err }; v_value = v }
-			v_missing = _core_is_none(v_value)
-			if coreTruthy(v_missing) {
-				_core_map_delete(v_inputs, v_key)
-			} else {
-				if err := coreSet(v_inputs, v_key, v_value); err != nil { return nil, err }
-			}
-		}
-	} else {
-	// empty
-	}
-	return v_inputs, nil
-}
-
-func _flow_execute_each(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_execute_each")
-	var v_flow Value
-	var v_step Value
-	var v_client Value
-	var v_state Value
-	var v_options Value
-	var v_batch Value
-	var v_child Value
-	var v_config Value
-	var v_context Value
-	var v_duplicate Value
-	var v_empty Value
-	var v_err Value
-	var v_fields Value
-	var v_flush Value
-	var v_full Value
-	var v_group Value
-	var v_id Value
-	var v_id_path Value
-	var v_index Value
-	var v_inputs Value
-	var v_integer Value
-	var v_item Value
-	var v_item_id Value
-	var v_items Value
-	var v_job Value
-	var v_jobs Value
-	var v_key Value
-	var v_label Value
-	var v_last Value
-	var v_limit Value
-	var v_list Value
-	var v_member Value
-	var v_name Value
-	var v_next Value
-	var v_nonempty Value
-	var v_number Value
-	var v_opts Value
-	var v_out Value
-	var v_output Value
-	var v_outputs Value
-	var v_parallel Value
-	var v_positive Value
-	var v_remaining Value
-	var v_result Value
-	var v_row Value
-	var v_rows Value
-	var v_seen Value
-	var v_settings Value
-	var v_size Value
-	var v_source Value
-	var v_spec Value
-	var v_turns Value
-	var v_usable Value
-	var v_valid Value
-	var v_whole Value
-	if len(args) > 0 { v_flow = args[0] }
-	_ = v_flow
-	if len(args) > 1 { v_step = args[1] }
-	_ = v_step
-	if len(args) > 2 { v_client = args[2] }
-	_ = v_client
-	if len(args) > 3 { v_state = args[3] }
-	_ = v_state
-	if len(args) > 4 { v_options = args[4] }
-	_ = v_options
-	_ = v_batch
-	_ = v_child
-	_ = v_config
-	_ = v_context
-	_ = v_duplicate
-	_ = v_empty
-	_ = v_err
-	_ = v_fields
-	_ = v_flush
-	_ = v_full
-	_ = v_group
-	_ = v_id
-	_ = v_id_path
-	_ = v_index
-	_ = v_inputs
-	_ = v_integer
-	_ = v_item
-	_ = v_item_id
-	_ = v_items
-	_ = v_job
-	_ = v_jobs
-	_ = v_key
-	_ = v_label
-	_ = v_last
-	_ = v_limit
-	_ = v_list
-	_ = v_member
-	_ = v_name
-	_ = v_next
-	_ = v_nonempty
-	_ = v_number
-	_ = v_opts
-	_ = v_out
-	_ = v_output
-	_ = v_outputs
-	_ = v_parallel
-	_ = v_positive
-	_ = v_remaining
-	_ = v_result
-	_ = v_row
-	_ = v_rows
-	_ = v_seen
-	_ = v_settings
-	_ = v_size
-	_ = v_source
-	_ = v_spec
-	_ = v_turns
-	_ = v_usable
-	_ = v_valid
-	_ = v_whole
-	v_name = coreGet(v_step, "name", nil)
-	v_config = coreGet(v_step, "options", nil)
-	v_spec = coreGet(v_config, "each", nil)
-	v_limit = coreGet(v_spec, "concurrency", 4)
-	v_number = coreTypeIs(v_limit, "number")
-	v_valid = false
-	if coreTruthy(v_number) {
-		v_whole = _core_math_floor(v_limit)
-		v_integer = _core_eq(v_whole, v_limit)
-		v_positive = _core_gte(v_whole, 1)
-		v_valid = _core_and(v_integer, v_positive)
-	} else {
-	// empty
-	}
-	if coreTruthy(v_valid) {
-	// empty
-	} else {
-		v_err = _core_runtime_error("Expected positive integer concurrency")
-		return nil, asError(v_err)
-	}
-	v_source = coreGet(v_spec, "items", nil)
-	{ v, err := _flow_get_path(v_state, v_source); if err != nil { return nil, err }; v_items = v }
-	v_list = coreTypeIs(v_items, "list")
-	if coreTruthy(v_list) {
-	// empty
-	} else {
-		v_err = _core_runtime_error("executeEach expected a list")
-		return nil, asError(v_err)
-	}
-	v_id_path = coreGet(v_spec, "id", nil)
-	v_fields = coreGet(v_spec, "input", nil)
-	v_seen = Object()
-	v_jobs = MutableArray()
-	v_turns = coreGet(v_flow, "node_turns", nil)
-	v_next = coreGet(v_turns, v_name, 0)
-	v_empty = Object()
-	for _, v_item = range coreIter(v_items) {
-		v_context = Object()
-		if err := coreSet(v_context, "item", v_item); err != nil { return nil, err }
-		if err := coreSet(v_context, "state", v_state); err != nil { return nil, err }
-		{ v, err := _flow_get_path(v_context, v_id_path); if err != nil { return nil, err }; v_id = v }
-		v_label = coreTypeIs(v_id, "string")
-		v_nonempty = _core_truthy(v_id)
-		v_usable = _core_and(v_label, v_nonempty)
-		if coreTruthy(v_usable) {
-			v_duplicate = _core_map_contains(v_seen, v_id)
-			v_usable = _core_not(v_duplicate)
-		} else {
-		// empty
-		}
-		if coreTruthy(v_usable) {
-		// empty
-		} else {
-			v_err = _core_runtime_error("executeEach requires unique non-empty string IDs")
-			return nil, asError(v_err)
-		}
-		if err := coreSet(v_seen, v_id, true); err != nil { return nil, err }
-		{ v, err := _flow_project_returns(v_context, v_fields); if err != nil { return nil, err }; v_inputs = v }
-		v_child = _core_map_merge(v_step, v_empty)
-		v_opts = _core_map_merge(v_config, v_empty)
-		_core_map_delete(v_opts, "each")
-		if err := coreSet(v_opts, "_itemInput", v_inputs); err != nil { return nil, err }
-		if err := coreSet(v_opts, "_itemId", v_id); err != nil { return nil, err }
-		if err := coreSet(v_opts, "_itemTurn", v_next); err != nil { return nil, err }
-		v_next = _core_add(v_next, 1)
-		if err := coreSet(v_child, "options", v_opts); err != nil { return nil, err }
-		v_jobs = coreAppend(v_jobs, v_child)
-	}
-	if err := coreSet(v_turns, v_name, v_next); err != nil { return nil, err }
-	v_remaining = _core_len(v_jobs)
-	v_batch = MutableArray()
-	v_rows = MutableArray()
-	for _, v_job = range coreIter(v_jobs) {
-		v_batch = coreAppend(v_batch, v_job)
-		v_remaining = _core_add(v_remaining, -1)
-		v_size = _core_len(v_batch)
-		v_full = _core_gte(v_size, v_limit)
-		v_last = _core_eq(v_remaining, 0)
-		v_flush = _core_or(v_full, v_last)
-		if coreTruthy(v_flush) {
-			v_group = Object()
-			if err := coreSet(v_group, "steps", v_batch); err != nil { return nil, err }
-			{ v, err := _flow_step("parallel", v_name, nil, v_group); if err != nil { return nil, err }; v_parallel = v }
-			{ v, err := _flow_execute_step(v_flow, v_parallel, v_empty, v_client, v_state, v_options); if err != nil { return nil, err }; v_result = v }
-			v_outputs = coreGet(v_result, "_parallelResults", nil)
-			v_index = 0
-			for _, v_member = range coreIter(v_batch) {
-				v_settings = coreGet(v_member, "options", nil)
-				v_item_id = coreGet(v_settings, "_itemId", nil)
-				v_output = _core_list_get(v_outputs, v_index, nil)
-				v_row = Object()
-				if err := coreSet(v_row, "id", v_item_id); err != nil { return nil, err }
-				if err := coreSet(v_row, "output", v_output); err != nil { return nil, err }
-				v_rows = coreAppend(v_rows, v_row)
-				v_index = _core_add(v_index, 1)
-			}
-			v_batch = MutableArray()
-			if _, err := _flow_check_abort(v_options, v_name); err != nil { return nil, err }
-		} else {
-		// empty
-		}
-	}
-	v_out = _core_map_merge(v_state, v_empty)
-	v_key = _core_string_format("{}Result", v_name)
-	if err := coreSet(v_out, v_key, v_rows); err != nil { return nil, err }
-	return v_out, nil
-}
-
-func _flow_event(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_event")
-	var v_options Value
-	var v_name Value
-	var v_status Value
-	var v_event Value
-	var v_parent Value
-	var v_path Value
-	if len(args) > 0 { v_options = args[0] }
-	_ = v_options
-	if len(args) > 1 { v_name = args[1] }
-	_ = v_name
-	if len(args) > 2 { v_status = args[2] }
-	_ = v_status
-	_ = v_event
-	_ = v_parent
-	_ = v_path
-	v_parent = coreGet(v_options, "execution_path", "root")
-	v_parent = coreGet(v_options, "executionPath", v_parent)
-	v_path = _core_string_format("{}/{}", v_parent, v_name)
-	v_event = Object()
-	if err := coreSet(v_event, "path", v_path); err != nil { return nil, err }
-	if err := coreSet(v_event, "status", v_status); err != nil { return nil, err }
-	return v_event, nil
-}
-
-func _flow_complete_event(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_complete_event")
-	var v_event Value
-	var v_program Value
-	var v_count Value
-	var v_flat Value
-	var v_list Value
-	var v_model Value
-	var v_named Value
-	var v_nested Value
-	var v_row Value
-	var v_rows Value
-	var v_tokens Value
-	var v_total Value
-	if len(args) > 0 { v_event = args[0] }
-	_ = v_event
-	if len(args) > 1 { v_program = args[1] }
-	_ = v_program
-	_ = v_count
-	_ = v_flat
-	_ = v_list
-	_ = v_model
-	_ = v_named
-	_ = v_nested
-	_ = v_row
-	_ = v_rows
-	_ = v_tokens
-	_ = v_total
-	v_rows = _core_agent_stage_usage(v_program)
-	v_nested = coreTypeIs(v_rows, "object")
-	if coreTruthy(v_nested) {
-		v_flat = MutableArray()
-		{ v, err := _flow_collect_usage(v_rows, v_flat); if err != nil { return nil, err }; v_rows = v }
-	} else {
-	// empty
-	}
-	v_list = coreTypeIs(v_rows, "list")
-	if coreTruthy(v_list) {
-		v_total = 0
-		for _, v_row = range coreIter(v_rows) {
-			v_tokens = coreGet(v_row, "tokens", v_row)
-			v_count = coreGet(v_tokens, "total_tokens", 0)
-			v_count = coreGet(v_tokens, "totalTokens", v_count)
-			v_total = _core_add(v_total, v_count)
-			v_model = coreGet(v_row, "model", "")
-			v_named = _core_truthy(v_model)
-			if coreTruthy(v_named) {
-				if err := coreSet(v_event, "model", v_model); err != nil { return nil, err }
-			} else {
-			// empty
-			}
-		}
-		if err := coreSet(v_event, "tokens", v_total); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	return v_event, nil
+	return nil, nil
 }
 
 func _flow_prepare_program_node(args ...Value) (Value, error) {
@@ -121027,10 +125579,12 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	var v_abort_node_snake Value
 	var v_abort_now Value
 	var v_abort_this_node Value
-	var v_assignment Value
+	var v_any_decision Value
+	var v_any_model Value
 	var v_base_options Value
-	var v_base_path Value
-	var v_candidate Value
+	var v_bindings Value
+	var v_carried Value
+	var v_carry_inputs Value
 	var v_child_scope Value
 	var v_choice Value
 	var v_component_id Value
@@ -121039,29 +125593,38 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	var v_controlled Value
 	var v_controller Value
 	var v_counting Value
-	var v_deciding Value
 	var v_decision Value
+	var v_decision_applied Value
+	var v_decision_declined Value
 	var v_decision_map Value
 	var v_decision_map_snake Value
-	var v_default_decision Value
+	var v_decision_route Value
 	var v_defaults Value
 	var v_different_service Value
 	var v_empty_map Value
+	var v_encoded Value
+	var v_explicit_model Value
+	var v_explicit_routing Value
+	var v_fallback Value
+	var v_false_route Value
 	var v_free Value
 	var v_free_model Value
 	var v_free_service Value
 	var v_generator Value
+	var v_has_carry_inputs Value
 	var v_has_choice Value
 	var v_has_context Value
 	var v_has_decision Value
 	var v_has_run_id Value
 	var v_has_trace_label Value
 	var v_identity Value
-	var v_identity_stream Value
 	var v_inputs Value
+	var v_is_terminal Value
 	var v_item Value
 	var v_item_id Value
+	var v_item_pattern Value
 	var v_kind Value
+	var v_model_choice Value
 	var v_model_map Value
 	var v_model_map_snake Value
 	var v_model_pin Value
@@ -121071,14 +125634,14 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	var v_node_client Value
 	var v_node_path Value
 	var v_node_turns Value
-	var v_pinned Value
+	var v_pattern_path Value
+	var v_pattern_root Value
+	var v_pattern_set Value
 	var v_pins Value
 	var v_policy Value
 	var v_policy_text Value
 	var v_prepared Value
 	var v_program Value
-	var v_progress Value
-	var v_resolved Value
 	var v_route Value
 	var v_route_key Value
 	var v_route_parent Value
@@ -121087,18 +125650,20 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	var v_run_id Value
 	var v_runtime_base Value
 	var v_runtime_options Value
+	var v_sample_snake Value
 	var v_samples Value
-	var v_selected Value
 	var v_service_pin Value
 	var v_single Value
 	var v_sink Value
 	var v_step_options Value
+	var v_step_pinned Value
 	var v_stream Value
-	var v_stream_identity Value
 	var v_terminal Value
 	var v_trace_label Value
 	var v_trace_label_in Value
 	var v_turn Value
+	var v_unset Value
+	var v_wired Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
 	if len(args) > 1 { v_step = args[1] }
@@ -121120,10 +125685,12 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	_ = v_abort_node_snake
 	_ = v_abort_now
 	_ = v_abort_this_node
-	_ = v_assignment
+	_ = v_any_decision
+	_ = v_any_model
 	_ = v_base_options
-	_ = v_base_path
-	_ = v_candidate
+	_ = v_bindings
+	_ = v_carried
+	_ = v_carry_inputs
 	_ = v_child_scope
 	_ = v_choice
 	_ = v_component_id
@@ -121132,29 +125699,38 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	_ = v_controlled
 	_ = v_controller
 	_ = v_counting
-	_ = v_deciding
 	_ = v_decision
+	_ = v_decision_applied
+	_ = v_decision_declined
 	_ = v_decision_map
 	_ = v_decision_map_snake
-	_ = v_default_decision
+	_ = v_decision_route
 	_ = v_defaults
 	_ = v_different_service
 	_ = v_empty_map
+	_ = v_encoded
+	_ = v_explicit_model
+	_ = v_explicit_routing
+	_ = v_fallback
+	_ = v_false_route
 	_ = v_free
 	_ = v_free_model
 	_ = v_free_service
 	_ = v_generator
+	_ = v_has_carry_inputs
 	_ = v_has_choice
 	_ = v_has_context
 	_ = v_has_decision
 	_ = v_has_run_id
 	_ = v_has_trace_label
 	_ = v_identity
-	_ = v_identity_stream
 	_ = v_inputs
+	_ = v_is_terminal
 	_ = v_item
 	_ = v_item_id
+	_ = v_item_pattern
 	_ = v_kind
+	_ = v_model_choice
 	_ = v_model_map
 	_ = v_model_map_snake
 	_ = v_model_pin
@@ -121164,14 +125740,14 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	_ = v_node_client
 	_ = v_node_path
 	_ = v_node_turns
-	_ = v_pinned
+	_ = v_pattern_path
+	_ = v_pattern_root
+	_ = v_pattern_set
 	_ = v_pins
 	_ = v_policy
 	_ = v_policy_text
 	_ = v_prepared
 	_ = v_program
-	_ = v_progress
-	_ = v_resolved
 	_ = v_route
 	_ = v_route_key
 	_ = v_route_parent
@@ -121180,18 +125756,20 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	_ = v_run_id
 	_ = v_runtime_base
 	_ = v_runtime_options
+	_ = v_sample_snake
 	_ = v_samples
-	_ = v_selected
 	_ = v_service_pin
 	_ = v_single
 	_ = v_sink
 	_ = v_step_options
+	_ = v_step_pinned
 	_ = v_stream
-	_ = v_stream_identity
 	_ = v_terminal
 	_ = v_trace_label
 	_ = v_trace_label_in
 	_ = v_turn
+	_ = v_unset
+	_ = v_wired
 	v_empty_map = Object()
 	v_name = coreGet(v_step, "name", "")
 	v_kind = coreGet(v_step, "kind", "execute")
@@ -121207,27 +125785,82 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	// empty
 	}
 	{ v, err := merge_attributed_options(v_runtime_base, v_step_options); if err != nil { return nil, err }; v_runtime_options = v }
+	v_route = "primary"
+	if coreTruthy(v_different_service) {
+		v_route = "pinned"
+	} else {
+	// empty
+	}
+	v_explicit_model = coreGet(v_step_options, "model", nil)
+	v_step_pinned = _core_is_not_none(v_explicit_model)
+	if coreTruthy(v_step_pinned) {
+		v_route = "pinned"
+	} else {
+	// empty
+	}
 	{ v, err := _flow_decision_policy(v_flow, v_options); if err != nil { return nil, err }; v_policy = v }
 	v_route_parent_snake = coreGet(v_runtime_base, "execution_path", "root")
 	v_route_parent = coreGet(v_runtime_base, "executionPath", v_route_parent_snake)
-	v_base_path = _core_string_format("{}/{}", v_route_parent, v_name)
-	v_item_id = coreGet(v_step_options, "_itemId", nil)
+	v_item_id = coreGet(v_step_options, "_ax_flow_item_id", nil)
 	v_item = _core_is_not_none(v_item_id)
 	if coreTruthy(v_item) {
-		v_route_parent = _core_string_format("{}/items/{}", v_route_parent, v_item_id)
+		v_encoded = _core_url_encode_component(v_item_id)
+		v_route_parent = _core_string_format("{}/items/{}", v_route_parent, v_encoded)
 	} else {
 	// empty
 	}
 	v_route_key = _core_string_format("{}/{}", v_route_parent, v_name)
 	v_model_map_snake = coreGet(v_options, "node_models", v_empty_map)
 	v_model_map = coreGet(v_options, "nodeModels", v_model_map_snake)
-	v_assignment = coreGet(v_model_map, v_base_path, nil)
-	v_choice = coreGet(v_model_map, v_route_key, v_assignment)
+	v_choice = coreGet(v_model_map, v_route_key, nil)
+	v_item_pattern = coreGet(v_runtime_base, "_ax_flow_item_pattern", nil)
+	v_pattern_set = _core_is_not_none(v_item_pattern)
+	if coreTruthy(v_item) {
+		v_pattern_root = coreGet(v_runtime_base, "executionPath", v_route_parent_snake)
+		v_item_pattern = _core_string_format("{}/items/{}", v_pattern_root, "{id}")
+		v_pattern_set = true
+	} else {
+	// empty
+	}
+	if coreTruthy(v_pattern_set) {
+		v_pattern_path = _core_string_format("{}/{}", v_item_pattern, v_name)
+		v_choice = coreGet(v_model_map, v_route_key, nil)
+		v_fallback = coreGet(v_model_map, v_pattern_path, nil)
+		v_unset = _core_is_none(v_choice)
+		if coreTruthy(v_unset) {
+			v_choice = v_fallback
+		} else {
+		// empty
+		}
+		if err := coreSet(v_runtime_options, "_ax_flow_item_pattern", v_pattern_path); err != nil { return nil, err }
+	} else {
+	// empty
+	}
 	v_decision_map_snake = coreGet(v_options, "node_decision_models", v_empty_map)
 	v_decision_map = coreGet(v_options, "nodeDecisionModels", v_decision_map_snake)
-	v_default_decision = coreGet(v_decision_map, v_base_path, nil)
-	v_decision = coreGet(v_decision_map, v_route_key, v_default_decision)
-	v_has_choice = coreTypeIs(v_choice, "string")
+	v_decision = coreGet(v_decision_map, v_route_key, nil)
+	if coreTruthy(v_pattern_set) {
+		v_pattern_path = _core_string_format("{}/{}", v_item_pattern, v_name)
+		v_fallback = coreGet(v_decision_map, v_pattern_path, nil)
+		v_unset = _core_is_none(v_decision)
+		if coreTruthy(v_unset) {
+			v_decision = v_fallback
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	v_any_model = _core_truthy(v_model_map)
+	v_any_decision = _core_truthy(v_decision_map)
+	v_explicit_routing = _core_or(v_any_model, v_any_decision)
+	if coreTruthy(v_explicit_routing) {
+		if err := coreSet(v_runtime_options, "_ax_bypass_result_cache", true); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_model_choice = coreTypeIs(v_choice, "string")
+	v_has_choice = _core_is_not_none(v_choice)
 	v_has_decision = _core_is_not_none(v_decision)
 	v_routed = _core_or(v_has_choice, v_has_decision)
 	if coreTruthy(v_routed) {
@@ -121242,10 +125875,17 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 			v_free = _core_and(v_free_model, v_free_service)
 			if coreTruthy(v_free) {
 				if coreTruthy(v_has_choice) {
-					if err := coreSet(v_runtime_options, "model", v_choice); err != nil { return nil, err }
+					if coreTruthy(v_model_choice) {
+						if err := coreSet(v_runtime_options, "model", v_choice); err != nil { return nil, err }
+					} else {
+						v_node_client = v_choice
+						{ v, err := model_options_for_service(v_runtime_options); if err != nil { return nil, err }; v_runtime_options = v }
+					}
+					v_route = "candidate"
 					v_policy = false
 				} else {
 					v_policy = v_decision
+					v_route = "decision"
 				}
 			} else {
 			// empty
@@ -121256,8 +125896,17 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	{ v, err := _flow_bindings(v_step, v_state); if err != nil { return nil, err }; v_inputs = v }
-	{ v, err := _flow_decision_options(v_program, v_inputs, v_step_options, v_runtime_options, v_policy); if err != nil { return nil, err }; v_runtime_options = v }
+	{ v, err := _flow_decision_options(v_program, v_state, v_step_options, v_runtime_options, v_policy); if err != nil { return nil, err }; v_runtime_options = v }
+	v_decision_route = _core_eq(v_route, "decision")
+	v_decision_applied = coreGet(v_runtime_options, "_ax_decision_route_applied", false)
+	v_decision_declined = _core_not(v_decision_applied)
+	v_false_route = _core_and(v_decision_route, v_decision_declined)
+	if coreTruthy(v_false_route) {
+		v_route = "primary"
+	} else {
+	// empty
+	}
+	_core_map_delete(v_runtime_options, "_ax_decision_route_applied")
 	_core_map_delete(v_runtime_options, "decisionModel")
 	_core_map_delete(v_runtime_options, "decision_model")
 	if err := coreSet(v_runtime_options, "_ax_parent_decision", v_policy); err != nil { return nil, err }
@@ -121293,14 +125942,10 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 		if err := coreSet(v_flow, "node_turns", v_node_turns); err != nil { return nil, err }
 	}
 	v_turn = coreGet(v_node_turns, v_name, 0)
-	if coreTruthy(v_item) {
-		v_turn = coreGet(v_step_options, "_itemTurn", v_turn)
-	} else {
-		v_next_turn = _core_add(v_turn, 1)
-		if err := coreSet(v_node_turns, v_name, v_next_turn); err != nil { return nil, err }
-	}
+	v_next_turn = _core_add(v_turn, 1)
+	if err := coreSet(v_node_turns, v_name, v_next_turn); err != nil { return nil, err }
 	v_identity = Object()
-	if err := coreSet(v_identity, "agentId", v_route_parent); err != nil { return nil, err }
+	if err := coreSet(v_identity, "agentId", "root"); err != nil { return nil, err }
 	if err := coreSet(v_identity, "stage", v_name); err != nil { return nil, err }
 	v_component_id = _core_string_format("flow.node.{}", v_name)
 	if err := coreSet(v_identity, "componentId", v_component_id); err != nil { return nil, err }
@@ -121340,58 +125985,38 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	}
 	v_prepared = Object()
 	if err := coreSet(v_prepared, "name", v_name); err != nil { return nil, err }
+	_core_map_delete(v_runtime_options, "ai")
+	if err := coreSet(v_prepared, "client", v_node_client); err != nil { return nil, err }
+	if err := coreSet(v_prepared, "program", v_program); err != nil { return nil, err }
+	if err := coreSet(v_prepared, "route", v_route); err != nil { return nil, err }
+	if err := coreSet(v_prepared, "options", v_runtime_options); err != nil { return nil, err }
+	v_bindings = coreGet(v_step_options, "bindings", nil)
+	{ v, err := _flow_bind_fields(v_state, v_bindings); if err != nil { return nil, err }; v_inputs = v }
+	v_inputs = coreGet(v_step_options, "_ax_flow_item_input", v_inputs)
+	v_carry_inputs = coreGet(v_step_options, "carryInputs", nil)
+	v_has_carry_inputs = _core_truthy(v_carry_inputs)
+	if coreTruthy(v_has_carry_inputs) {
+		{ v, err := _flow_bind_fields(v_state, v_carry_inputs); if err != nil { return nil, err }; v_carried = v }
+		v_inputs = _core_map_merge(v_inputs, v_carried)
+	} else {
+	// empty
+	}
 	if err := coreSet(v_prepared, "inputs", v_inputs); err != nil { return nil, err }
-	v_progress = Object()
-	if err := coreSet(v_progress, "path", v_route_key); err != nil { return nil, err }
-	if err := coreSet(v_progress, "turn", v_turn); err != nil { return nil, err }
-	if err := coreSet(v_progress, "status", "started"); err != nil { return nil, err }
-	v_route = "primary"
-	v_pinned = _core_map_contains(v_step_options, "model")
-	v_pinned = _core_or(v_pinned, v_different_service)
-	v_resolved = coreGet(v_runtime_options, "model", "")
-	v_candidate = _core_eq(v_resolved, v_choice)
-	v_selected = _core_and(v_has_choice, v_candidate)
-	if coreTruthy(v_selected) {
-		v_route = "candidate"
-	} else {
-	// empty
-	}
-	v_deciding = _core_truthy(v_policy)
-	if coreTruthy(v_deciding) {
-		v_route = "decision"
-	} else {
-	// empty
-	}
-	if coreTruthy(v_pinned) {
-		v_route = "pinned"
-	} else {
-	// empty
-	}
-	if err := coreSet(v_progress, "route", v_route); err != nil { return nil, err }
-	if err := coreSet(v_prepared, "progress", v_progress); err != nil { return nil, err }
-	v_terminal = coreGet(v_flow, "terminal", "")
-	v_identity_stream = _core_eq(v_terminal, v_name)
-	v_samples = coreGet(v_options, "sampleCount", 1)
+	v_wired = _core_is_not_none(v_bindings)
+	if err := coreSet(v_prepared, "wired", v_wired); err != nil { return nil, err }
+	v_terminal = coreGet(v_flow, "terminal_node", nil)
+	v_is_terminal = _core_eq(v_terminal, v_name)
+	v_sample_snake = coreGet(v_runtime_options, "sample_count", 1)
+	v_samples = coreGet(v_runtime_options, "sampleCount", v_sample_snake)
 	v_single = _core_eq(v_samples, 1)
-	v_stream_identity = coreGet(v_flow, "streamIdentity", false)
-	v_stream = _core_and(v_identity_stream, v_single)
-	v_stream = _core_and(v_stream, v_stream_identity)
+	v_stream = _core_and(v_is_terminal, v_single)
 	if coreTruthy(v_stream) {
-		v_sink = coreGet(v_options, "_ax_flow_sink", nil)
+		v_sink = coreGet(v_options, "_ax_flow_stream_sink", nil)
 		if err := coreSet(v_prepared, "sink", v_sink); err != nil { return nil, err }
 	} else {
 	// empty
 	}
-	_core_map_delete(v_runtime_options, "_ax_flow_sink")
-	_core_map_delete(v_runtime_options, "_itemInput")
-	_core_map_delete(v_runtime_options, "_itemId")
-	_core_map_delete(v_runtime_options, "_itemTurn")
-	_core_map_delete(v_runtime_options, "onProgress")
-	_core_map_delete(v_runtime_options, "onRun")
-	_core_map_delete(v_runtime_options, "ai")
-	if err := coreSet(v_prepared, "client", v_node_client); err != nil { return nil, err }
-	if err := coreSet(v_prepared, "program", v_program); err != nil { return nil, err }
-	if err := coreSet(v_prepared, "options", v_runtime_options); err != nil { return nil, err }
+	_core_map_delete(v_runtime_options, "_ax_flow_stream_sink")
 	return v_prepared, nil
 }
 
@@ -121406,6 +126031,7 @@ func _flow_finish_program_node(args ...Value) (Value, error) {
 	var v_out Value
 	var v_program Value
 	var v_result_key Value
+	var v_wired Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
 	if len(args) > 1 { v_prepared = args[1] }
@@ -121419,13 +126045,19 @@ func _flow_finish_program_node(args ...Value) (Value, error) {
 	_ = v_out
 	_ = v_program
 	_ = v_result_key
+	_ = v_wired
 	v_empty_map = Object()
 	v_name = coreGet(v_prepared, "name", "")
 	v_program = coreGet(v_prepared, "program", nil)
 	v_out = _core_map_merge(v_state, v_empty_map)
 	v_result_key = _core_string_format("{}Result", v_name)
 	if err := coreSet(v_out, v_result_key, v_result); err != nil { return nil, err }
-	v_out = _core_map_update(v_out, v_result)
+	v_wired = coreGet(v_prepared, "wired", false)
+	if coreTruthy(v_wired) {
+	// empty
+	} else {
+		v_out = _core_map_update(v_out, v_result)
+	}
 	if _, err := _flow_record_child_chat_log(v_flow, v_name, v_program); err != nil { return nil, err }
 	if _, err := _flow_record_child_usage(v_flow, v_name, v_program); err != nil { return nil, err }
 	if _, err := _flow_record_child_traces(v_flow, v_name, v_program); err != nil { return nil, err }
@@ -121473,22 +126105,26 @@ func _flow_forward_prepared_node(args ...Value) (Value, error) {
 	var v_prepared Value
 	var v_client Value
 	var v_state Value
-	var v_callbacks Value
-	var v_duration Value
+	var v_aborted Value
+	var v_child Value
+	var v_controller Value
 	var v_empty Value
-	var v_end Value
+	var v_empty_list Value
+	var v_error Value
 	var v_event Value
-	var v_failed_status Value
-	var v_failure Value
+	var v_events Value
 	var v_inputs Value
+	var v_node_options Value
 	var v_out Value
 	var v_program Value
 	var v_result Value
 	var v_runtime_options Value
 	var v_selected Value
 	var v_sink Value
-	var v_start Value
+	var v_started Value
+	var v_status Value
 	var v_stream Value
+	var v_stream_state Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
 	if len(args) > 1 { v_prepared = args[1] }
@@ -121497,61 +126133,415 @@ func _flow_forward_prepared_node(args ...Value) (Value, error) {
 	_ = v_client
 	if len(args) > 3 { v_state = args[3] }
 	_ = v_state
-	_ = v_callbacks
-	_ = v_duration
+	_ = v_aborted
+	_ = v_child
+	_ = v_controller
 	_ = v_empty
-	_ = v_end
+	_ = v_empty_list
+	_ = v_error
 	_ = v_event
-	_ = v_failed_status
-	_ = v_failure
+	_ = v_events
 	_ = v_inputs
+	_ = v_node_options
 	_ = v_out
 	_ = v_program
 	_ = v_result
 	_ = v_runtime_options
 	_ = v_selected
 	_ = v_sink
-	_ = v_start
+	_ = v_started
+	_ = v_status
 	_ = v_stream
+	_ = v_stream_state
 	v_program = coreGet(v_prepared, "program", nil)
 	v_runtime_options = coreGet(v_prepared, "options", nil)
 	v_selected = coreGet(v_prepared, "client", v_client)
 	v_inputs = coreGet(v_prepared, "inputs", v_state)
-	v_event = coreGet(v_prepared, "progress", nil)
 	v_empty = Object()
-	v_callbacks = coreGet(v_flow, "_callbacks", v_empty)
-	{ v, err := _core_flow_now_ms(); if err != nil { return nil, err }; v_start = v }
-	if _, err := _flow_progress(v_flow, v_callbacks, v_event); err != nil { return nil, err }
-	v_end = _core_map_merge(v_empty, v_event)
-	v_sink = coreGet(v_prepared, "sink", nil)
-	v_stream = _core_is_not_none(v_sink)
-	v_result = Object()
+	v_node_options = _core_map_merge(v_empty, v_runtime_options)
+	_core_map_delete(v_node_options, "onRun")
+	_core_map_delete(v_node_options, "on_run")
+	_core_map_delete(v_node_options, "onProgress")
+	_core_map_delete(v_node_options, "on_progress")
+	v_started = _core_flow_now()
+	if _, err := _flow_node_progress(v_flow, v_prepared, "started", v_started); err != nil { return nil, err }
+	v_out = Object()
 	{
 		__flow, __err := func() (coreFlow, error) {
-			if _, err := _flow_check_abort(v_runtime_options, "flow-node"); err != nil { return coreFlow{}, err }
+			v_sink = coreGet(v_prepared, "sink", nil)
+			v_stream = _core_is_not_none(v_sink)
+			v_result = Object()
 			if coreTruthy(v_stream) {
-				{ v, err := _core_agent_stage_streaming_forward(v_program, v_empty, v_selected, v_inputs, v_runtime_options, v_sink); if err != nil { return coreFlow{}, err }; v_result = v }
+				v_stream_state = Object()
+				{ v, err := _core_agent_stage_streaming_forward(v_program, v_stream_state, v_selected, v_inputs, v_node_options, v_sink); if err != nil { return coreFlow{}, err }; v_result = v }
 			} else {
-				{ v, err := _core_agent_stage_forward(v_program, v_selected, v_inputs, v_runtime_options); if err != nil { return coreFlow{}, err }; v_result = v }
+				{ v, err := _core_agent_stage_forward(v_program, v_selected, v_inputs, v_node_options); if err != nil { return coreFlow{}, err }; v_result = v }
+			}
+			{ v, err := _flow_finish_program_node(v_flow, v_prepared, v_result, v_state); if err != nil { return coreFlow{}, err }; v_out = v }
+			v_child = _core_flow_child_report(v_program)
+			v_empty_list = MutableArray()
+			v_events = coreGet(v_child, "events", v_empty_list)
+			for _, v_event = range coreIter(v_events) {
+				if _, err := _flow_progress(v_flow, v_runtime_options, v_event); err != nil { return coreFlow{}, err }
 			}
 			return coreFlow{}, nil
 		}()
 		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
 		if __err != nil {
-			v_failure = errorValue(__err)
-			{ v, err := _flow_failure_status(v_failure); if err != nil { return nil, err }; v_failed_status = v }
-			if err := coreSet(v_end, "status", v_failed_status); err != nil { return nil, err }
-			if _, err := _flow_progress(v_flow, v_callbacks, v_end); err != nil { return nil, err }
-			return nil, asError(v_failure)
+			v_error = errorValue(__err)
+			v_status = "failed"
+			v_controller = coreGet(v_runtime_options, "control", nil)
+			v_aborted = _core_run_control_aborted(v_controller)
+			if coreTruthy(v_aborted) {
+				v_status = "aborted"
+			} else {
+			// empty
+			}
+			if _, err := _flow_node_progress(v_flow, v_prepared, v_status, v_started); err != nil { return nil, err }
+			return nil, asError(v_error)
 		}
 	}
-	{ v, err := _flow_elapsed(v_start); if err != nil { return nil, err }; v_duration = v }
-	if err := coreSet(v_end, "durationMs", v_duration); err != nil { return nil, err }
-	if err := coreSet(v_end, "status", "completed"); err != nil { return nil, err }
-	if _, err := _flow_complete_event(v_end, v_program); err != nil { return nil, err }
-	if _, err := _flow_progress(v_flow, v_callbacks, v_end); err != nil { return nil, err }
-	{ v, err := _flow_finish_program_node(v_flow, v_prepared, v_result, v_state); if err != nil { return nil, err }; v_out = v }
+	if _, err := _flow_node_progress(v_flow, v_prepared, "completed", v_started); err != nil { return nil, err }
 	return v_out, nil
+}
+
+func _flow_each_steps(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_each_steps")
+	var v_step Value
+	var v_state Value
+	var v_bindings Value
+	var v_empty Value
+	var v_error Value
+	var v_id Value
+	var v_id_path Value
+	var v_input Value
+	var v_item Value
+	var v_item_options Value
+	var v_known Value
+	var v_label Value
+	var v_list Value
+	var v_name Value
+	var v_nonempty Value
+	var v_options Value
+	var v_path Value
+	var v_program Value
+	var v_seen Value
+	var v_steps Value
+	var v_task Value
+	var v_text Value
+	var v_unique Value
+	var v_usable Value
+	var v_valid Value
+	if len(args) > 0 { v_step = args[0] }
+	_ = v_step
+	if len(args) > 1 { v_state = args[1] }
+	_ = v_state
+	_ = v_bindings
+	_ = v_empty
+	_ = v_error
+	_ = v_id
+	_ = v_id_path
+	_ = v_input
+	_ = v_item
+	_ = v_item_options
+	_ = v_known
+	_ = v_label
+	_ = v_list
+	_ = v_name
+	_ = v_nonempty
+	_ = v_options
+	_ = v_path
+	_ = v_program
+	_ = v_seen
+	_ = v_steps
+	_ = v_task
+	_ = v_text
+	_ = v_unique
+	_ = v_usable
+	_ = v_valid
+	v_options = coreGet(v_step, "options", nil)
+	v_path = coreGet(v_options, "items", nil)
+	{ v, err := _flow_get_path(v_state, v_path); if err != nil { return nil, err }; v_list = v }
+	v_valid = coreTypeIs(v_list, "list")
+	if coreTruthy(v_valid) {
+	// empty
+	} else {
+		v_error = _core_validation_error("Expected a list of flow items")
+		return nil, asError(v_error)
+	}
+	v_seen = Object()
+	v_steps = MutableArray()
+	v_name = coreGet(v_step, "name", nil)
+	v_program = coreGet(v_step, "program", nil)
+	v_id_path = coreGet(v_options, "itemId", "id")
+	v_bindings = coreGet(v_options, "itemBindings", nil)
+	v_empty = Object()
+	for _, v_item = range coreIter(v_list) {
+		{ v, err := _flow_get_path(v_item, v_id_path); if err != nil { return nil, err }; v_id = v }
+		v_text = coreTypeIs(v_id, "string")
+		v_nonempty = _core_truthy(v_id)
+		v_label = _core_and(v_text, v_nonempty)
+		v_known = _core_map_contains(v_seen, v_id)
+		v_unique = _core_not(v_known)
+		v_usable = _core_and(v_label, v_unique)
+		if coreTruthy(v_usable) {
+		// empty
+		} else {
+			v_error = _core_validation_error("Flow item IDs must be nonempty and unique")
+			return nil, asError(v_error)
+		}
+		if err := coreSet(v_seen, v_id, true); err != nil { return nil, err }
+		{ v, err := _flow_bind_fields(v_item, v_bindings); if err != nil { return nil, err }; v_input = v }
+		v_item_options = _core_map_merge(v_empty, v_options)
+		if err := coreSet(v_item_options, "_ax_flow_item_id", v_id); err != nil { return nil, err }
+		if err := coreSet(v_item_options, "_ax_flow_item_input", v_input); err != nil { return nil, err }
+		{ v, err := _flow_step("execute", v_name, v_program, v_item_options); if err != nil { return nil, err }; v_task = v }
+		v_steps = coreAppend(v_steps, v_task)
+	}
+	return v_steps, nil
+}
+
+func _flow_execute_each(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_execute_each")
+	var v_flow Value
+	var v_step Value
+	var v_client Value
+	var v_state Value
+	var v_options Value
+	var v_batch Value
+	var v_batch_steps Value
+	var v_batches Value
+	var v_bounded Value
+	var v_call_auto Value
+	var v_call_auto_camel Value
+	var v_count Value
+	var v_dispatch_flow Value
+	var v_empty Value
+	var v_error Value
+	var v_failed Value
+	var v_failure Value
+	var v_filled Value
+	var v_flow_auto Value
+	var v_flow_auto_camel Value
+	var v_flow_options Value
+	var v_group Value
+	var v_index Value
+	var v_integer Value
+	var v_limit Value
+	var v_many Value
+	var v_name Value
+	var v_numeric Value
+	var v_offset Value
+	var v_out Value
+	var v_output Value
+	var v_parallel Value
+	var v_plan_step Value
+	var v_position Value
+	var v_positive Value
+	var v_remaining Value
+	var v_report Value
+	var v_reports Value
+	var v_result_key Value
+	var v_row Value
+	var v_rows Value
+	var v_serial Value
+	var v_step_options Value
+	var v_steps Value
+	var v_task Value
+	var v_valid Value
+	var v_whole Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_step = args[1] }
+	_ = v_step
+	if len(args) > 2 { v_client = args[2] }
+	_ = v_client
+	if len(args) > 3 { v_state = args[3] }
+	_ = v_state
+	if len(args) > 4 { v_options = args[4] }
+	_ = v_options
+	_ = v_batch
+	_ = v_batch_steps
+	_ = v_batches
+	_ = v_bounded
+	_ = v_call_auto
+	_ = v_call_auto_camel
+	_ = v_count
+	_ = v_dispatch_flow
+	_ = v_empty
+	_ = v_error
+	_ = v_failed
+	_ = v_failure
+	_ = v_filled
+	_ = v_flow_auto
+	_ = v_flow_auto_camel
+	_ = v_flow_options
+	_ = v_group
+	_ = v_index
+	_ = v_integer
+	_ = v_limit
+	_ = v_many
+	_ = v_name
+	_ = v_numeric
+	_ = v_offset
+	_ = v_out
+	_ = v_output
+	_ = v_parallel
+	_ = v_plan_step
+	_ = v_position
+	_ = v_positive
+	_ = v_remaining
+	_ = v_report
+	_ = v_reports
+	_ = v_result_key
+	_ = v_row
+	_ = v_rows
+	_ = v_serial
+	_ = v_step_options
+	_ = v_steps
+	_ = v_task
+	_ = v_valid
+	_ = v_whole
+	{ v, err := _flow_each_steps(v_step, v_state); if err != nil { return nil, err }; v_steps = v }
+	v_flow_options = coreGet(v_flow, "options", nil)
+	v_step_options = coreGet(v_step, "options", nil)
+	v_batch = coreGet(v_flow_options, "batchSize", 10)
+	v_limit = coreGet(v_step_options, "concurrency", v_batch)
+	v_numeric = coreTypeIs(v_limit, "number")
+	v_valid = false
+	if coreTruthy(v_numeric) {
+		v_integer = _core_math_floor(v_limit)
+		v_whole = _core_eq(v_integer, v_limit)
+		v_positive = _core_gte(v_limit, 1)
+		v_bounded = _core_lte(v_limit, 9007199254740991)
+		v_valid = _core_and(v_positive, v_bounded)
+		v_valid = _core_and(v_valid, v_whole)
+	} else {
+	// empty
+	}
+	if coreTruthy(v_valid) {
+	// empty
+	} else {
+		v_error = _core_validation_error("Expected positive integer concurrency")
+		return nil, asError(v_error)
+	}
+	v_flow_auto_camel = coreGet(v_flow_options, "autoParallel", true)
+	v_flow_auto = coreGet(v_flow_options, "auto_parallel", v_flow_auto_camel)
+	v_call_auto_camel = coreGet(v_options, "autoParallel", true)
+	v_call_auto = coreGet(v_options, "auto_parallel", v_call_auto_camel)
+	v_parallel = _core_and(v_flow_auto, v_call_auto)
+	if coreTruthy(v_parallel) {
+	// empty
+	} else {
+		v_limit = 1
+	}
+	v_empty = Object()
+	v_dispatch_flow = _core_map_merge(v_flow, v_empty)
+	if err := coreSet(v_dispatch_flow, "steps", v_steps); err != nil { return nil, err }
+	v_name = coreGet(v_step, "name", nil)
+	v_result_key = _core_string_format("{}Result", v_name)
+	v_rows = MutableArray()
+	v_batches = MutableArray()
+	v_group = MutableArray()
+	v_index = 0
+	for _, v_task = range coreIter(v_steps) {
+		{ v, err := _flow_plan_entry(v_task, v_index); if err != nil { return nil, err }; v_plan_step = v }
+		v_group = coreAppend(v_group, v_plan_step)
+		v_index = _core_add(v_index, 1)
+		v_count = _core_len(v_group)
+		v_filled = _core_eq(v_count, v_limit)
+		if coreTruthy(v_filled) {
+			v_batches = coreAppend(v_batches, v_group)
+			v_group = MutableArray()
+		} else {
+		// empty
+		}
+	}
+	v_remaining = _core_truthy(v_group)
+	if coreTruthy(v_remaining) {
+		v_batches = coreAppend(v_batches, v_group)
+	} else {
+	// empty
+	}
+	v_offset = 0
+	for _, v_batch_steps = range coreIter(v_batches) {
+		if _, err := _flow_check_abort(v_options, "flow-item"); err != nil { return nil, err }
+		v_count = _core_len(v_batch_steps)
+		v_many = _core_gt(v_count, 1)
+		v_reports = _core_none()
+		if coreTruthy(v_many) {
+			{ v, err := _core_flow_dispatch_group(v_dispatch_flow, v_client, v_batch_steps, v_state, v_options); if err != nil { return nil, err }; v_reports = v }
+		} else {
+		// empty
+		}
+		v_serial = _core_is_none(v_reports)
+		if coreTruthy(v_serial) {
+			for _, v_plan_step = range coreIter(v_batch_steps) {
+				if _, err := _flow_check_abort(v_options, "flow-item"); err != nil { return nil, err }
+				v_index = coreGet(v_plan_step, "stepIndex", nil)
+				v_task = _core_list_get(v_steps, v_index, nil)
+				{ v, err := _flow_execute_program_node(v_flow, v_task, v_client, v_state, v_options); if err != nil { return nil, err }; v_out = v }
+				{ v, err := _flow_each_result(v_task, v_out, v_result_key); if err != nil { return nil, err }; v_row = v }
+				v_rows = coreAppend(v_rows, v_row)
+			}
+		} else {
+			v_position = v_offset
+			v_failure = _core_none()
+			for _, v_report = range coreIter(v_reports) {
+				if _, err := _flow_absorb_worker_report(v_flow, v_report, v_options); err != nil { return nil, err }
+				v_error = coreGet(v_report, "error", nil)
+				v_failed = _core_is_not_none(v_error)
+				if coreTruthy(v_failed) {
+					v_failure = v_error
+				} else {
+					v_task = _core_list_get(v_steps, v_position, nil)
+					v_out = coreGet(v_report, "state", nil)
+					{ v, err := _flow_each_result(v_task, v_out, v_result_key); if err != nil { return nil, err }; v_row = v }
+					v_rows = coreAppend(v_rows, v_row)
+				}
+				v_position = _core_add(v_position, 1)
+			}
+			v_failed = _core_is_not_none(v_failure)
+			if coreTruthy(v_failed) {
+				v_error = _core_runtime_error(v_failure)
+				return nil, asError(v_error)
+			} else {
+			// empty
+			}
+		}
+		v_offset = _core_add(v_offset, v_count)
+	}
+	v_output = _core_map_merge(v_state, v_empty)
+	if err := coreSet(v_output, v_result_key, v_rows); err != nil { return nil, err }
+	return v_output, nil
+}
+
+func _flow_each_result(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_each_result")
+	var v_task Value
+	var v_out Value
+	var v_result_key Value
+	var v_id Value
+	var v_options Value
+	var v_result Value
+	var v_row Value
+	if len(args) > 0 { v_task = args[0] }
+	_ = v_task
+	if len(args) > 1 { v_out = args[1] }
+	_ = v_out
+	if len(args) > 2 { v_result_key = args[2] }
+	_ = v_result_key
+	_ = v_id
+	_ = v_options
+	_ = v_result
+	_ = v_row
+	v_options = coreGet(v_task, "options", nil)
+	v_id = coreGet(v_options, "_ax_flow_item_id", nil)
+	v_result = coreGet(v_out, v_result_key, nil)
+	v_row = Object()
+	if err := coreSet(v_row, "id", v_id); err != nil { return nil, err }
+	if err := coreSet(v_row, "output", v_result); err != nil { return nil, err }
+	return v_row, nil
 }
 
 func _flow_execute_step(args ...Value) (Value, error) {
@@ -121563,9 +126553,8 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	var v_state Value
 	var v_options Value
 	var v_absent Value
-	var v_arm Value
-	var v_arm_index Value
 	var v_bad_results Value
+	var v_base_path Value
 	var v_body_steps Value
 	var v_branch Value
 	var v_branch_flow Value
@@ -121576,8 +126565,8 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	var v_branch_value Value
 	var v_branch_value_default Value
 	var v_branches Value
+	var v_carry Value
 	var v_child Value
-	var v_chosen Value
 	var v_condition Value
 	var v_condition_result Value
 	var v_current Value
@@ -121587,24 +126576,22 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	var v_derived Value
 	var v_done Value
 	var v_each Value
-	var v_each_out Value
 	var v_empty_list Value
 	var v_empty_map Value
 	var v_empty_steps Value
 	var v_entry Value
 	var v_err Value
 	var v_error_message Value
+	var v_event Value
 	var v_event_payload Value
 	var v_existing_iterations Value
 	var v_failed Value
 	var v_guard Value
 	var v_guard_matches Value
+	var v_has_carry Value
 	var v_has_condition Value
 	var v_has_guard Value
 	var v_has_predicate Value
-	var v_inactive Value
-	var v_inactive_step Value
-	var v_inactive_steps Value
 	var v_index Value
 	var v_input_field Value
 	var v_input_is_list Value
@@ -121624,11 +126611,11 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	var v_key Value
 	var v_kind Value
 	var v_label Value
-	var v_listed Value
 	var v_location Value
 	var v_log Value
 	var v_mapped Value
 	var v_mapper Value
+	var v_matched Value
 	var v_matches Value
 	var v_max_iterations Value
 	var v_max_iterations_snake Value
@@ -121637,10 +126624,10 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	var v_missing_iterations Value
 	var v_missing_step Value
 	var v_name Value
-	var v_node Value
 	var v_out Value
 	var v_output_field Value
 	var v_parallel_results Value
+	var v_path Value
 	var v_plans Value
 	var v_predicate Value
 	var v_present Value
@@ -121655,14 +126642,9 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	var v_result_key Value
 	var v_results Value
 	var v_results_is_list Value
-	var v_root Value
-	var v_selected_index Value
-	var v_selection Value
 	var v_serial Value
 	var v_should_continue Value
-	var v_skip Value
 	var v_skip_guarded_step Value
-	var v_skipped Value
 	var v_step_event Value
 	var v_step_index Value
 	var v_step_options Value
@@ -121670,9 +126652,12 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	var v_too_many Value
 	var v_trace Value
 	var v_traces Value
+	var v_usage Value
+	var v_values Value
 	var v_when Value
 	var v_worker_log Value
 	var v_worker_traces Value
+	var v_worker_usage Value
 	var v_writes Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
@@ -121687,9 +126672,8 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	if len(args) > 5 { v_options = args[5] }
 	_ = v_options
 	_ = v_absent
-	_ = v_arm
-	_ = v_arm_index
 	_ = v_bad_results
+	_ = v_base_path
 	_ = v_body_steps
 	_ = v_branch
 	_ = v_branch_flow
@@ -121700,8 +126684,8 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	_ = v_branch_value
 	_ = v_branch_value_default
 	_ = v_branches
+	_ = v_carry
 	_ = v_child
-	_ = v_chosen
 	_ = v_condition
 	_ = v_condition_result
 	_ = v_current
@@ -121711,24 +126695,22 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	_ = v_derived
 	_ = v_done
 	_ = v_each
-	_ = v_each_out
 	_ = v_empty_list
 	_ = v_empty_map
 	_ = v_empty_steps
 	_ = v_entry
 	_ = v_err
 	_ = v_error_message
+	_ = v_event
 	_ = v_event_payload
 	_ = v_existing_iterations
 	_ = v_failed
 	_ = v_guard
 	_ = v_guard_matches
+	_ = v_has_carry
 	_ = v_has_condition
 	_ = v_has_guard
 	_ = v_has_predicate
-	_ = v_inactive
-	_ = v_inactive_step
-	_ = v_inactive_steps
 	_ = v_index
 	_ = v_input_field
 	_ = v_input_is_list
@@ -121748,11 +126730,11 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	_ = v_key
 	_ = v_kind
 	_ = v_label
-	_ = v_listed
 	_ = v_location
 	_ = v_log
 	_ = v_mapped
 	_ = v_mapper
+	_ = v_matched
 	_ = v_matches
 	_ = v_max_iterations
 	_ = v_max_iterations_snake
@@ -121761,10 +126743,10 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	_ = v_missing_iterations
 	_ = v_missing_step
 	_ = v_name
-	_ = v_node
 	_ = v_out
 	_ = v_output_field
 	_ = v_parallel_results
+	_ = v_path
 	_ = v_plans
 	_ = v_predicate
 	_ = v_present
@@ -121779,14 +126761,9 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	_ = v_result_key
 	_ = v_results
 	_ = v_results_is_list
-	_ = v_root
-	_ = v_selected_index
-	_ = v_selection
 	_ = v_serial
 	_ = v_should_continue
-	_ = v_skip
 	_ = v_skip_guarded_step
-	_ = v_skipped
 	_ = v_step_event
 	_ = v_step_index
 	_ = v_step_options
@@ -121794,9 +126771,12 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	_ = v_too_many
 	_ = v_trace
 	_ = v_traces
+	_ = v_usage
+	_ = v_values
 	_ = v_when
 	_ = v_worker_log
 	_ = v_worker_traces
+	_ = v_worker_usage
 	_ = v_writes
 	v_empty_map = Object()
 	v_missing_step = _core_is_none(v_step)
@@ -121807,6 +126787,9 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	}
 	v_kind = coreGet(v_step, "kind", "execute")
 	v_name = coreGet(v_step, "name", "")
+	v_base_path = coreGet(v_options, "execution_path", "root")
+	v_base_path = coreGet(v_options, "executionPath", v_base_path)
+	v_path = _core_string_format("{}/{}", v_base_path, v_name)
 	v_step_options_for_guard = coreGet(v_step, "options", v_empty_map)
 	v_guard = coreGet(v_step_options_for_guard, "guard", nil)
 	v_has_guard = _core_is_not_none(v_guard)
@@ -121814,8 +126797,10 @@ func _flow_execute_step(args ...Value) (Value, error) {
 		{ v, err := _flow_evaluate_data_predicate(v_guard, v_state, false); if err != nil { return nil, err }; v_guard_matches = v }
 		v_skip_guarded_step = _core_not(v_guard_matches)
 		if coreTruthy(v_skip_guarded_step) {
-			{ v, err := _flow_event(v_options, v_name, "skipped"); if err != nil { return nil, err }; v_skipped = v }
-			if _, err := _flow_progress(v_flow, v_options, v_skipped); err != nil { return nil, err }
+			v_event = Object()
+			if err := coreSet(v_event, "path", v_path); err != nil { return nil, err }
+			if err := coreSet(v_event, "status", "skipped"); err != nil { return nil, err }
+			if _, err := _flow_progress(v_flow, v_options, v_event); err != nil { return nil, err }
 			return v_state, nil
 		} else {
 		// empty
@@ -121834,6 +126819,13 @@ func _flow_execute_step(args ...Value) (Value, error) {
 	if err := coreSet(v_event_payload, "stepIndex", v_step_index); err != nil { return nil, err }
 	{ v, err := _program_trace_event(v_program_id, "flow_step", v_event_payload); if err != nil { return nil, err }; v_step_event = v }
 	v_traces = coreAppend(v_traces, v_step_event)
+	v_each = _core_eq(v_kind, "each")
+	if coreTruthy(v_each) {
+		{ v, err := _flow_execute_each(v_flow, v_step, v_client, v_state, v_options); if err != nil { return nil, err }; v_out = v }
+		return v_out, nil
+	} else {
+	// empty
+	}
 	v_is_map = _core_eq(v_kind, "map")
 	if coreTruthy(v_is_map) {
 		v_program = coreGet(v_step, "program", nil)
@@ -121861,49 +126853,33 @@ func _flow_execute_step(args ...Value) (Value, error) {
 		v_default_branches = MutableArray()
 		v_branches = coreGet(v_step_options, "branches", v_default_branches)
 		v_current = v_state
+		v_matched = false
 		v_branch_index = 0
-		v_selected_index = -1
-		v_branch_steps = v_default_branches
 		for _, v_branch = range coreIter(v_branches) {
 			v_when = coreGet(v_branch, "when", nil)
 			v_matches = _core_eq(v_when, v_branch_value)
 			if coreTruthy(v_matches) {
-				v_selected_index = v_branch_index
+				v_event = Object()
+				if err := coreSet(v_event, "path", v_path); err != nil { return nil, err }
+				if err := coreSet(v_event, "status", "branch"); err != nil { return nil, err }
+				if err := coreSet(v_event, "branchIndex", v_branch_index); err != nil { return nil, err }
+				if _, err := _flow_progress(v_flow, v_options, v_event); err != nil { return nil, err }
 				v_branch_steps = coreGet(v_branch, "steps", v_default_branches)
-				break
+				{ v, err := _flow_execute_nested_steps(v_flow, v_client, v_branch_steps, v_current, v_options); if err != nil { return nil, err }; v_current = v }
+				v_matched = true
 			} else {
 			// empty
 			}
 			v_branch_index = _core_add(v_branch_index, 1)
 		}
-		v_selection = Object()
-		v_root = coreGet(v_options, "execution_path", "root")
-		v_root = coreGet(v_options, "executionPath", v_root)
-		if err := coreSet(v_selection, "path", v_root); err != nil { return nil, err }
-		if err := coreSet(v_selection, "status", "branch"); err != nil { return nil, err }
-		if err := coreSet(v_selection, "branchIndex", v_selected_index); err != nil { return nil, err }
-		if _, err := _flow_progress(v_flow, v_options, v_selection); err != nil { return nil, err }
-		v_arm_index = 0
-		for _, v_arm = range coreIter(v_branches) {
-			v_inactive = _core_ne(v_arm_index, v_selected_index)
-			if coreTruthy(v_inactive) {
-				v_inactive_steps = coreGet(v_arm, "steps", v_default_branches)
-				for _, v_inactive_step = range coreIter(v_inactive_steps) {
-					v_node = coreGet(v_inactive_step, "name", "")
-					{ v, err := _flow_event(v_options, v_node, "skipped"); if err != nil { return nil, err }; v_skip = v }
-					if err := coreSet(v_skip, "tokens", 0); err != nil { return nil, err }
-					if _, err := _flow_progress(v_flow, v_options, v_skip); err != nil { return nil, err }
-				}
-			} else {
-			// empty
-			}
-			v_arm_index = _core_add(v_arm_index, 1)
-		}
-		v_chosen = _core_gte(v_selected_index, 0)
-		if coreTruthy(v_chosen) {
-			{ v, err := _flow_execute_nested_steps(v_flow, v_client, v_branch_steps, v_current, v_options); if err != nil { return nil, err }; v_current = v }
-		} else {
+		if coreTruthy(v_matched) {
 		// empty
+		} else {
+			v_event = Object()
+			if err := coreSet(v_event, "path", v_path); err != nil { return nil, err }
+			if err := coreSet(v_event, "status", "branch"); err != nil { return nil, err }
+			if err := coreSet(v_event, "branchIndex", -1); err != nil { return nil, err }
+			if _, err := _flow_progress(v_flow, v_options, v_event); err != nil { return nil, err }
 		}
 		return v_current, nil
 	} else {
@@ -121944,6 +126920,14 @@ func _flow_execute_step(args ...Value) (Value, error) {
 			}
 			if _, err := _flow_check_abort(v_options, "flow-while"); err != nil { return nil, err }
 			{ v, err := _flow_execute_nested_steps(v_flow, v_client, v_body_steps, v_current, v_options); if err != nil { return nil, err }; v_current = v }
+			v_carry = coreGet(v_step_options, "carry", nil)
+			v_has_carry = _core_truthy(v_carry)
+			if coreTruthy(v_has_carry) {
+				{ v, err := _flow_project_returns(v_current, v_carry); if err != nil { return nil, err }; v_values = v }
+				v_current = _core_map_merge(v_current, v_values)
+			} else {
+			// empty
+			}
 			v_iterations = _core_add(v_iterations, 1)
 		}
 		return v_current, nil
@@ -121995,6 +126979,14 @@ func _flow_execute_step(args ...Value) (Value, error) {
 			v_iterations = _core_add(v_iterations, 1)
 			if err := coreSet(v_current, v_iteration_key, v_iterations); err != nil { return nil, err }
 			{ v, err := _flow_execute_nested_steps(v_flow, v_client, v_body_steps, v_current, v_options); if err != nil { return nil, err }; v_current = v }
+			v_carry = coreGet(v_step_options, "carry", nil)
+			v_has_carry = _core_truthy(v_carry)
+			if coreTruthy(v_has_carry) {
+				{ v, err := _flow_project_returns(v_current, v_carry); if err != nil { return nil, err }; v_values = v }
+				v_current = _core_map_merge(v_current, v_values)
+			} else {
+			// empty
+			}
 		}
 		return v_current, nil
 	} else {
@@ -122025,7 +127017,6 @@ func _flow_execute_step(args ...Value) (Value, error) {
 				{ v, err := _flow_execute_step(v_flow, v_child, v_entry, v_client, v_branch_state, v_options); if err != nil { return nil, err }; v_branch_state = v }
 			} else {
 				v_report = _core_list_get(v_reports, v_index, nil)
-				if _, err := _flow_merge_worker(v_flow, v_options, v_report); err != nil { return nil, err }
 				v_error_message = coreGet(v_report, "error", nil)
 				v_failed = _core_is_not_none(v_error_message)
 				if coreTruthy(v_failed) {
@@ -122044,6 +127035,10 @@ func _flow_execute_step(args ...Value) (Value, error) {
 				for _, v_item = range coreIter(v_worker_log) {
 					v_log = coreAppend(v_log, v_item)
 				}
+				v_usage = coreGet(v_flow, "usage", nil)
+				v_worker_usage = coreGet(v_report, "usage", v_empty_map)
+				v_usage = _core_map_merge(v_usage, v_worker_usage)
+				if err := coreSet(v_flow, "usage", v_usage); err != nil { return nil, err }
 			}
 			v_branch_name = coreGet(v_child, "name", nil)
 			v_key = _core_string_format("{}Result", v_branch_name)
@@ -122126,14 +127121,6 @@ func _flow_execute_step(args ...Value) (Value, error) {
 			if err := coreSet(v_out, v_output_field, v_derived); err != nil { return nil, err }
 		}
 		return v_out, nil
-	} else {
-	// empty
-	}
-	v_each = coreGet(v_step_options_for_guard, "each", nil)
-	v_listed = _core_is_not_none(v_each)
-	if coreTruthy(v_listed) {
-		{ v, err := _flow_execute_each(v_flow, v_step, v_client, v_state, v_options); if err != nil { return nil, err }; v_each_out = v }
-		return v_each_out, nil
 	} else {
 	// empty
 	}
@@ -122269,9 +127256,9 @@ func flow_execute_owned_worker(args ...Value) (Value, error) {
 	if err := coreSet(v_flow, "traces", v_traces); err != nil { return nil, err }
 	if err := coreSet(v_flow, "chat_log", v_chat_log); err != nil { return nil, err }
 	if err := coreSet(v_flow, "usage", v_usage); err != nil { return nil, err }
-	v_events = MutableArray()
-	if err := coreSet(v_flow, "events", v_events); err != nil { return nil, err }
 	if err := coreSet(v_flow, "_ax_owned_node", true); err != nil { return nil, err }
+	v_events = MutableArray()
+	if err := coreSet(v_flow, "run_events", v_events); err != nil { return nil, err }
 	v_report = Object()
 	{
 		__flow, __err := func() (coreFlow, error) {
@@ -122300,11 +127287,72 @@ func flow_execute_owned_worker(args ...Value) (Value, error) {
 	v_traces = coreGet(v_flow, "traces", nil)
 	v_chat_log = coreGet(v_flow, "chat_log", nil)
 	v_usage = coreGet(v_flow, "usage", nil)
-	if err := coreSet(v_report, "events", v_events); err != nil { return nil, err }
 	if err := coreSet(v_report, "traces", v_traces); err != nil { return nil, err }
 	if err := coreSet(v_report, "chat_log", v_chat_log); err != nil { return nil, err }
 	if err := coreSet(v_report, "usage", v_usage); err != nil { return nil, err }
+	v_events = coreGet(v_flow, "run_events", nil)
+	if err := coreSet(v_report, "events", v_events); err != nil { return nil, err }
 	return v_report, nil
+}
+
+func _flow_absorb_worker_report(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_absorb_worker_report")
+	var v_flow Value
+	var v_report Value
+	var v_options Value
+	var v_chat_log Value
+	var v_empty_list Value
+	var v_empty_map Value
+	var v_entry Value
+	var v_event Value
+	var v_events Value
+	var v_merged_usage Value
+	var v_trace Value
+	var v_traces Value
+	var v_usage Value
+	var v_worker_log Value
+	var v_worker_traces Value
+	var v_worker_usage Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_report = args[1] }
+	_ = v_report
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	_ = v_chat_log
+	_ = v_empty_list
+	_ = v_empty_map
+	_ = v_entry
+	_ = v_event
+	_ = v_events
+	_ = v_merged_usage
+	_ = v_trace
+	_ = v_traces
+	_ = v_usage
+	_ = v_worker_log
+	_ = v_worker_traces
+	_ = v_worker_usage
+	v_empty_list = MutableArray()
+	v_empty_map = Object()
+	v_worker_traces = coreGet(v_report, "traces", v_empty_list)
+	v_traces = coreGet(v_flow, "traces", v_empty_list)
+	for _, v_trace = range coreIter(v_worker_traces) {
+		v_traces = coreAppend(v_traces, v_trace)
+	}
+	v_worker_log = coreGet(v_report, "chat_log", v_empty_list)
+	v_chat_log = coreGet(v_flow, "chat_log", v_empty_list)
+	for _, v_entry = range coreIter(v_worker_log) {
+		v_chat_log = coreAppend(v_chat_log, v_entry)
+	}
+	v_worker_usage = coreGet(v_report, "usage", v_empty_map)
+	v_usage = coreGet(v_flow, "usage", v_empty_map)
+	{ v, err := _flow_merge_usage(v_usage, v_worker_usage); if err != nil { return nil, err }; v_merged_usage = v }
+	if err := coreSet(v_flow, "usage", v_merged_usage); err != nil { return nil, err }
+	v_events = coreGet(v_report, "events", v_empty_list)
+	for _, v_event = range coreIter(v_events) {
+		if _, err := _flow_progress(v_flow, v_options, v_event); err != nil { return nil, err }
+	}
+	return nil, nil
 }
 
 func _flow_execute_steps(args ...Value) (Value, error) {
@@ -122314,12 +127362,10 @@ func _flow_execute_steps(args ...Value) (Value, error) {
 	var v_state Value
 	var v_options Value
 	var v_auto_parallel Value
-	var v_chat_log Value
 	var v_complete_reports Value
 	var v_current Value
 	var v_empty_list Value
 	var v_empty_map Value
-	var v_entry Value
 	var v_error Value
 	var v_failed Value
 	var v_failure Value
@@ -122364,10 +127410,7 @@ func _flow_execute_steps(args ...Value) (Value, error) {
 	var v_single Value
 	var v_step Value
 	var v_steps Value
-	var v_trace Value
 	var v_traces Value
-	var v_worker_log Value
-	var v_worker_traces Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
 	if len(args) > 1 { v_client = args[1] }
@@ -122377,12 +127420,10 @@ func _flow_execute_steps(args ...Value) (Value, error) {
 	if len(args) > 3 { v_options = args[3] }
 	_ = v_options
 	_ = v_auto_parallel
-	_ = v_chat_log
 	_ = v_complete_reports
 	_ = v_current
 	_ = v_empty_list
 	_ = v_empty_map
-	_ = v_entry
 	_ = v_error
 	_ = v_failed
 	_ = v_failure
@@ -122427,10 +127468,7 @@ func _flow_execute_steps(args ...Value) (Value, error) {
 	_ = v_single
 	_ = v_step
 	_ = v_steps
-	_ = v_trace
 	_ = v_traces
-	_ = v_worker_log
-	_ = v_worker_traces
 	v_empty_map = Object()
 	v_empty_list = MutableArray()
 	v_steps = coreGet(v_flow, "steps", v_empty_list)
@@ -122511,17 +127549,7 @@ func _flow_execute_steps(args ...Value) (Value, error) {
 				v_failures = MutableArray()
 				v_report_position = 0
 				for _, v_report = range coreIter(v_reports) {
-					v_worker_traces = coreGet(v_report, "traces", v_empty_list)
-					v_traces = coreGet(v_flow, "traces", v_empty_list)
-					for _, v_trace = range coreIter(v_worker_traces) {
-						v_traces = coreAppend(v_traces, v_trace)
-					}
-					v_worker_log = coreGet(v_report, "chat_log", v_empty_list)
-					v_chat_log = coreGet(v_flow, "chat_log", v_empty_list)
-					for _, v_entry = range coreIter(v_worker_log) {
-						v_chat_log = coreAppend(v_chat_log, v_entry)
-					}
-					if _, err := _flow_merge_worker(v_flow, v_options, v_report); err != nil { return nil, err }
+					if _, err := _flow_absorb_worker_report(v_flow, v_report, v_options); err != nil { return nil, err }
 					v_failure = coreGet(v_report, "error", nil)
 					v_failed = _core_is_not_none(v_failure)
 					if coreTruthy(v_failed) {
@@ -122563,20 +127591,17 @@ func _flow_forward(args ...Value) (Value, error) {
 	var v_client Value
 	var v_values Value
 	var v_options Value
+	var v_aborted Value
 	var v_cached Value
-	var v_callbacks Value
-	var v_empty_map Value
+	var v_controller Value
 	var v_error Value
-	var v_hit Value
-	var v_inputs Value
-	var v_lookup Value
-	var v_missing Value
-	var v_observer Value
-	var v_opts Value
-	var v_opts_missing Value
-	var v_output Value
+	var v_execution_plan Value
+	var v_out Value
+	var v_planned Value
 	var v_run Value
+	var v_started Value
 	var v_status Value
+	var v_value Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
 	if len(args) > 1 { v_client = args[1] }
@@ -122585,20 +127610,117 @@ func _flow_forward(args ...Value) (Value, error) {
 	_ = v_values
 	if len(args) > 3 { v_options = args[3] }
 	_ = v_options
+	_ = v_aborted
 	_ = v_cached
-	_ = v_callbacks
-	_ = v_empty_map
+	_ = v_controller
 	_ = v_error
+	_ = v_execution_plan
+	_ = v_out
+	_ = v_planned
+	_ = v_run
+	_ = v_started
+	_ = v_status
+	_ = v_value
+	v_execution_plan = coreGet(v_options, "executionPlan", nil)
+	v_planned = _core_is_not_none(v_execution_plan)
+	if coreTruthy(v_planned) {
+		{ v, err := _flow_run_execution_plan(v_flow, v_client, v_values, v_options, v_execution_plan); if err != nil { return nil, err }; v_out = v }
+		return v_out, nil
+	} else {
+	// empty
+	}
+	{ v, err := _flow_new_run(v_flow); if err != nil { return nil, err }; v_run = v }
+	v_started = _core_flow_now()
+	v_value = Object()
+	{
+		__flow, __err := func() (coreFlow, error) {
+			{ v, err := _flow_forward_run(v_run, v_client, v_values, v_options); if err != nil { return coreFlow{}, err }; v_value = v }
+			return coreFlow{}, nil
+		}()
+		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+		if __err != nil {
+			v_error = errorValue(__err)
+			v_controller = coreGet(v_options, "control", nil)
+			v_aborted = _core_run_control_aborted(v_controller)
+			v_status = "failed"
+			if coreTruthy(v_aborted) {
+				v_status = "aborted"
+			} else {
+			// empty
+			}
+			if _, err := _flow_publish_report(v_flow, v_run, v_options, v_started, v_status); err != nil { return nil, err }
+			return nil, asError(v_error)
+		}
+	}
+	v_cached = coreGet(v_run, "_ax_flow_cached", false)
+	v_status = "completed"
+	if coreTruthy(v_cached) {
+		v_status = "cached"
+	} else {
+	// empty
+	}
+	if _, err := _flow_publish_report(v_flow, v_run, v_options, v_started, v_status); err != nil { return nil, err }
+	return v_value, nil
+}
+
+func _flow_forward_run(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_forward_run")
+	var v_flow Value
+	var v_client Value
+	var v_values Value
+	var v_options Value
+	var v_begin Value
+	var v_cache_fn Value
+	var v_cache_key Value
+	var v_cached Value
+	var v_done Value
+	var v_done_payload Value
+	var v_empty_map Value
+	var v_event Value
+	var v_flow_cache_key Value
+	var v_hit Value
+	var v_looked_up Value
+	var v_lookup Value
+	var v_opts Value
+	var v_opts_missing Value
+	var v_output Value
+	var v_path Value
+	var v_program_id Value
+	var v_public_input Value
+	var v_returns Value
+	var v_snake Value
+	var v_state Value
+	var v_traces Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	if len(args) > 2 { v_values = args[2] }
+	_ = v_values
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	_ = v_begin
+	_ = v_cache_fn
+	_ = v_cache_key
+	_ = v_cached
+	_ = v_done
+	_ = v_done_payload
+	_ = v_empty_map
+	_ = v_event
+	_ = v_flow_cache_key
 	_ = v_hit
-	_ = v_inputs
+	_ = v_looked_up
 	_ = v_lookup
-	_ = v_missing
-	_ = v_observer
 	_ = v_opts
 	_ = v_opts_missing
 	_ = v_output
-	_ = v_run
-	_ = v_status
+	_ = v_path
+	_ = v_program_id
+	_ = v_public_input
+	_ = v_returns
+	_ = v_snake
+	_ = v_state
+	_ = v_traces
 	v_empty_map = Object()
 	v_opts_missing = _core_is_none(v_options)
 	v_opts = v_options
@@ -122609,112 +127731,40 @@ func _flow_forward(args ...Value) (Value, error) {
 	}
 	v_opts = _core_map_merge(v_empty_map, v_opts)
 	v_lookup = coreGet(v_opts, "_ax_flow_cache_lookup", nil)
-	v_missing = _core_is_none(v_lookup)
-	if coreTruthy(v_missing) {
-		{ v, err := _flow_cache_lookup_impl(v_flow, v_values, v_opts); if err != nil { return nil, err }; v_lookup = v }
-		v_hit = coreGet(v_lookup, "hit", nil)
-		if coreTruthy(v_hit) {
-			v_cached = coreGet(v_lookup, "value", nil)
-			return v_cached, nil
-		} else {
-		// empty
-		}
+	v_looked_up = _core_is_not_none(v_lookup)
+	if coreTruthy(v_looked_up) {
+	// empty
+	} else {
+		{ v, err := _flow_cache_lookup(v_flow, v_values, v_opts); if err != nil { return nil, err }; v_lookup = v }
+	}
+	v_hit = coreGet(v_lookup, "hit", false)
+	if coreTruthy(v_hit) {
+		v_event = Object()
+		v_snake = coreGet(v_opts, "execution_path", "root")
+		v_path = coreGet(v_opts, "executionPath", v_snake)
+		if err := coreSet(v_event, "path", v_path); err != nil { return nil, err }
+		if err := coreSet(v_event, "status", "cached"); err != nil { return nil, err }
+		if err := coreSet(v_event, "tokens", 0); err != nil { return nil, err }
+		if err := coreSet(v_flow, "_ax_flow_cached", true); err != nil { return nil, err }
+		if _, err := _flow_progress(v_flow, v_opts, v_event); err != nil { return nil, err }
+		v_cached = coreGet(v_lookup, "value", nil)
+		return v_cached, nil
 	} else {
 	// empty
 	}
-	_core_map_delete(v_opts, "_ax_flow_cache_lookup")
-	v_run = coreGet(v_lookup, "run", nil)
-	v_callbacks = Object()
-	v_observer = coreGet(v_opts, "onProgress", nil)
-	if err := coreSet(v_callbacks, "onProgress", v_observer); err != nil { return nil, err }
-	if err := coreSet(v_run, "_callbacks", v_callbacks); err != nil { return nil, err }
-	v_inputs = coreGet(v_lookup, "inputs", nil)
-	v_output = Object()
-	{
-		__flow, __err := func() (coreFlow, error) {
-			{ v, err := _flow_run_steps(v_run, v_client, v_inputs, v_opts, v_lookup); if err != nil { return coreFlow{}, err }; v_output = v }
-			return coreFlow{}, nil
-		}()
-		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
-		if __err != nil {
-			v_error = errorValue(__err)
-			{ v, err := _flow_failure_status(v_error); if err != nil { return nil, err }; v_status = v }
-			if _, err := _flow_publish(v_flow, v_run, v_opts, v_status); err != nil { return nil, err }
-			return nil, asError(v_error)
-		}
-	}
-	if _, err := _flow_publish(v_flow, v_run, v_opts, "completed"); err != nil { return nil, err }
-	return v_output, nil
-}
-
-func _flow_run_steps(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_run_steps")
-	var v_flow Value
-	var v_client Value
-	var v_values Value
-	var v_opts Value
-	var v_lookup Value
-	var v_begin Value
-	var v_cache_fn Value
-	var v_cache_key Value
-	var v_done Value
-	var v_done_payload Value
-	var v_empty_map Value
-	var v_flow_cache_key Value
-	var v_identity Value
-	var v_output Value
-	var v_program_id Value
-	var v_result_key Value
-	var v_returns Value
-	var v_state Value
-	var v_terminal Value
-	var v_traces Value
-	if len(args) > 0 { v_flow = args[0] }
-	_ = v_flow
-	if len(args) > 1 { v_client = args[1] }
-	_ = v_client
-	if len(args) > 2 { v_values = args[2] }
-	_ = v_values
-	if len(args) > 3 { v_opts = args[3] }
-	_ = v_opts
-	if len(args) > 4 { v_lookup = args[4] }
-	_ = v_lookup
-	_ = v_begin
-	_ = v_cache_fn
-	_ = v_cache_key
-	_ = v_done
-	_ = v_done_payload
-	_ = v_empty_map
-	_ = v_flow_cache_key
-	_ = v_identity
-	_ = v_output
-	_ = v_program_id
-	_ = v_result_key
-	_ = v_returns
-	_ = v_state
-	_ = v_terminal
-	_ = v_traces
-	v_empty_map = Object()
 	v_cache_fn = coreGet(v_lookup, "fn", nil)
 	v_flow_cache_key = coreGet(v_lookup, "key", "")
-	v_state = _core_map_merge(v_empty_map, v_values)
+	_core_map_delete(v_opts, "_ax_flow_cache_lookup")
+	{ v, err := _flow_project_contract(v_flow, v_values, "input"); if err != nil { return nil, err }; v_public_input = v }
+	v_state = _core_map_merge(v_empty_map, v_public_input)
 	v_traces = coreGet(v_flow, "traces", nil)
 	v_program_id = coreGet(v_flow, "program_id", "root.flow")
-	{ v, err := _flow_cache_key(v_flow, v_values); if err != nil { return nil, err }; v_cache_key = v }
+	{ v, err := _flow_cache_key(v_flow, v_public_input); if err != nil { return nil, err }; v_cache_key = v }
 	{ v, err := _program_trace_event(v_program_id, "flow_start", v_state); if err != nil { return nil, err }; v_begin = v }
 	v_traces = coreAppend(v_traces, v_begin)
 	{ v, err := _flow_execute_steps(v_flow, v_client, v_state, v_opts); if err != nil { return nil, err }; v_state = v }
 	v_returns = coreGet(v_flow, "returns", v_empty_map)
-	v_terminal = coreGet(v_flow, "terminal", "")
-	v_identity = _core_truthy(v_terminal)
-	v_output = Object()
-	if coreTruthy(v_identity) {
-		v_result_key = _core_string_format("{}Result", v_terminal)
-		v_output = coreGet(v_state, v_result_key, nil)
-	} else {
-		{ v, err := _flow_project_returns(v_state, v_returns); if err != nil { return nil, err }; v_output = v }
-	}
-	{ v, err := _flow_public_values(v_flow, v_output, "output"); if err != nil { return nil, err }; v_output = v }
+	{ v, err := _flow_project_output(v_flow, v_state, v_returns); if err != nil { return nil, err }; v_output = v }
 	if _, err := _flow_cache_store_impl(v_cache_fn, v_flow_cache_key, v_output); err != nil { return nil, err }
 	v_done_payload = Object()
 	if err := coreSet(v_done_payload, "cache_key", v_cache_key); err != nil { return nil, err }
@@ -124316,11 +129366,145 @@ func _flow_mermaid_guards_compatible(args ...Value) (Value, error) {
 	return true, nil
 }
 
+func _flow_mermaid_carry_path(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_mermaid_carry_path")
+	var v_id Value
+	var v_field Value
+	var v_prior Value
+	var v_infos Value
+	var v_forward Value
+	var v_back Value
+	var v_back_from Value
+	var v_count Value
+	var v_edge Value
+	var v_empty Value
+	var v_field_name Value
+	var v_in_body Value
+	var v_input_name Value
+	var v_known Value
+	var v_leads_to_back Value
+	var v_loop Value
+	var v_matches Value
+	var v_message Value
+	var v_name Value
+	var v_optional Value
+	var v_output Value
+	var v_outputs Value
+	var v_pair Value
+	var v_parts Value
+	var v_path Value
+	var v_producer Value
+	var v_reachable Value
+	var v_reaches_tail Value
+	var v_same_node Value
+	var v_source Value
+	var v_tail Value
+	var v_to Value
+	var v_valid Value
+	var v_valid_loop Value
+	var v_valid_shape Value
+	var v_valid_source Value
+	if len(args) > 0 { v_id = args[0] }
+	_ = v_id
+	if len(args) > 1 { v_field = args[1] }
+	_ = v_field
+	if len(args) > 2 { v_prior = args[2] }
+	_ = v_prior
+	if len(args) > 3 { v_infos = args[3] }
+	_ = v_infos
+	if len(args) > 4 { v_forward = args[4] }
+	_ = v_forward
+	if len(args) > 5 { v_back = args[5] }
+	_ = v_back
+	_ = v_back_from
+	_ = v_count
+	_ = v_edge
+	_ = v_empty
+	_ = v_field_name
+	_ = v_in_body
+	_ = v_input_name
+	_ = v_known
+	_ = v_leads_to_back
+	_ = v_loop
+	_ = v_matches
+	_ = v_message
+	_ = v_name
+	_ = v_optional
+	_ = v_output
+	_ = v_outputs
+	_ = v_pair
+	_ = v_parts
+	_ = v_path
+	_ = v_producer
+	_ = v_reachable
+	_ = v_reaches_tail
+	_ = v_same_node
+	_ = v_source
+	_ = v_tail
+	_ = v_to
+	_ = v_valid
+	_ = v_valid_loop
+	_ = v_valid_shape
+	_ = v_valid_source
+	v_parts = _core_string_split(v_prior, ".")
+	v_count = _core_len(v_parts)
+	v_pair = _core_eq(v_count, 2)
+	v_source = _core_list_get(v_parts, 0, "")
+	v_name = _core_list_get(v_parts, 1, "")
+	v_optional = coreGet(v_field, "isOptional", false)
+	v_producer = coreGet(v_infos, v_source, nil)
+	v_empty = MutableArray()
+	v_outputs = coreGet(v_producer, "outputs", v_empty)
+	v_known = false
+	for _, v_output = range coreIter(v_outputs) {
+		v_field_name = coreGet(v_output, "name", nil)
+		v_matches = _core_eq(v_field_name, v_name)
+		if coreTruthy(v_matches) {
+			v_known = true
+		} else {
+		// empty
+		}
+	}
+	v_loop = false
+	v_same_node = _core_eq(v_id, v_source)
+	{ v, err := _flow_mermaid_reachable(v_id, v_source, v_forward); if err != nil { return nil, err }; v_reachable = v }
+	v_in_body = _core_or(v_same_node, v_reachable)
+	if coreTruthy(v_in_body) {
+		for _, v_edge = range coreIter(v_back) {
+			v_to = coreGet(v_edge, "to", nil)
+			v_back_from = coreGet(v_edge, "from", nil)
+			v_matches = _core_eq(v_to, v_id)
+			v_tail = _core_eq(v_source, v_back_from)
+			{ v, err := _flow_mermaid_reachable(v_source, v_back_from, v_forward); if err != nil { return nil, err }; v_reaches_tail = v }
+			v_leads_to_back = _core_or(v_tail, v_reaches_tail)
+			v_valid_loop = _core_and(v_matches, v_leads_to_back)
+			if coreTruthy(v_valid_loop) {
+				v_loop = true
+			} else {
+			// empty
+			}
+		}
+	} else {
+	// empty
+	}
+	v_valid_shape = _core_and(v_pair, v_optional)
+	v_valid_source = _core_and(v_known, v_loop)
+	v_valid = _core_and(v_valid_shape, v_valid_source)
+	if coreTruthy(v_valid) {
+	// empty
+	} else {
+		v_input_name = coreGet(v_field, "name", nil)
+		v_message = _core_string_format("Invalid loop binding {} for {}.{}", v_prior, v_id, v_input_name)
+		if _, err := _flow_mermaid_fail(v_message, 1); err != nil { return nil, err }
+	}
+	v_path = _core_string_format("{}Result.{}", v_source, v_name)
+	return v_path, nil
+}
+
 func _flow_mermaid_execute_step(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_mermaid_execute_step")
 	var v_info Value
 	var v_guard Value
-	var v_bound Value
 	var v_carry Value
 	var v_guard_node Value
 	var v_guard_read Value
@@ -124344,7 +129528,6 @@ func _flow_mermaid_execute_step(args ...Value) (Value, error) {
 	_ = v_info
 	if len(args) > 1 { v_guard = args[1] }
 	_ = v_guard
-	_ = v_bound
 	_ = v_carry
 	_ = v_guard_node
 	_ = v_guard_read
@@ -124368,13 +129551,8 @@ func _flow_mermaid_execute_step(args ...Value) (Value, error) {
 	v_program = coreGet(v_info, "program", nil)
 	v_kind = coreGet(v_info, "kind", "execute")
 	v_options = Object()
-	v_carry = coreGet(v_info, "carryPaths", nil)
-	v_bound = _core_truthy(v_carry)
-	if coreTruthy(v_bound) {
-		if err := coreSet(v_options, "_carry", v_carry); err != nil { return nil, err }
-	} else {
-	// empty
-	}
+	v_carry = coreGet(v_info, "carryInputs", nil)
+	if err := coreSet(v_options, "carryInputs", v_carry); err != nil { return nil, err }
 	v_reads = coreGet(v_info, "reads", nil)
 	v_resolved_reads = MutableArray()
 	for _, v_read = range coreIter(v_reads) {
@@ -124450,115 +129628,6 @@ func _flow_mermaid_parse_max(args ...Value) (Value, error) {
 	return v_max, nil
 }
 
-func _flow_carry_path(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_carry_path")
-	var v_id Value
-	var v_field Value
-	var v_path Value
-	var v_producers Value
-	var v_back_edges Value
-	var v_forward_edges Value
-	var v_after Value
-	var v_before Value
-	var v_count Value
-	var v_edge Value
-	var v_empty Value
-	var v_error Value
-	var v_from_head Value
-	var v_from_tail Value
-	var v_head Value
-	var v_inside Value
-	var v_known Value
-	var v_message Value
-	var v_name Value
-	var v_optional Value
-	var v_output Value
-	var v_owners Value
-	var v_pair Value
-	var v_parts Value
-	var v_producer Value
-	var v_resolved Value
-	var v_tail Value
-	var v_target Value
-	var v_valid Value
-	if len(args) > 0 { v_id = args[0] }
-	_ = v_id
-	if len(args) > 1 { v_field = args[1] }
-	_ = v_field
-	if len(args) > 2 { v_path = args[2] }
-	_ = v_path
-	if len(args) > 3 { v_producers = args[3] }
-	_ = v_producers
-	if len(args) > 4 { v_back_edges = args[4] }
-	_ = v_back_edges
-	if len(args) > 5 { v_forward_edges = args[5] }
-	_ = v_forward_edges
-	_ = v_after
-	_ = v_before
-	_ = v_count
-	_ = v_edge
-	_ = v_empty
-	_ = v_error
-	_ = v_from_head
-	_ = v_from_tail
-	_ = v_head
-	_ = v_inside
-	_ = v_known
-	_ = v_message
-	_ = v_name
-	_ = v_optional
-	_ = v_output
-	_ = v_owners
-	_ = v_pair
-	_ = v_parts
-	_ = v_producer
-	_ = v_resolved
-	_ = v_tail
-	_ = v_target
-	_ = v_valid
-	v_name = coreGet(v_field, "name", nil)
-	v_optional = coreGet(v_field, "isOptional", false)
-	v_parts = _core_string_split(v_path, ".")
-	v_producer = _core_list_get(v_parts, 0, "")
-	v_output = _core_list_get(v_parts, 1, "")
-	v_count = _core_len(v_parts)
-	v_pair = _core_eq(v_count, 2)
-	v_empty = MutableArray()
-	v_owners = coreGet(v_producers, v_output, v_empty)
-	v_known = _core_contains(v_owners, v_producer)
-	v_valid = _core_and(v_optional, v_pair)
-	v_valid = _core_and(v_valid, v_known)
-	if coreTruthy(v_valid) {
-		for _, v_edge = range coreIter(v_back_edges) {
-			v_target = coreGet(v_edge, "to", nil)
-			v_head = _core_eq(v_target, v_id)
-			if coreTruthy(v_head) {
-				v_tail = coreGet(v_edge, "from", nil)
-				{ v, err := _flow_mermaid_reachable(v_id, v_producer, v_forward_edges); if err != nil { return nil, err }; v_after = v }
-				{ v, err := _flow_mermaid_reachable(v_producer, v_tail, v_forward_edges); if err != nil { return nil, err }; v_before = v }
-				v_from_head = _core_eq(v_id, v_producer)
-				v_from_tail = _core_eq(v_producer, v_tail)
-				v_after = _core_or(v_after, v_from_head)
-				v_before = _core_or(v_before, v_from_tail)
-				v_inside = _core_and(v_after, v_before)
-				if coreTruthy(v_inside) {
-					v_resolved = _core_string_format("{}Result.{}", v_producer, v_output)
-					return v_resolved, nil
-				} else {
-				// empty
-				}
-			} else {
-			// empty
-			}
-		}
-	} else {
-	// empty
-	}
-	v_message = _core_string_format("Invalid loop binding {} for {}.{}", v_path, v_id, v_name)
-	v_error = _core_runtime_error(v_message)
-	return nil, asError(v_error)
-}
-
 func _flow_mermaid_compile(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_mermaid_compile")
 	var v_ast Value
@@ -124581,10 +129650,10 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_body_index Value
 	var v_body_info Value
 	var v_body_step Value
-	var v_bound Value
 	var v_branch_path Value
 	var v_carry Value
-	var v_carry_default Value
+	var v_carry_node Value
+	var v_carry_paths Value
 	var v_check_options Value
 	var v_closes_cycle Value
 	var v_compatible Value
@@ -124621,6 +129690,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_has_other_producer Value
 	var v_has_outgoing Value
 	var v_has_parent_guard Value
+	var v_has_prior Value
 	var v_has_self_while Value
 	var v_has_signature Value
 	var v_has_upstream Value
@@ -124647,7 +129717,6 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_loop_options Value
 	var v_loop_step Value
 	var v_main Value
-	var v_mapping Value
 	var v_matches Value
 	var v_matches_source Value
 	var v_max Value
@@ -124679,6 +129748,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_path Value
 	var v_paths Value
 	var v_points_backward Value
+	var v_prior Value
 	var v_producer Value
 	var v_producer_count Value
 	var v_producer_names Value
@@ -124738,10 +129808,10 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_body_index
 	_ = v_body_info
 	_ = v_body_step
-	_ = v_bound
 	_ = v_branch_path
 	_ = v_carry
-	_ = v_carry_default
+	_ = v_carry_node
+	_ = v_carry_paths
 	_ = v_check_options
 	_ = v_closes_cycle
 	_ = v_compatible
@@ -124778,6 +129848,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_has_other_producer
 	_ = v_has_outgoing
 	_ = v_has_parent_guard
+	_ = v_has_prior
 	_ = v_has_self_while
 	_ = v_has_signature
 	_ = v_has_upstream
@@ -124804,7 +129875,6 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_loop_options
 	_ = v_loop_step
 	_ = v_main
-	_ = v_mapping
 	_ = v_matches
 	_ = v_matches_source
 	_ = v_max
@@ -124836,6 +129906,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_path
 	_ = v_paths
 	_ = v_points_backward
+	_ = v_prior
 	_ = v_producer
 	_ = v_producer_count
 	_ = v_producer_names
@@ -124883,6 +129954,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	v_directives = coreGet(v_ast, "directives", nil)
 	v_node_bindings = coreGet(v_bindings, "nodes", v_empty_map)
 	v_conditions = coreGet(v_bindings, "conditions", v_empty_map)
+	v_carry = coreGet(v_bindings, "carry", v_empty_map)
 	v_forward_edges = MutableArray()
 	v_back_edges = MutableArray()
 	for _, v_edge = range coreIter(v_edges) {
@@ -125068,8 +130140,6 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 			}
 		}
 	}
-	v_carry_default = coreGet(v_opts, "carry", v_empty_map)
-	v_carry = coreGet(v_bindings, "carry", v_carry_default)
 	v_natural_inputs = Object()
 	for _, v_id = range coreIter(v_compile_order) {
 		v_info = coreGet(v_infos, v_id, nil)
@@ -125077,17 +130147,17 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 		v_has_signature = _core_is_not_none(v_signature)
 		if coreTruthy(v_has_signature) {
 			v_inputs = coreGet(v_info, "inputs", v_empty_list)
-			v_mapping = coreGet(v_carry, v_id, v_empty_map)
-			v_paths = Object()
-			if err := coreSet(v_info, "carryPaths", v_paths); err != nil { return nil, err }
 			v_reads = MutableArray()
+			v_carry_paths = Object()
+			v_carry_node = coreGet(v_carry, v_id, nil)
+			if err := coreSet(v_info, "carryInputs", v_carry_paths); err != nil { return nil, err }
 			for _, v_field = range coreIter(v_inputs) {
 				v_field_name = coreGet(v_field, "name", "")
-				v_path = coreGet(v_mapping, v_field_name, nil)
-				v_bound = _core_is_not_none(v_path)
-				if coreTruthy(v_bound) {
-					{ v, err := _flow_carry_path(v_id, v_field, v_path, v_producers, v_back_edges, v_forward_edges); if err != nil { return nil, err }; v_resolved = v }
-					if err := coreSet(v_paths, v_field_name, v_resolved); err != nil { return nil, err }
+				v_prior = coreGet(v_carry_node, v_field_name, nil)
+				v_has_prior = _core_is_not_none(v_prior)
+				if coreTruthy(v_has_prior) {
+					{ v, err := _flow_mermaid_carry_path(v_id, v_field, v_prior, v_infos, v_forward_edges, v_back_edges); if err != nil { return nil, err }; v_path = v }
+					if err := coreSet(v_carry_paths, v_field_name, v_path); err != nil { return nil, err }
 					continue
 				} else {
 				// empty
@@ -126171,6 +131241,81 @@ func _flow_step_program_io(args ...Value) (Value, error) {
 	if err := coreSet(v_io, "writes", v_writes); err != nil { return nil, err }
 	if err := coreSet(v_io, "outputs", v_outputs); err != nil { return nil, err }
 	return v_io, nil
+}
+
+func _flow_new_run(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_new_run")
+	var v_flow Value
+	var v_chat Value
+	var v_empty Value
+	var v_events Value
+	var v_none Value
+	var v_run Value
+	var v_traces Value
+	var v_turns Value
+	var v_usage Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	_ = v_chat
+	_ = v_empty
+	_ = v_events
+	_ = v_none
+	_ = v_run
+	_ = v_traces
+	_ = v_turns
+	_ = v_usage
+	v_empty = Object()
+	v_run = _core_map_merge(v_empty, v_flow)
+	v_traces = MutableArray()
+	v_chat = MutableArray()
+	v_events = MutableArray()
+	v_usage = Object()
+	v_turns = Object()
+	if err := coreSet(v_run, "traces", v_traces); err != nil { return nil, err }
+	if err := coreSet(v_run, "chat_log", v_chat); err != nil { return nil, err }
+	if err := coreSet(v_run, "run_events", v_events); err != nil { return nil, err }
+	if err := coreSet(v_run, "usage", v_usage); err != nil { return nil, err }
+	if err := coreSet(v_run, "node_turns", v_turns); err != nil { return nil, err }
+	v_none = _core_none()
+	if err := coreSet(v_run, "completed_state", v_none); err != nil { return nil, err }
+	return v_run, nil
+}
+
+func _flow_cache_lookup_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_cache_lookup_impl")
+	var v_flow Value
+	var v_values Value
+	var v_options Value
+	var v_error Value
+	var v_lookup Value
+	var v_run Value
+	var v_started Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_values = args[1] }
+	_ = v_values
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	_ = v_error
+	_ = v_lookup
+	_ = v_run
+	_ = v_started
+	v_started = _core_flow_now()
+	v_lookup = Object()
+	{
+		__flow, __err := func() (coreFlow, error) {
+			{ v, err := _flow_cache_lookup(v_flow, v_values, v_options); if err != nil { return coreFlow{}, err }; v_lookup = v }
+			return coreFlow{}, nil
+		}()
+		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+		if __err != nil {
+			v_error = errorValue(__err)
+			{ v, err := _flow_new_run(v_flow); if err != nil { return nil, err }; v_run = v }
+			if _, err := _flow_publish_report(v_flow, v_run, v_options, v_started, "failed"); err != nil { return nil, err }
+			return nil, asError(v_error)
+		}
+	}
+	return v_lookup, nil
 }
 
 func ucp_negotiate_profile(args ...Value) (Value, error) {
@@ -137573,7 +142718,6 @@ func SetDecisionModel(key string) {
 }
 
 type AxFlow struct {
-	runMu                 sync.Mutex
 	State                 map[string]Value
 	Steps                 Value
 	Options               map[string]Value
@@ -137608,6 +142752,7 @@ func NewFlow(source Value, bindings ...map[string]Value) *AxFlow {
 	hooks := runtimeHooksFromOptions(options)
 	options = stripRuntimeHooks(options)
 	state := asMap(mustCore(_flow_factory(options)))
+	mustCore(_flow_contract(state))
 	state["cache_namespace"] = fmt.Sprintf("%016x%016x",rand.Uint64(),rand.Uint64())
     state["mermaidPercent"] = "%"
 	state["mermaidOpenBrace"] = "{"
@@ -137631,6 +142776,69 @@ func (f *AxFlow) addFlowStep(kind, name string, program Value, options map[strin
 	mustCore(_flow_add_step(f.State, step))
 	f.Steps = coreGet(f.State, "steps", Array())
 	return f
+}
+
+func (f *AxFlow) ExecuteFields(name string, program AxProgram, fields map[string]Value) *AxFlow {
+	return f.Execute(name, program, Object("bindings", fields))
+}
+
+func (f *AxFlow) ExecuteEach(name string, program AxProgram, items, idField string, fields map[string]Value, concurrency int) *AxFlow {
+	return f.addFlowStep("each", name, program, Object("items", items, "itemId", idField, "itemBindings", fields, "concurrency", concurrency))
+}
+
+func (f *AxFlow) ReturnsNode(name string) *AxFlow {
+	mustCore(_flow_returns_node(f.State, name))
+	return f
+}
+
+func (f *AxFlow) GetSignature() (*AxSignature, error) {
+	value, err := _flow_contract(f.State)
+	if err != nil || value == nil {
+		return nil, err
+	}
+	signature := signatureFromValue(value)
+	return &signature, nil
+}
+
+// CompareModels replays held-out examples with explicit per-node model choices.
+func (f *AxFlow) CompareModels(ctx context.Context, client AIClient, options map[string]Value) (Value, error) {
+	result, err := _flow_compare_models(f.State, bindAIClientContext(ctx, client), options)
+	return publicValue(result), err
+}
+
+func (f *AxFlow) GetLastRunReport() Value {
+	return publicValue(coreGet(f.State, "last_run_report", nil))
+}
+
+// GetLogicalExecutionPlan describes the current workflow at a caller-owned revision.
+func (f *AxFlow) GetLogicalExecutionPlan(revision string) (Value, error) {
+	result, err := _flow_logical_execution_plan(f.State, revision)
+	return publicValue(result), err
+}
+
+// OptimizeExecution searches named model assignments with independent validation.
+func (f *AxFlow) OptimizeExecution(ctx context.Context, client AIClient, options map[string]Value) (Value, error) {
+	result, err := _flow_optimize_execution(f.State, bindAIClientContext(ctx, client), options)
+	return publicValue(result), err
+}
+
+type AxFlowPolicy struct {
+	Version string
+	Decide func(Value) Value
+}
+
+func NewFlowPolicy(version string, decide func(Value) Value) AxFlowPolicy {
+	return AxFlowPolicy{Version: version, Decide: decide}
+}
+
+func (p AxFlowPolicy) Record(id string, input Value) (Value, error) {
+	record, err := _flow_policy_record(p.Version, p.Decide, id, input)
+	return publicValue(record), err
+}
+
+func (p AxFlowPolicy) Replay(records Value) (Value, error) {
+	report, err := _flow_policy_replay(p.Version, p.Decide, records)
+	return publicValue(report), err
 }
 
 func (f *AxFlow) Map(name string, mapper func(map[string]Value) Value) *AxFlow {
@@ -137683,43 +142891,6 @@ func (f *AxFlow) NodeExtended(name, base string, extensions, options map[string]
 }
 func (f *AxFlow) Nx(name, base string, extensions, options map[string]Value) *AxFlow {
 	return f.NodeExtended(name, base, extensions, options)
-}
-
-type AxFlowPolicy struct {
-	Version string
-	Decide  func(map[string]Value) string
-}
-
-func (p AxFlowPolicy) decide(input map[string]Value) Value {
-	return p.Decide(publicValue(input).(map[string]Value))
-}
-
-func (p AxFlowPolicy) Record(id string, input map[string]Value) Value {
-	return publicValue(mustCore(_flow_policy_record(p.Version, p.decide, id, input)))
-}
-
-func (p AxFlowPolicy) Replay(records Value) Value {
-	return publicValue(mustCore(_flow_policy_replay(p.Version, p.decide, records)))
-}
-
-func (f *AxFlow) ExecuteFields(name string, program AxProgram, fields map[string]Value) *AxFlow {
-	return f.Execute(name, program, Object("fields", fields))
-}
-
-func (f *AxFlow) ExecuteEach(name string, program AxProgram, items, id string, input map[string]Value, concurrency int) *AxFlow {
-	each := Object("items", items, "id", id, "input", input, "concurrency", concurrency)
-	return f.Execute(name, program, Object("each", each))
-}
-
-func (f *AxFlow) ReturnsNode(name string) *AxFlow {
-	mustCore(_flow_set_returns_node(f.State, name))
-	return f
-}
-
-func (f *AxFlow) GetLastRun() Value {
-	f.runMu.Lock()
-	defer f.runMu.Unlock()
-	return publicValue(f.State["lastRun"])
 }
 
 func (f *AxFlow) Execute(name string, program AxProgram, options map[string]Value) *AxFlow {
@@ -137786,29 +142957,30 @@ func (f *AxFlow) Forward(ctx context.Context, client AIClient, values map[string
 	return f.ForwardWithHooks(ctx, client, values, options, runtimeHooksFromOptions(options))
 }
 
-// StreamingForward yields terminal generator deltas or one projected output.
+// StreamingForward streams the terminal AxGen, or yields one final delta for a regular flow.
 func (f *AxFlow) StreamingForward(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value) iter.Seq2[AxGenDelta, error] {
 	return func(yield func(AxGenDelta, error) bool) {
-		opts := cloneMap(options)
-		delivered, stopped := false, false
-		opts["_ax_flow_sink"] = axGenDeltaSink(func(envelope map[string]Value) error {
-			delivered = true
-			if stopped || !yield(axGenDeltaFromEnvelope(envelope), nil) {
+		emitted := false
+		stopped := false
+		call := cloneMap(options)
+		call["_ax_flow_stream_sink"] = axGenDeltaSink(func(envelope map[string]Value) error {
+			emitted = true
+			if !yield(axGenDeltaFromEnvelope(envelope), nil) {
 				stopped = true
-				return context.Canceled
+				return newAIServiceAbortedError("streaming consumer stopped")
 			}
 			return nil
 		})
-		output, err := f.Forward(ctx, client, values, opts)
-		if stopped { return }
-		if err != nil {
-			yield(AxGenDelta{}, err)
+		output, err := f.Forward(ctx, client, values, call)
+		if stopped {
 			return
 		}
-		if delivered { return }
-		// A plain map, as Forward returns: asMap would add an "__order" list.
-		delta, _ := publicValue(asMap(output)).(map[string]Value)
-		yield(AxGenDelta{Version: 1, Index: 0, Delta: delta}, nil)
+		if err != nil {
+			yield(AxGenDelta{}, err)
+		} else if !emitted {
+			delta, _ := output.(map[string]Value)
+			yield(AxGenDelta{Version: 1, Index: 0, Delta: delta}, nil)
+		}
 	}
 }
 
@@ -137825,40 +142997,28 @@ func (f *AxFlow) forward(ctx context.Context, client AIClient, values map[string
 	return f.forwardWithHooks(ctx, client, values, options, runtimeHooksFromOptions(options))
 }
 func (f *AxFlow) forwardWithHooks(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value, hooks AxRuntimeHooks) (out Value, err error) {
-	// A fork shares node definitions. Only the short snapshot and publish
-	// operations need the lock, never a model call or a user callback.
-	f.runMu.Lock()
-	state := cloneMap(f.State)
-	f.runMu.Unlock()
-	defer func() {
-		f.runMu.Lock()
-		defer f.runMu.Unlock()
-		for _, key := range []string{"lastRun", "completed_state", "usage", "chat_log", "traces"} {
-			if value, ok := state[key]; ok { coreSet(f.State, key, value) }
-		}
-	}()
 	options = stripRuntimeHooks(options)
 	flowDecision.RLock()
 	if flowDecision.key != "" {
 		options["_ax_global_decision"] = flowDecision.key
 	}
 	flowDecision.RUnlock()
-    if err := checkProgramExecution(ctx, "flow", client, f.Options, options, display(coreGet(state,"program_id","root.flow")), false); err != nil { return nil, err }
+    if err := checkProgramExecution(ctx, "flow", client, f.Options, options, display(coreGet(f.State,"program_id","root.flow")), false); err != nil { return nil, err }
 	// As in TypeScript, the flow reads its cache before its span and metrics,
 	// so a hit runs no node and records neither (@flow_cache_lookup_impl). On
 	// a miss the lookup goes to the forward as _ax_flow_cache_lookup, which
 	// then only stores.
 	if _, looked := options["_ax_flow_cache_lookup"]; !looked {
 		lookup, lookupErr := safeValue(func() Value {
-			return mustCore(_flow_cache_lookup_impl(state, values, options))
+			return mustCore(_flow_cache_lookup_impl(f.State, values, options))
 		})
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
-		if coreTruthy(coreGet(lookup, "hit", false)) {
-			return coreGet(lookup, "value", nil), nil
-		}
 		options["_ax_flow_cache_lookup"] = lookup
+		if coreTruthy(coreGet(lookup, "hit", false)) {
+			return _flow_forward(f.State, client, values, options)
+		}
 	}
 	// As TypeScript's AxFlow.forward does, a run control hears the flow's own
 	// lifecycle at its path; each node reports at <path>/<node>.
@@ -137873,7 +143033,7 @@ func (f *AxFlow) forwardWithHooks(ctx context.Context, client AIClient, values m
 			}
 		}()
 	}
-	attributes := Object("ax.program.id", display(coreGet(state, "program_id", "root.flow")), "ax.program.type", "AxFlow")
+	attributes := Object("ax.program.id", display(coreGet(f.State, "program_id", "root.flow")), "ax.program.type", "AxFlow")
 	ctx, _, finish := beginRuntimeScope(ctx, hooks, f.RuntimeHooks, "ax_gen_flow_forward", "ax_gen_flow", attributes)
 	defer func() { finish(err) }()
 	if f.ExecutionContextError != nil {
@@ -137893,7 +143053,7 @@ func (f *AxFlow) forwardWithHooks(ctx context.Context, client AIClient, values m
 		callOptions["ucp"] = executionContext.UCP
 	}
 	return safeValue(func() Value {
-		return mustCore(_flow_forward(state, bindAIClientContext(ctx, client), values, callOptions))
+		return mustCore(_flow_forward(f.State, bindAIClientContext(ctx, client), values, callOptions))
 	})
 }
 func (f *AxFlow) GetOptimizableComponents() Value {
@@ -140228,8 +145388,11 @@ func objectCallMethod(target Value, method string, arg Value, rest ...Value) (Va
 		}
 	}
 	if method == "call" {
-		if listener, ok := target.(func(map[string]Value)); ok {
-			listener(publicValue(arg).(map[string]Value))
+		if fn, ok := target.(func(Value) Value); ok {
+			return fn(arg), nil
+		}
+		if notify, ok := target.(func(map[string]Value)); ok {
+			notify(asMap(publicValue(arg)))
 			return nil, nil
 		}
 		if condition, ok := target.(func(map[string]Value) bool); ok {
@@ -145164,6 +150327,127 @@ func runConformanceProgramContract(fixture map[string]Value) {
 var conformanceNodeControl Value
 
 func runConformanceFlow(fixture map[string]Value) {
+	if display(coreGet(fixture, "operation", "")) == "execution_search" {
+		flow := conformanceBuildFlow(fixture)
+		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+		bindings := cloneMap(asMap(fixture["execution_search"]))
+		if coreTruthy(fixture["search_features"]) {
+			bindings["features"] = func(input Value) Value {
+				question := display(coreGet(input, "question", ""))
+				switch {
+				case strings.HasPrefix(question, "short"): return Object("length", 1)
+				case strings.HasPrefix(question, "long"): return Object("length", 9)
+				default: return Object("length", 100)
+				}
+			}
+		}
+		if guard, ok := bindings["escalation"]; ok {
+			escalation := cloneMap(asMap(guard))
+			escalation["accept"] = func(row Value) Value {
+				return display(coreGet(coreGet(row, "output", nil), "answer", nil)) == "correct"
+			}
+			bindings["escalation"] = escalation
+		}
+		options := cloneMap(bindings)
+		options["metric"] = func(row Value) Value {
+			if display(coreGet(coreGet(row, "output", nil), "answer", nil)) == "correct" { return 1 }
+			return 0
+		}
+		options["price"] = func(report Value) Value {
+			for _, event := range coreIter(coreGet(report, "events", nil)) {
+				path := display(coreGet(event, "path", nil))
+				if display(coreGet(event, "route", nil)) == "candidate" || path == "root/fused" || path == "root/first" { return 1 }
+			}
+			return 2
+		}
+		ctx := context.Background()
+		value, err := flow.OptimizeExecution(ctx, client, options)
+		result := mustCore(value, err)
+		assertSubset(result, fixture["expected_search"], "execution search")
+		if input, ok := fixture["apply_input"]; ok {
+			saved := mustCore(_core_json_parse_strict(stableStringify(coreGet(result, "plan", nil))))
+			logical, err := flow.GetLogicalExecutionPlan(display(bindings["revision"]))
+			assertEqual(mustCore(logical, err), coreGet(saved, "logical", nil), "logical plan")
+			call := Object("model", "scripted-chat", "executionPlan", saved, "executionBindings", bindings)
+			if expected, ok := fixture["expected_deltas"]; ok {
+				deltas := Array()
+				for delta, err := range flow.StreamingForward(ctx, client, asMap(input), call) {
+					if err != nil { panic(err) }
+					deltas = append(deltas, Object("version", delta.Version, "index", delta.Index, "delta", delta.Delta))
+				}
+				assertEqual(deltas, expected, "guarded execution stream")
+			} else {
+				output, err := flow.Forward(ctx, client, asMap(input), call)
+				assertEqual(mustCore(output, err), fixture["expected_output"], "saved execution plan")
+			}
+			stale := cloneMap(bindings)
+			stale["revision"] = "changed"
+			call["executionBindings"] = stale
+			_, err = flow.Forward(ctx, client, asMap(input), call)
+			if err == nil || !strings.Contains(err.Error(), "version, revision or graph mismatch") {
+				panic(fmt.Sprintf("expected stale revision error, got %v", err))
+			}
+		} else if coreGet(result, "plan", nil) != nil {
+			panic("execution search returned a rejected plan")
+		}
+		models := Array()
+		for _, request := range client.Requests {
+			models = append(models, coreGet(request, "model", nil))
+		}
+		assertEqual(models, fixture["expected_request_models"], "execution models")
+		if excluded, ok := fixture["expected_request_excludes"]; ok {
+			for _, index := range coreIter(coreGet(excluded, "indices", nil)) {
+				request := client.Requests[int(num(index))]
+				if strings.Contains(stableStringify(request), display(coreGet(excluded, "text", nil))) {
+					panic("optional input leaked into a rewritten request")
+				}
+			}
+		}
+		return
+	}
+	if display(coreGet(fixture, "operation", "")) == "compare_models" {
+		flow := conformanceBuildFlow(fixture)
+		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+		options := cloneMap(asMap(coreGet(fixture, "comparisons", Object())))
+		options["score"] = func(row Value) Value {
+			correct := display(coreGet(coreGet(row, "output", nil), "answer", nil)) == display(coreGet(row, "label", nil))
+			return Object("correct", correct, "resolved", correct)
+		}
+		options["price"] = func(report Value) Value {
+			if strings.HasPrefix(display(coreGet(report, "runId", "")), "quality/") { return 2 }
+			return 1
+		}
+		options["accept"] = func(summary Value) Value {
+			return num(coreGet(summary, "correct", 0)) == num(coreGet(summary, "cases", 0))
+		}
+		result, err := flow.CompareModels(context.Background(), client, options)
+		rows := mustCore(result, err)
+		for _, row := range coreIter(rows) {
+			if num(coreGet(row, "p95Ms", -1)) < 0 { panic("expected nonnegative comparison latency") }
+			_core_map_delete(row, "p95Ms")
+		}
+		assertEqual(rows, coreGet(fixture, "expected_comparisons", nil), "model comparisons")
+		return
+	}
+	if display(coreGet(fixture, "operation", "")) == "policy_replay" {
+		previous := NewFlowPolicy("before", func(value Value) Value {
+			if num(coreGet(value, "risk", 0)) >= 4 { return "review" }
+			return "accept"
+		})
+		candidate := NewFlowPolicy("after", func(value Value) Value {
+			if num(coreGet(value, "risk", 0)) >= 2 { return "review" }
+			return "accept"
+		})
+		records := Array()
+		for _, row := range coreIter(coreGet(fixture, "policy_cases", Array())) {
+			record, err := previous.Record(display(coreGet(row, "id", "")), coreGet(row, "input", nil))
+			records = append(records, mustCore(record, err))
+		}
+		assertEqual(records, coreGet(fixture, "expected_policy_records", nil), "policy records")
+		replay, err := candidate.Replay(records)
+		assertEqual(mustCore(replay, err), coreGet(fixture, "expected_policy_replay", nil), "policy replay")
+		return
+	}
 	if expected := display(coreGet(fixture, "expected_error_contains", "")); strings.Contains(expected, "Unknown program ID") {
 		expectFixtureError(func() { conformanceValidateFlowDemos(fixture) }, fixture)
 		return
@@ -145174,16 +150458,6 @@ func runConformanceFlow(fixture map[string]Value) {
 	conformanceNodeControl = nodeOptions["control"]
 	defer func() { conformanceNodeControl = nil }()
 	flow := conformanceBuildFlow(fixture)
-	if name, ok := fixture["returns_node"].(string); ok {
-		flow.ReturnsNode(name)
-	}
-	if check := fixture["policy_check"]; check != nil {
-		policy := AxFlowPolicy{Version: "v8", Decide: func(input map[string]Value) string {
-			if num(input["score"]) >= 8 { return "approve" }
-			return "review"
-		}}
-		assertEqual(policy.Replay(coreGet(check, "records", nil)), coreGet(check, "expected", nil), "policy replay")
-	}
 	for _, row := range coreIter(coreGet(fixture, "execution_checks", Array())) {
 		selected := SelectExecution(coreGet(row,"baseline",nil), coreGet(row,"candidates",nil), display(coreGet(row,"objective",nil)), coreGet(row,"constraints",nil))
 		assertEqual(selected,coreGet(row,"expected",nil),"execution selection")
@@ -145204,6 +150478,16 @@ func runConformanceFlow(fixture map[string]Value) {
 		flowEvents = conformanceAttachControl(fixture, client, forwardOptions)
 	}
 	forwardOptions, turnRecords := conformanceTurnRecorder(fixture, forwardOptions)
+	progress := Array()
+	reports := Array()
+	if coreGet(fixture, "expected_progress", nil) != nil {
+		forwardOptions["onProgress"] = func(event map[string]Value) {
+			progress = append(progress, Object("path", event["path"], "status", event["status"]))
+		}
+	}
+	if coreGet(fixture, "expected_report_subset", nil) != nil {
+		forwardOptions["onRun"] = func(report map[string]Value) { reports = append(reports, report) }
+	}
 	var output Value
 	if display(coreGet(fixture, "operation", "")) == "streaming" {
 		streamed := expectMaybeFixtureError(func() Value {
@@ -145238,13 +150522,15 @@ func runConformanceFlow(fixture map[string]Value) {
 	if coreGet(fixture, "expected_error_contains", nil) != nil {
 		return
 	}
+	if expected := coreGet(fixture, "expected_progress", nil); expected != nil {
+		assertEqual(progress, expected, "live flow progress")
+	}
+	if expected := coreGet(fixture, "expected_report_subset", nil); expected != nil {
+		assertEqual(len(reports), 1, "report notifications")
+		assertSubset(reports[0], expected, "flow report")
+	}
 	if expected := coreGet(fixture, "expected_output", nil); expected != nil {
 		assertEqual(output, expected, "flow output")
-	}
-	if starts := fixture["expected_starts"]; starts != nil {
-		report := flow.GetLastRun()
-		assertEqual(coreGet(report, "status", nil), "completed", "flow status")
-		assertListSubset(coreGet(report, "events", nil), starts, "flow progress")
 	}
 	conformanceAssertTurns(fixture, client, *turnRecords, nil)
 	if expected := coreGet(fixture, "expected_streaming_output", nil); expected != nil {
@@ -145465,12 +150751,13 @@ func runConformanceFlowMermaid(fixture map[string]Value) {
 		if err != nil {
 			panic(err)
 		}
-		for _, value := range asSlice(fixture["expected_revision"]) {
-			if !strings.Contains(stableStringify(client.Requests[2]), display(value)) {
-				panic(fmt.Errorf("revision missing %v", value))
+		assertEqual(output, coreGet(fixture, "expected_output", nil), "flow mermaid forward output")
+		if carry := coreGet(fixture, "expected_carry_request", nil); carry != nil {
+			index := int(num(coreGet(carry, "index", 0)))
+			if !strings.Contains(stableStringify(client.Requests[index]), display(coreGet(carry, "text", ""))) {
+				panic("flow request is missing the loop carry value")
 			}
 		}
-		assertEqual(output, coreGet(fixture, "expected_output", nil), "flow mermaid forward output")
 		if expectedCount := coreGet(fixture, "expected_request_count", nil); expectedCount != nil && len(client.Requests) != int(num(expectedCount)) {
 			panic(AxError{Category: "fixture", Message: fmt.Sprintf("expected %d requests, got %d", int(num(expectedCount)), len(client.Requests))})
 		}
@@ -146246,6 +151533,9 @@ func conformanceBuildFlowFromSpec(spec map[string]Value, fallbackID string) *AxF
 	}
 	if returns := coreGet(spec, "returns", nil); returns != nil {
 		mustCore(_flow_set_returns(flow.State, returns))
+	}
+	if node := coreGet(spec, "returns_node", nil); node != nil {
+		flow.ReturnsNode(display(node))
 	}
 	if demos := coreGet(spec, "demos", nil); demos != nil {
 		coreSet(flow.State, "demos", demos)

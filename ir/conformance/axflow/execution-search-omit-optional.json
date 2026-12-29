@@ -1,0 +1,178 @@
+{
+  "kind": "flow",
+  "name": "execution-search-omit-optional",
+  "operation": "execution_search",
+  "flow_options": {
+    "signature": "question:string, notes?:string -> answer:string",
+    "autoParallel": false
+  },
+  "steps": [
+    {
+      "name": "reply",
+      "signature": "question:string, notes?:string -> answer:string",
+      "options": {
+        "bindings": {
+          "question": "question",
+          "notes": "notes"
+        }
+      }
+    }
+  ],
+  "returns_node": "reply",
+  "execution_search": {
+    "revision": "answer-v1",
+    "replaySafe": true,
+    "objective": "cost",
+    "constraints": {
+      "minQuality": 1,
+      "maxQualityRegression": 0
+    },
+    "budget": {
+      "maxEvaluations": 4
+    },
+    "examples": [
+      {
+        "input": {
+          "question": "training",
+          "notes": "Private optional note"
+        },
+        "id": "training"
+      }
+    ],
+    "validationExamples": [
+      {
+        "input": {
+          "question": "held-out",
+          "notes": "Private optional note"
+        },
+        "id": "held-out"
+      }
+    ],
+    "forwardOptions": {
+      "model": "scripted-chat"
+    },
+    "models": {},
+    "rewrites": {
+      "omitOptional": ["notes"]
+    }
+  },
+  "search_features": false,
+  "responses": [
+    {
+      "content": "Answer: wrong"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: wrong"
+    },
+    {
+      "content": "Answer: correct"
+    },
+    {
+      "content": "Answer: correct"
+    }
+  ],
+  "expected_search": {
+    "status": "recommended",
+    "evaluations": 4,
+    "validationReason": "improved",
+    "training": {
+      "baseline": {
+        "cost": 2
+      },
+      "selected": {
+        "cost": 2
+      }
+    },
+    "validation": {
+      "baseline": {
+        "quality": 0
+      },
+      "selected": {
+        "quality": 1
+      }
+    },
+    "plan": {
+      "version": 1,
+      "physical": {
+        "default": {
+          "rewrite": {
+            "kind": "reduce",
+            "omit": ["notes"]
+          },
+          "models": {},
+          "decisions": {}
+        }
+      }
+    }
+  },
+  "expected_request_models": [
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat",
+    "scripted-chat"
+  ],
+  "expected_request_excludes": {
+    "indices": [1, 3, 4],
+    "text": "Private optional note"
+  },
+  "apply_input": {
+    "question": "production",
+    "notes": "Private optional note"
+  },
+  "expected_output": {
+    "answer": "correct"
+  },
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/executionPlan.ts",
+      "src/ax/flow/optimization.ts"
+    ],
+    "name": "execution-search-omit-optional",
+    "observed": {
+      "result": {
+        "status": "recommended",
+        "evaluations": 4,
+        "validationReason": "improved",
+        "training": {
+          "baseline": {
+            "cost": 2
+          },
+          "selected": {
+            "cost": 2
+          }
+        },
+        "validation": {
+          "baseline": {
+            "quality": 0
+          },
+          "selected": {
+            "quality": 1
+          }
+        },
+        "plan": {
+          "version": 1,
+          "physical": {
+            "default": {
+              "rewrite": {
+                "kind": "reduce",
+                "omit": ["notes"]
+              },
+              "models": {},
+              "decisions": {}
+            }
+          }
+        }
+      },
+      "output": {
+        "answer": "correct"
+      },
+      "deltas": []
+    }
+  }
+}

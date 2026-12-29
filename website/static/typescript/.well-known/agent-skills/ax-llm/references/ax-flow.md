@@ -47,7 +47,7 @@ console.log(result.responseText);
 Python, Java, C++, Go and Rust expose the same public boundary, run reporting,
 ordered item execution and policy replay through AxIR. Use the generated API
 reference for language-specific method names. Pass the generator to the step
-and use field paths for list inputs, such as `item.body` and `state.question`.
+and bind list inputs to fields within each item, such as `body` or `meta.title`.
 Use opaque IDs. The generated SDKs deliver owned worker progress in plan order
 when the group joins. See `ir/axcore/flow.md` and the branching flow examples.
 
@@ -849,6 +849,20 @@ conversation, pending calls, and control path. Successful results merge in plan
 order. An AxGen invocation also keeps its conversation separate when the flow
 runs it serially. Native tests and provider-backed `flows/astra_parallel` examples cover
 coordinated overlap. Full session acceptance remains tracked in the AxIR backlog.
+
+### Public generated Flow APIs
+
+- Specify the flow's public signature and use explicit field bindings before
+  connecting it to an application. The generated SDKs validate inputs, outputs
+  and cached results against that signature.
+- Use ordered item execution when one node processes a list. The collection
+  path, item ID field and input bindings define each invocation. Progress paths
+  include the escaped ID.
+- Read the last run report for status, node progress and usage. Use the terminal
+  node projection to stream generator deltas. A general return projection emits
+  the completed result.
+- Use a policy record and replay to compare rules. Compare model choices with
+  held-out examples and caller-supplied scoring and pricing.
 
 ### Inspect candidate selection
 

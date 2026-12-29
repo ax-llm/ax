@@ -11,53 +11,25 @@ forward calls, trace/chat-log aggregation, and `.returns()` projection.
 
 ## Public boundary and execution
 
-The `signature` option (`with_signature` in Rust) is the public input and output
-contract. Core validates and projects the input before computing the cache key.
-It projects ordinary and cached outputs through the same validator. Fields
-outside the contract stay private. With no signature, existing state and
-`returns` behavior is unchanged.
+A flow can declare an explicit signature. Core validates the public inputs
+and outputs, including cached results, and projects nested objects to their
+declared fields. Field bindings wire a named input to a state path. Loop
+carry bindings copy selected results into the next iteration's state.
 
-`execute_fields` takes a generator and a map from its input names to state
-paths. The planner reads each path's first component. For example,
-`{"route":"classifierResult.route"}` depends on the classifier. Branches take
-the first matching arm and preserve state if none matches. A skipped step does
-not produce a result. Only read that result on a path where it exists.
+List execution takes a collection path, an item ID field and optional input
+bindings. It validates all IDs before calling a node and returns ordered
+`{id, output}` pairs. Owned workers can run up to the configured concurrency
+within a group. Custom clients without an owned factory use serial execution.
 
-A Mermaid back edge can bind an optional input on the loop head to a previous
-output. Supply `{"carry":{"draft":{"prior":"draft.reply","note":"check.note"}}}`
-along with the diagram. The compiler checks the producer lies on the loop and
-declares the named output. The first visit omits these inputs. Carry bindings
-are external to the rendered Mermaid text.
+Each run publishes its own metadata report with a run ID, status, duration,
+progress events and usage. Item paths include the escaped ID. Binding the
+final generator with `returnsNode` exposes its field deltas. A general return
+projection produces a single completed output.
 
-`execute_each` reads a list at a state path. Map from `item`, `item.id`,
-`item.text` or `state.question` to build an ID and the node inputs. Core checks
-all IDs before starting a batch, then reuses the parallel dispatcher in groups
-of at most `concurrency`. Results are ordered `{id, output}` rows at
-`<name>Result`. The ordinary worker fallback still applies. A model selection
-at `root/check` applies to the whole list. A selection at
-`root/items/A/check` overrides it for A. Use opaque IDs in paths.
-
-`returns_node` selects the immediately preceding generator. Single-sample
-identity projections stream AxGen deltas. A different public output contract,
-a cache hit or a general mapping yields the final projected output once.
-
-## Run reports and policy replay
-
-Each invocation has fresh accounting. Its report contains `runId`, `status`,
-`durationMs`, `events` and usage rows from the invoked programs. Look at the
-report instead of sharing a running counter between calls. The latest completed
-invocation publishes its chat log and traces separately. An owned worker's
-events arrive at the join in plan order. A cache hit emits a cached event with
-zero tokens and clears prior usage. Progress and report callbacks receive
-copies. Use `onProgress` and `onRun` in forward options, or `on_progress` and
-`on_run` in Rust and Python. In Java use an `AxFlow.Mapper` returning null,
-in C++ use `flow_callback`, and in Go pass `func(map[string]ax.Value)`.
-
-`AxFlowPolicy` (`AxFlow.Policy` in Java) records a version, ID, JSON input
-snapshot and route label. Supply a synchronous, side-effect-free decision
-function. Replay runs that function on copies and reports changed IDs. An
-unchanged route counts toward coverage. The downstream outcome of a changed
-route is unknown until it is evaluated. Replay never runs the workflow.
+Policy replay applies a synchronous rule to copies of recorded inputs. Model
+comparison runs explicit candidates on held-out examples and uses the caller's
+scoring, price and acceptance functions. Candidate evaluation bypasses the
+application result cache.
 
 ## Owned worker dispatch
 
@@ -115,6 +87,30 @@ the flow result and the affected generator's result.
 GEPA and bootstrap use fresh results from the built-in evaluators. They bypass
 result-cache reads and writes throughout the evaluation, including calls in
 nested flows and agent stages. Provider prompt caching continues to work.
+
+### Search and save an execution plan
+
+Python, Go, Java, C++, and Rust expose execution search on AxFlow. Provide
+named model keys, a workflow revision, separate search and validation
+examples, a metric returning a value between zero and one, and a budget.
+Set `replaySafe` for workflows that can run repeatedly. The budget counts
+flow executions, including the original, candidates, validation and
+escalation. One flow execution can make several model calls.
+
+The search measures model and decision assignments along eligible paths. It
+can fit a numeric feature threshold and fall back to the original outside
+the training range. Explicitly permitted declarative rewrites can fuse
+wired generators, split a multi-output generator, or omit optional inputs.
+Use `constraints.requiredPaths` to require stages to complete. Pinned
+assignments stay fixed. Evaluation skips result caches.
+
+When the status is `recommended`, store the returned `plan` as JSON and pass
+it to forward or streaming forward as `executionPlan`. Pass the original
+revision and named model bindings in `executionBindings`. Ax checks the
+graph, signature, revision, paths and bindings each time. Use a new revision
+when behavior in callbacks, tools, service bindings or guards changes. A
+replay-safe escalation guard can reject a completed candidate and retry the
+original once. Guarded streams deliver a single final result.
 
 ### Selecting a measured execution plan
 

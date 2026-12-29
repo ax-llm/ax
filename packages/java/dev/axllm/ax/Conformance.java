@@ -2097,6 +2097,7 @@ public final class Conformance {
       Core._flow_add_step(fl.state, buildFlowStep(Core.asMap(rawStep), fixture));
     }
     if (fixture.containsKey("returns")) fl.returns(Core.asMap(fixture.getOrDefault("returns", Map.of())));
+    if (fixture.get("returns_node") instanceof String node) fl.returnsNode(node);
     if (fixture.containsKey("demos")) fl.setDemos(fixture.get("demos"));
     return fl;
   }
@@ -2113,6 +2114,90 @@ public final class Conformance {
   }
 
   static void runFlow(Map<String, Object> fixture) {
+    if ("execution_search".equals(fixture.get("operation"))) {
+      AxFlow program = buildFlow(fixture);
+      var client = new ConformanceScriptedAI(Core.asList(fixture.get("responses")), List.of());
+      var bindings = new LinkedHashMap<>(Core.asMap(fixture.get("execution_search")));
+      if (Core.truthy(fixture.get("search_features"))) {
+        bindings.put("features", (AxFlow.Mapper) input -> {
+          String question = String.valueOf(input.get("question"));
+          return Map.of("length", question.startsWith("short") ? 1 : question.startsWith("long") ? 9 : 100);
+        });
+      }
+      if (bindings.containsKey("escalation")) {
+        var guard = new LinkedHashMap<>(Core.asMap(bindings.get("escalation")));
+        guard.put("accept", (AxFlow.Mapper) row -> "correct".equals(Core.get(row.get("output"), "answer", null)));
+        bindings.put("escalation", guard);
+      }
+      var options = new LinkedHashMap<>(bindings);
+      options.put("metric", (AxFlow.Mapper) row -> "correct".equals(Core.get(row.get("output"), "answer", null)) ? 1 : 0);
+      options.put("price", (AxFlow.Mapper) report -> Core.asList(report.get("events")).stream()
+          .anyMatch(event -> "candidate".equals(Core.get(event, "route", null))
+              || List.of("root/fused", "root/first").contains(Core.get(event, "path", ""))) ? 1 : 2);
+      var result = program.optimizeExecution(client, options);
+      assertSubset(result, fixture.get("expected_search"), "execution search");
+      if (fixture.containsKey("apply_input")) {
+        Object saved = Json.parse(Json.stableStringify(result.get("plan")));
+        assertEqual(program.getLogicalExecutionPlan(String.valueOf(bindings.get("revision"))),
+            Core.get(saved, "logical", null), "logical plan");
+        var input = Core.asMap(fixture.get("apply_input"));
+        var call = Map.of("model", "scripted-chat", "executionPlan", saved, "executionBindings", bindings);
+        if (fixture.containsKey("expected_deltas")) {
+          assertEqual(program.streamingForward(client, input, call), fixture.get("expected_deltas"), "guarded execution stream");
+        } else {
+          assertEqual(program.forward(client, input, call), fixture.get("expected_output"), "saved execution plan");
+        }
+        var stale = new LinkedHashMap<>(bindings);
+        stale.put("revision", "changed");
+        try {
+          program.forward(client, input, Map.of("executionPlan", saved, "executionBindings", stale));
+          throw new FixtureError("execution plan accepted a stale revision");
+        } catch (RuntimeException error) {
+          if (!String.valueOf(error.getMessage()).contains("version, revision or graph mismatch")) throw error;
+        }
+      } else if (result.containsKey("plan")) {
+        throw new FixtureError("execution search returned a rejected plan");
+      }
+      assertEqual(client.requests.stream().map(request -> request.get("model")).toList(),
+          fixture.get("expected_request_models"), "execution models");
+      if (fixture.containsKey("expected_request_excludes")) {
+        var excluded = Core.asMap(fixture.get("expected_request_excludes"));
+        for (Object index : Core.asList(excluded.get("indices"))) {
+          if (Json.stableStringify(client.requests.get(Core.asInt(index))).contains(String.valueOf(excluded.get("text")))) {
+            throw new FixtureError("optional input leaked into a rewritten request");
+          }
+        }
+      }
+      return;
+    }
+    if ("compare_models".equals(fixture.get("operation"))) {
+      AxFlow program = buildFlow(fixture);
+      var client = new ConformanceScriptedAI(Core.asList(fixture.get("responses")), List.of());
+      var options = new LinkedHashMap<>(Core.asMap(fixture.get("comparisons")));
+      options.put("score", (AxFlow.Mapper) row -> {
+        boolean correct = java.util.Objects.equals(Core.get(row.get("output"), "answer", null), row.get("label"));
+        return Map.of("correct", correct, "resolved", correct);
+      });
+      options.put("price", (AxFlow.Mapper) report -> String.valueOf(report.get("runId")).startsWith("quality/") ? 2 : 1);
+      options.put("accept", (AxFlow.Mapper) summary -> Core.asInt(summary.get("correct")) == Core.asInt(summary.get("cases")));
+      var rows = program.compareModels(client, options);
+      for (var row : rows) {
+        if (Core.asInt(row.remove("p95Ms")) < 0) throw new FixtureError("expected nonnegative comparison latency");
+      }
+      assertEqual(rows, fixture.get("expected_comparisons"), "model comparisons");
+      return;
+    }
+    if ("policy_replay".equals(fixture.get("operation"))) {
+      var previous = Ax.flowPolicy("before", value -> Core.asInt(Core.get(value, "risk", 0)) >= 4 ? "review" : "accept");
+      var candidate = Ax.flowPolicy("after", value -> Core.asInt(Core.get(value, "risk", 0)) >= 2 ? "review" : "accept");
+      List<Map<String, Object>> records = new ArrayList<>();
+      for (Object row : Core.asList(fixture.get("policy_cases"))) {
+        records.add(previous.record(String.valueOf(Core.get(row, "id", "")), Core.get(row, "input", null)));
+      }
+      assertEqual(records, fixture.get("expected_policy_records"), "policy records");
+      assertEqual(candidate.replay(records), fixture.get("expected_policy_replay"), "policy replay");
+      return;
+    }
     // A step with constructor_control gets a node run control of its own;
     // expected_node_control_events pins its lifecycle events.
     Map<String, Object> nodeOptions = new LinkedHashMap<>();
@@ -2122,12 +2207,6 @@ public final class Conformance {
     List<Object> flowEvents = new ArrayList<>();
     try {
       AxFlow fl = buildFlow(fixture);
-      if (fixture.containsKey("returns_node")) fl.returnsNode(String.valueOf(fixture.get("returns_node")));
-      if (fixture.containsKey("policy_check")) {
-        var check = Core.asMap(fixture.get("policy_check"));
-        var policy = new AxFlow.Policy("v8", input -> ((Number)input.get("score")).intValue() >= 8 ? "approve" : "review");
-        assertEqual(policy.replay(Core.asList(check.get("records")).stream().map(Core::asMap).toList()), check.get("expected"), "policy replay");
-      }
       for (Object item : Core.asList(fixture.getOrDefault("execution_checks",List.of()))) {
         var row = Core.asMap(item);
         var selected = AxFlow.selectExecution(Core.asMap(row.get("baseline")),Core.asList(row.get("candidates")),String.valueOf(row.get("objective")),Core.asMap(row.get("constraints")));
@@ -2140,12 +2219,22 @@ public final class Conformance {
       Map<String, Object> forwardOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("forward_options", Map.of())));
       flowEvents = attachFixtureControl(fixture, client, forwardOptions);
       List<Object> turnRecords = fixtureTurnRecorder(fixture, forwardOptions);
+      List<Map<String, Object>> progress = new ArrayList<>();
+      List<Map<String, Object>> reports = new ArrayList<>();
+      if (fixture.containsKey("expected_progress")) {
+        forwardOptions.put("onProgress", (java.util.function.Consumer<Map<String, Object>>)
+            event -> progress.add(Map.of("path", event.get("path"), "status", event.get("status"))));
+      }
+      if (fixture.containsKey("expected_report_subset")) {
+        forwardOptions.put("onRun", (java.util.function.Consumer<Map<String, Object>>) reports::add);
+      }
       Object output = "streaming".equals(fixture.get("operation"))
         ? fl.streamingForward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions)
         : fl.forward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions);
-      if (fixture.containsKey("expected_starts")) {
-        assertEqual(fl.getLastRun().get("status"), "completed", "flow status");
-        assertListSubset(fl.getLastRun().get("events"), fixture.get("expected_starts"), "flow progress");
+      if (fixture.containsKey("expected_progress")) assertEqual(progress, fixture.get("expected_progress"), "live flow progress");
+      if (fixture.containsKey("expected_report_subset")) {
+        assertEqual(reports.size(), 1, "report notifications");
+        assertSubset(reports.get(0), fixture.get("expected_report_subset"), "flow report");
       }
       if (fixture.containsKey("expected_output")) assertEqual(output, fixture.get("expected_output"), "flow output");
       assertTurnFixture(fixture, client, turnRecords, null);
@@ -2219,10 +2308,11 @@ public final class Conformance {
     if ("forward".equals(operation)) {
       ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), List.of());
       Object output = first.forward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), new LinkedHashMap<>());
-      for (Object value : Core.asList(fixture.getOrDefault("expected_revision", List.of()))) {
-        if (!Json.stringify(client.requests.get(2)).contains(String.valueOf(value))) throw new FixtureError("revision missing " + value);
-      }
       assertEqual(output, fixture.get("expected_output"), "flow mermaid forward output");
+      if (fixture.get("expected_carry_request") instanceof Map<?, ?> carry) {
+        if (!Json.stringify(client.requests.get(Core.asInt(carry.get("index")))).contains(String.valueOf(carry.get("text"))))
+          throw new FixtureError("flow request is missing the loop carry value");
+      }
       if (fixture.containsKey("expected_request_count") && client.requests.size() != Core.asInt(fixture.get("expected_request_count"))) throw new FixtureError("expected request count mismatch");
     }
   }

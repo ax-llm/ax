@@ -36,7 +36,7 @@ public final class BranchFlowExample {
                 "decisionModel", "gpt-6-luna"))
             .executeFields("classifier", classifier, Map.of("request", "request"))
             .executeFields("responder", responder, Map.of("request", "request", "route", "classifierResult.route"))
-            .returns(Map.of("route", "route", "response", "response"));
+            .returns(Map.of("route", "classifierResult.route", "response", "responderResult.response"));
     Map<String, Object> output = program.forward(client(), Map.of("request", "A customer says checkout is down for their enterprise account."));
     for (String key : List.of("route", "response")) {
       if (List.of("null", "\"\"", "[]").contains(Json.stringify(output.get(key)))) {
