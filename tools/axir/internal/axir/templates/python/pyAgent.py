@@ -45,6 +45,8 @@ from .gen import (
     _core_axgen_deprecation,
     _core_fields_from_map,
     _core_exception_is_aborted,
+    _core_exception_is_denied,
+    _core_flow_now,
     _core_exception_message,
     _core_string_index_of,
     _core_string_str,
@@ -2771,6 +2773,12 @@ def _core_agent_stage_forward(stage, client, values, options):
         if context is not None:
             options["inheritedExecutionContext"] = context.derive(policy)
     return stage.forward(client, values or {}, options)
+
+
+def _core_agent_rerank(client, query, candidates, options):
+    from .flow import ax_rerank
+
+    return ax_rerank(client, query, candidates, options)
 
 
 def _core_agent_program_forward(signature, program_options, client, values, options):

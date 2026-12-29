@@ -182,6 +182,7 @@ const (
 	IntrinsicAgentRuntimeClose         CoreIntrinsic = "intrinsic.agent.runtime.close"
 	IntrinsicAgentRuntimeLanguage      CoreIntrinsic = "intrinsic.agent.runtime.language"
 	IntrinsicAgentRuntimeUsage         CoreIntrinsic = "intrinsic.agent.runtime.usage_instructions"
+	IntrinsicAgentRerank               CoreIntrinsic = "intrinsic.agent.rerank"
 	IntrinsicAgentProgramForward       CoreIntrinsic = "intrinsic.agent.program_forward"
 	IntrinsicAgentMemorySearch         CoreIntrinsic = "intrinsic.agent.memory_search"
 	IntrinsicAgentSkillSearch          CoreIntrinsic = "intrinsic.agent.skill_search"
@@ -205,6 +206,7 @@ const (
 	IntrinsicValidAudio                CoreIntrinsic = "intrinsic.media.valid_audio"
 	IntrinsicValidFile                 CoreIntrinsic = "intrinsic.media.valid_file"
 	IntrinsicValidURLShape             CoreIntrinsic = "intrinsic.media.valid_url_shape"
+	IntrinsicExceptionIsDenied         CoreIntrinsic = "intrinsic.exception.is_denied"
 	IntrinsicExceptionIsAborted        CoreIntrinsic = "intrinsic.exception.is_aborted"
 	IntrinsicExceptionIsInfrastructure CoreIntrinsic = "intrinsic.exception.is_infrastructure"
 	IntrinsicExceptionIsRefusal        CoreIntrinsic = "intrinsic.exception.is_refusal"
@@ -370,6 +372,7 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicAgentRuntimeClose:         "_core_agent_runtime_close",
 	IntrinsicAgentRuntimeLanguage:      "_core_agent_runtime_language",
 	IntrinsicAgentRuntimeUsage:         "_core_agent_runtime_usage_instructions",
+	IntrinsicAgentRerank:               "_core_agent_rerank",
 	IntrinsicAgentProgramForward:       "_core_agent_program_forward",
 	IntrinsicAgentMemorySearch:         "_core_agent_memory_search",
 	IntrinsicAgentSkillSearch:          "_core_agent_skill_search",
@@ -393,6 +396,7 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicValidAudio:                "_valid_audio",
 	IntrinsicValidFile:                 "_valid_file",
 	IntrinsicValidURLShape:             "_valid_url_shape",
+	IntrinsicExceptionIsDenied:         "_core_exception_is_denied",
 	IntrinsicExceptionIsAborted:        "_core_exception_is_aborted",
 	IntrinsicExceptionIsInfrastructure: "_core_exception_is_infrastructure",
 	IntrinsicExceptionIsRefusal:        "_core_exception_is_refusal",
@@ -468,6 +472,7 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.exception.rewrap":                      true,
 	"intrinsic.exception.generate":                    true,
 	"intrinsic.crypto.sha256_hex":                     true,
+	"intrinsic.exception.is_denied":                   true,
 	"intrinsic.exception.is_aborted":                  true,
 	"intrinsic.exception.is_infrastructure":           true,
 	"intrinsic.exception.is_refusal":                  true,
@@ -586,6 +591,7 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.agent.runtime.close":                   true,
 	"intrinsic.agent.runtime.language":                true,
 	"intrinsic.agent.runtime.usage_instructions":      true,
+	"intrinsic.agent.rerank":                          true,
 	"intrinsic.agent.program_forward":                 true,
 	"intrinsic.agent.memory_search":                   true,
 	"intrinsic.agent.skill_search":                    true,
@@ -926,6 +932,8 @@ var coreIntrinsicInfo = map[string]CoreIntrinsicInfo{
 	"intrinsic.exception.rewrap":                    intrinsicInfo("intrinsic.exception.rewrap", 2, 2, true, "error"),
 	"intrinsic.exception.generate":                  intrinsicInfo("intrinsic.exception.generate", 2, 2, true, "error"),
 	"intrinsic.crypto.sha256_hex":                   intrinsicInfo("intrinsic.crypto.sha256_hex", 1, 1, true, "string"),
+	"intrinsic.agent.rerank":                        intrinsicInfo("intrinsic.agent.rerank", 4, 4, true, "json"),
+	"intrinsic.exception.is_denied":                 intrinsicInfo("intrinsic.exception.is_denied", 1, 1, true, "bool"),
 	"intrinsic.exception.is_aborted":                intrinsicInfo("intrinsic.exception.is_aborted", 1, 1, true, "bool"),
 	"intrinsic.exception.is_infrastructure":         intrinsicInfo("intrinsic.exception.is_infrastructure", 1, 1, true, "bool"),
 	"intrinsic.exception.is_refusal":                intrinsicInfo("intrinsic.exception.is_refusal", 1, 1, true, "bool"),

@@ -1,0 +1,290 @@
+module @ax.agent_decision_ranking version "0.1" {
+  dialect @ax.agent version "0.1"
+
+  op ax.agent.semantic @agent_advisory_shortlist {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(list<json>, list<json>, string) -> list<json>"
+    body @entry(%catalog: list<json>, %local: list<json>, %id_key: string) {
+      %indexed = core.map
+      core.for %item in %catalog {
+        %id = core.get %item[%id_key]
+        core.set %indexed[%id] = %item
+      }
+      %out = core.list
+      %seen = core.map
+      core.for %hint in %local {
+        %count = core.call intrinsic.len(%out)
+        %full = core.call intrinsic.gte(%count, 4)
+        core.if %full { core.return %out }
+        %id = core.get %hint[%id_key]
+        %item = core.get %indexed[%id]
+        %current = core.call intrinsic.is_not_none(%item)
+        core.if %current {
+          core.append %out, %item
+          core.set %seen[%id] = true
+        }
+      }
+      core.for %item in %catalog {
+        %count = core.call intrinsic.len(%out)
+        %full = core.call intrinsic.gte(%count, 4)
+        core.if %full { core.return %out }
+        %id = core.get %item[%id_key]
+        %used = core.call intrinsic.map.contains(%seen, %id)
+        core.if %used { core.continue }
+        core.append %out, %item
+        core.set %seen[%id] = true
+      }
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @agent_advisory_candidate {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(string, string, string, json) -> json"
+    body @entry(%kind: string, %id: string, %preview: string, %hint: json) {
+      %entry = core.map
+      %qualified = core.call intrinsic.string.format("{}/{}", %kind, %id)
+      core.set %entry["id"] = %qualified
+      core.set %entry["text"] = %preview
+      core.set %entry["kind"] = %kind
+      core.set %entry["hint"] = %hint
+      core.return %entry
+    }
+  }
+
+  op ax.agent.semantic @agent_advisory_candidates {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> list<json>"
+    body @entry(%state: json, %local: json) {
+      %candidates = core.list
+      %empty = core.list
+      %flags = core.get %state["policy_flags"]
+      %module_hints = core.get %flags["moduleHintEnabled"] default false
+      core.if %module_hints {
+        %split = core.get %state["callable_split"]
+        %catalog = core.get %split["discoverable"] default %empty
+        %preferred = core.get %local["modules"] default %empty
+        %groups = core.call @agent_advisory_shortlist(%catalog, %preferred, "namespace")
+        core.for %group in %groups {
+          %namespace = core.get %group["namespace"]
+          %title = core.get %group["title"] default ""
+          %description = core.get %group["description"] default ""
+          %selection = core.get %group["selection_criteria"] default ""
+          %members = core.get %group["callables"] default %empty
+          %names = core.list
+          core.for %member in %members {
+            %name = core.get %member["name"] default ""
+            core.append %names, %name
+          }
+          %functions = core.call intrinsic.string.join(" ", %names)
+          %text = core.call intrinsic.string.format("Tool module {} {} {} {} {}", %namespace, %title, %selection, %description, %functions)
+          %preview = core.call intrinsic.string.slice(%text, 0, 512)
+          %hint = core.map
+          core.set %hint["namespace"] = %namespace
+          core.set %hint["callables"] = %members
+          %entry = core.call @agent_advisory_candidate("modules", %namespace, %preview, %hint)
+          core.append %candidates, %entry
+        }
+      }
+      %skill_hints = core.get %flags["skillsHintEnabled"] default false
+      core.if %skill_hints {
+        %catalog = core.get %state["skills_catalog"] default %empty
+        %preferred = core.get %local["skills"] default %empty
+        %skills = core.call @agent_advisory_shortlist(%catalog, %preferred, "id")
+        core.for %skill in %skills {
+          %id = core.get %skill["id"]
+          %name = core.get %skill["name"] default %id
+          %description = core.get %skill["description"] default ""
+          %text = core.call intrinsic.string.format("Skill {} {}", %name, %description)
+          %preview = core.call intrinsic.string.slice(%text, 0, 384)
+          %hint = core.map
+          core.set %hint["id"] = %id
+          core.set %hint["name"] = %name
+          %entry = core.call @agent_advisory_candidate("skills", %id, %preview, %hint)
+          core.append %candidates, %entry
+        }
+      }
+      %memory_hints = core.get %flags["memoriesHintEnabled"] default false
+      core.if %memory_hints {
+        %all_memories = core.get %state["memories_catalog"] default %empty
+        %loaded = core.get %state["loaded_memories"] default %empty
+        %catalog = core.list
+        core.for %memory in %all_memories {
+          %id = core.get %memory["id"]
+          %seen = core.call @agent_relevance_has_id(%loaded, "id", %id)
+          core.if %seen {} else { core.append %catalog, %memory }
+        }
+        %preferred = core.get %local["memories"] default %empty
+        %memories = core.call @agent_advisory_shortlist(%catalog, %preferred, "id")
+        core.for %memory in %memories {
+          %id = core.get %memory["id"]
+          %content = core.get %memory["content"] default ""
+          %line = core.call intrinsic.regex.replace("\\s+", " ", %content)
+          %trimmed = core.string_trim %line
+          %snippet = core.call intrinsic.string.slice(%trimmed, 0, 160)
+          %preview = core.call intrinsic.string.format("Memory {}", %snippet)
+          %hint = core.map
+          core.set %hint["id"] = %id
+          core.set %hint["snippet"] = %snippet
+          %entry = core.call @agent_advisory_candidate("memories", %id, %preview, %hint)
+          core.append %candidates, %entry
+        }
+      }
+      core.return %candidates
+    }
+  }
+
+  op ax.agent.semantic @agent_advisory_apply {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(list<json>, json) -> json"
+    body @entry(%ranked: list<json>, %limit: json) {
+      %hints = core.map
+      %modules = core.list
+      %skills = core.list
+      %memories = core.list
+      %tools = core.list
+      %empty = core.list
+      core.set %hints["modules"] = %modules
+      core.set %hints["skills"] = %skills
+      core.set %hints["memories"] = %memories
+      core.set %hints["tool_candidates"] = %tools
+      core.for %row in %ranked {
+        %item = core.get %row["item"]
+        %domain = core.get %item["kind"]
+        %bucket = core.get %hints[%domain]
+        %count = core.call intrinsic.len(%bucket)
+        %room = core.call intrinsic.lt(%count, %limit)
+        core.if %room {} else { core.continue }
+        %hint = core.get %item["hint"]
+        %score = core.get %row["probability"]
+        %copy = core.map
+        %copy = core.call intrinsic.map.merge(%copy, %hint)
+        core.set %copy["score"] = %score
+        core.call intrinsic.map.delete(%copy, "callables")
+        core.append %bucket, %copy
+        %namespace = core.get %hint["namespace"]
+        %callables = core.get %hint["callables"] default %empty
+        core.for %member in %callables {
+          %count = core.call intrinsic.len(%tools)
+          %full = core.call intrinsic.gte(%count, 12)
+          core.if %full { core.break }
+          %name = core.get %member["name"] default ""
+          %qualified = core.get %member["qualified_name"]
+          %description = core.get %member["description"] default ""
+          %text = core.call intrinsic.string.format("{} {} {}", %namespace, %name, %description)
+          %preview = core.call intrinsic.string.slice(%text, 0, 512)
+          %tool = core.map
+          core.set %tool["id"] = %qualified
+          core.set %tool["text"] = %preview
+          core.append %tools, %tool
+        }
+      }
+      core.return %hints
+    }
+  }
+
+  op ax.agent.semantic @agent_rank_decision_hints {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "src/ax/agent/agentInternal/decisionRanking.ts#rankAgentCapabilities"
+    type signature = "(json, json, json) -> void throws"
+    body @entry(%state: json, %values: json, %options: json) {
+      %base = core.get %state["options"]
+      %config = core.get %base["decisionOptions"]
+      %config = core.get %base["decision_options"] default %config
+      %mode = core.get %config["mode"]
+      %rank = core.call intrinsic.eq(%mode, "rank")
+      %service = core.get %config["ai"]
+      %bound = core.call intrinsic.truthy(%service)
+      %eligible = core.call intrinsic.and(%rank, %bound)
+      core.if %eligible {} else { core.return }
+      %flags = core.get %state["policy_flags"]
+      %enabled = core.get %flags["relevanceHintsEnabled"] default false
+      core.if %enabled {} else { core.return }
+      %split = core.call @split_context_values(%state, %values)
+      %inputs = core.get %split["values"]
+      %text = core.call @agent_rank_task_text(%inputs, "")
+      %task = core.string_trim %text
+      %query = core.call intrinsic.string.slice(%task, 0, 2048)
+      %nonempty = core.call intrinsic.ne(%query, "")
+      %ranking = core.get %state["relevance_ranking_options"]
+      %limit = core.get %ranking["topK"] default 3
+      %positive = core.call intrinsic.gt(%limit, 0)
+      %active = core.call intrinsic.and(%nonempty, %positive)
+      core.if %active {} else { core.return }
+      %local = core.call @agent_build_relevance_hints(%state, %inputs, "")
+      %candidates = core.call @agent_advisory_candidates(%state, %local)
+      %available = core.call intrinsic.truthy(%candidates)
+      core.if %available {} else { core.return }
+      %slot = core.call @agent_take_subquery_slot(%state, %options)
+      core.if %slot {} else { core.return }
+      %timeout = core.get %ranking["decisionTimeoutMs"] default 2000
+      %started = core.call intrinsic.flow.now()
+      %deadline = core.call intrinsic.add(%started, %timeout)
+      %call = core.map
+      %call = core.call intrinsic.map.merge(%call, %options)
+      %reports = core.list
+      %path0 = core.get %options["executionPath"] default "root"
+      %path = core.call intrinsic.string.format("{}/executor/relevance", %path0)
+      core.set %call["executionPath"] = %path
+      core.set %call["timeoutMs"] = %timeout
+      core.set %call["_ax_execution_reports"] = %reports
+      core.call intrinsic.map.delete(%call, "model")
+      core.call intrinsic.map.delete(%call, "topK")
+      core.try {
+        %ranked = core.call intrinsic.agent.rerank(%service, %query, %candidates, %call)
+        %hints = core.call @agent_advisory_apply(%ranked, %limit)
+        %tools = core.get %hints["tool_candidates"]
+        core.call intrinsic.map.delete(%hints, "tool_candidates")
+        %tool_count = core.call intrinsic.len(%tools)
+        %compare_tools = core.call intrinsic.gt(%tool_count, 1)
+        %now = core.call intrinsic.flow.now()
+        %negative = core.call intrinsic.mul(%now, -1)
+        %remaining = core.call intrinsic.add(%deadline, %negative)
+        %within = core.call intrinsic.gt(%remaining, 0)
+        %two = core.call intrinsic.and(%compare_tools, %within)
+        core.if %two {
+          %slot = core.call @agent_take_subquery_slot(%state, %options)
+          core.if %slot {
+            %tools_path = core.call intrinsic.string.format("{}/tools", %path)
+            core.set %call["executionPath"] = %tools_path
+            core.set %call["timeoutMs"] = %remaining
+            core.set %call["topK"] = %limit
+            %matches = core.call intrinsic.agent.rerank(%service, %query, %tools, %call)
+            %names = core.list
+            core.for %entry in %matches {
+              %tool = core.get %entry["item"]
+              %id = core.get %tool["id"]
+              core.append %names, %id
+            }
+            core.set %hints["tools"] = %names
+          }
+        }
+        %ended = core.call intrinsic.flow.now()
+        %timely = core.call intrinsic.lte(%ended, %deadline)
+        core.if %timely { core.set %state["relevance_hints_for_turn"] = %hints }
+      } catch %error {
+        %aborted = core.call intrinsic.exception.is_aborted(%error)
+        core.if %aborted { core.raise %error }
+        %denial = core.call intrinsic.exception.is_denied(%error)
+        core.if %denial { core.raise %error }
+      }
+      %usage = core.list
+      core.for %report in %reports {
+        %entries = core.get %report["usage"]
+        core.for %entry in %entries { core.append %usage, %entry }
+      }
+      core.set %state["decision_usage"] = %usage
+      core.return
+    }
+  }
+}

@@ -2204,6 +2204,10 @@ func _core_flow_now() Value { return float64(time.Since(flowClockStart).Millisec
 
 var flowClockStart = time.Now()
 
+func _core_agent_rerank(client, query, candidates, options Value) (Value, error) {
+	return _flow_public_rerank(client, query, candidates, options)
+}
+
 func _core_flow_forward_rewrite(owner, client, values, options, specs Value) (Value, error) {
 	nodes := Array()
 	for _, spec := range coreIter(specs) {
@@ -2468,6 +2472,11 @@ func rewrapAxError(envelope AxError, message string, cause error) AxError {
 func _core_crypto_sha256_hex(text Value) Value {
 	sum := sha256.Sum256([]byte(display(text)))
 	return hex.EncodeToString(sum[:])
+}
+
+func _core_exception_is_denied(err Value) Value {
+	structured := asAxError(err)
+	return structured.Type == "AxExecutionDeniedError" || structured.Category == "execution-denied"
 }
 
 func _core_exception_is_aborted(err Value) Value {
@@ -19349,8 +19358,15 @@ func conformanceAgentRequestStage(request map[string]Value) string {
 func runConformanceAgentForward(fixture map[string]Value) {
 	client := conformanceScriptSpeak(&conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array())), StreamEventValues: asSlice(coreGet(fixture, "stream_events", Array())), TranscribeResponses: asSlice(coreGet(fixture, "transcribe_responses", Array())), Features: asMap(coreGet(fixture, "features", Object()))}, fixture)
 	options := cloneMap(asMap(coreGet(fixture, "options", Object())))
+	var decisionClient *conformanceScriptedAI
 	if responses := coreGet(fixture, "decision_responses", nil); responses != nil {
-		options["decisionOptions"] = Object("ai", &conformanceScriptedAI{Responses: asSlice(responses), Features: asMap(coreGet(fixture, "features", Object()))})
+		mode := coreGet(fixture, "decision_mode", "preload")
+		features := cloneMap(asMap(coreGet(fixture, "features", Object())))
+		if mode == "rank" {
+			features["structured_outputs"] = true
+		}
+		decisionClient = &conformanceScriptedAI{Responses: asSlice(responses), Features: features}
+		options["decisionOptions"] = Object("ai", decisionClient, "mode", mode)
 	}
 	observerTranscript := MutableArray()
 	semanticObserversEnabled := coreGet(fixture, "expected_observer_transcript", nil) != nil
@@ -19781,7 +19797,10 @@ func runConformanceAgentForward(fixture map[string]Value) {
 	}
     expectedMCPCalls:=asMap(coreGet(fixture,"expected_mcp_calls",Object()));for _,key:=range orderedKeys(expectedMCPCalls){expected:=expectedMCPCalls[key];actual:=Array();for _,request:=range mcpTransports[key].Requests{if request["method"]=="tools/call"{params:=coreGet(request,"params",Object());actual=append(actual,Object("name",coreGet(params,"name",nil),"arguments",coreGet(params,"arguments",nil)))}};assertEqual(actual,expected,"delegated MCP calls "+key)}
 	conformanceAssertStageFirstRequests(fixture, client)
-    for _,raw:=range asSlice(coreGet(fixture,"expected_request_checks",Array())){check:=asMap(raw);request:=client.Requests[int(num(check["index"]))];text:=stableStringify(request);for _,value:=range asSlice(coreGet(check,"contains",Array())){if !strings.Contains(text,display(value)){panic("Child request missing "+display(value))}};for _,value:=range asSlice(coreGet(check,"not_contains",Array())){if strings.Contains(text,display(value)){panic("Child request exposed "+display(value))}};if coreTruthy(check["functions_absent"])&&coreTruthy(coreGet(request,"functions",nil)){panic("Agent runtime tools leaked into native functions")}}
+	if expected := fixture["expected_decision_requests"]; expected != nil {
+		assertEqual(len(decisionClient.Requests), expected, "advisory requests")
+	}
+    for _,raw:=range asSlice(coreGet(fixture,"expected_request_checks",Array())){check:=asMap(raw);requests:=client.Requests;if coreTruthy(check["decision"]){requests=decisionClient.Requests};request:=requests[int(num(check["index"]))];text:=stableStringify(request);for _,value:=range asSlice(coreGet(check,"contains",Array())){if !strings.Contains(text,display(value)){panic("Child request missing "+display(value))}};for _,value:=range asSlice(coreGet(check,"not_contains",Array())){if strings.Contains(text,display(value)){panic("Child request exposed "+display(value))}};if coreTruthy(check["functions_absent"])&&coreTruthy(coreGet(request,"functions",nil)){panic("Agent runtime tools leaked into native functions")}}
 	if expected := coreGet(fixture, "expected_request_contains", nil); expected != nil {
 		text := stableStringify(client.Requests)
 		for _, item := range asSlice(expected) {

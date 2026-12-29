@@ -348,6 +348,7 @@ type Case = {
   // Substrings a given request (0-based) must or must not contain (ASCII
   // only); checked against TS's request, then pinned for the ports.
   request_checks?: {
+    decision?: boolean;
     index: number;
     contains?: string[];
     not_contains?: string[];
@@ -396,6 +397,7 @@ type Case = {
   // in full: every message's role and content, as each port must send them.
   first_requests?: boolean;
   decision_responses?: ResponseSpec[];
+  decision_mode?: 'rank';
   // Why the fixture leaves out expected_request_roles.
   no_request_roles?: string;
 };
@@ -442,9 +444,19 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
     };
   const options: Record<string, unknown> = clone(spec.options ?? {});
   const selections: JsonMap[] = [];
+  let decisionCalls: (() => number) | undefined;
+  let decisionPrompts: (() => unknown[]) | undefined;
   if (spec.decision_responses) {
+    const decisionFeatures =
+      spec.decision_mode === 'rank'
+        ? { ...features, structured_outputs: true }
+        : features;
+    const decision = scriptedAI(spec.decision_responses, decisionFeatures, []);
+    decisionCalls = decision.calls;
+    decisionPrompts = decision.prompts;
     options.decisionOptions = {
-      ai: scriptedAI(spec.decision_responses, features, []).ai,
+      ai: decision.ai,
+      ...(spec.decision_mode ? { mode: spec.decision_mode } : {}),
     };
     options.onContextEvent = (event: JsonMap) => {
       if (event.kind === 'context_selection') selections.push(clone(event));
@@ -644,6 +656,12 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
       ? {
           decision_responses: spec.decision_responses,
           expected_context_events_subset: selections,
+          ...(spec.decision_mode
+            ? {
+                decision_mode: spec.decision_mode,
+                expected_decision_requests: decisionCalls?.(),
+              }
+            : {}),
         }
       : {}),
     expected_request_count: calls(),
@@ -774,7 +792,8 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
   }
   if (spec.request_checks) {
     for (const check of spec.request_checks) {
-      const request = JSON.stringify(prompts()[check.index] ?? null);
+      const requests = check.decision ? decisionPrompts?.() : prompts();
+      const request = JSON.stringify(requests?.[check.index] ?? null);
       for (const text of check.contains ?? []) {
         if (!request.includes(text)) {
           throw new Error(`${name}: TS request ${check.index} lacks ${text}`);
@@ -1221,6 +1240,153 @@ const cases: Record<string, Case> = {
         runtime_script: baseRuntime(),
         first_requests: true,
       },
+    ])
+  ),
+  ...Object.fromEntries(
+    (['ranked', 'unavailable'] as const).map((outcome) => [
+      `agent-decision-advisory-${outcome}`,
+      {
+        kind: 'agent_forward',
+        input: { question: 'Get the refund invoice status for me.' },
+        options: {
+          directResponse: 'off',
+          functionDiscovery: true,
+          relevanceRanking: { topK: 1, decisionTimeoutMs: 10000 },
+          functions: [
+            {
+              namespace: 'billing',
+              description: 'Invoice details and refunds',
+              functions: [
+                {
+                  name: 'refund',
+                  description: 'Find a refund invoice',
+                  parameters: { type: 'object', properties: {}, required: [] },
+                },
+                {
+                  name: 'statement',
+                  description: 'Find an invoice statement',
+                  parameters: { type: 'object', properties: {}, required: [] },
+                },
+              ],
+            },
+            {
+              namespace: 'weather',
+              description: 'Forecasts and current weather',
+              functions: [
+                {
+                  name: 'forecast',
+                  description: 'Find the weather forecast',
+                  parameters: { type: 'object', properties: {}, required: [] },
+                },
+                {
+                  name: 'conditions',
+                  description: 'Find current conditions',
+                  parameters: { type: 'object', properties: {}, required: [] },
+                },
+              ],
+            },
+          ],
+          skillsCatalog: [
+            {
+              id: 'billing-private',
+              name: 'Refund policy',
+              description: 'How refunds work',
+              content: 'Find invoice refunds first',
+            },
+            {
+              id: 'weather-private',
+              name: 'Weather policy',
+              description: 'Weather report guide',
+              content: 'Prepare a forecast',
+            },
+          ],
+          memoriesCatalog: [
+            {
+              id: 'invoice-private',
+              content: 'The invoice refund policy gives status in 30 days.',
+            },
+          ],
+        },
+        features: {
+          functions: false,
+          streaming: false,
+          structured_outputs: false,
+        },
+        decision_mode: 'rank',
+        decision_responses:
+          outcome === 'unavailable'
+            ? []
+            : [
+                {
+                  content: JSON.stringify(
+                    Object.fromEntries(
+                      [0.1, 0.97, 0.1, 0.92, 0.82].map((probability, i) => [
+                        `check${i}`,
+                        { status: 'answered', probability },
+                      ])
+                    )
+                  ),
+                },
+                {
+                  content: JSON.stringify(
+                    Object.fromEntries(
+                      [0.95, 0.15].map((probability, i) => [
+                        `check${i}`,
+                        { status: 'answered', probability },
+                      ])
+                    )
+                  ),
+                },
+              ],
+        responses: [
+          ...baseActors(),
+          { content: 'Answer: Refunds take 30 days.' },
+        ],
+        runtime_script: baseRuntime(),
+        request_checks: [
+          ...(outcome === 'ranked'
+            ? [
+                {
+                  decision: true,
+                  index: 0,
+                  contains: ['Weather policy'],
+                  not_contains: [
+                    'billing-private',
+                    'weather-private',
+                    'invoice-private',
+                    'Prepare a forecast',
+                  ],
+                },
+                {
+                  decision: true,
+                  index: 1,
+                  contains: [
+                    'Find the weather forecast',
+                    'Find current conditions',
+                  ],
+                  not_contains: [
+                    'Find a refund invoice',
+                    'Find an invoice statement',
+                    'invoice-private',
+                  ],
+                },
+              ]
+            : []),
+          {
+            index: 1,
+            contains:
+              outcome === 'unavailable'
+                ? ['Relevance Hints:', '`billing`', '`billing-private`']
+                : [
+                    'Relevance Hints:',
+                    'Tools to inspect after discovery',
+                    'weather.forecast',
+                    '`weather-private`',
+                    '`invoice-private`',
+                  ],
+          },
+        ],
+      } satisfies Case,
     ])
   ),
   'agent-context-selection-host-guide': {

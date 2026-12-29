@@ -2990,8 +2990,14 @@ def _run_agent_forward(fixture):
     client = ConformanceScriptedAI(fixture.get("responses") or [], fixture.get("stream_events") or [], fixture.get("transcribe_responses") or [], fixture.get("features"), speak_responses=fixture.get("speak_responses"))
     runtime = None
     agent_options = copy.deepcopy(fixture.get("options") or {})
+    decision_client = None
     if "decision_responses" in fixture:
-        agent_options["decisionOptions"] = {"ai": ConformanceScriptedAI(fixture["decision_responses"], features=fixture.get("features"))}
+        mode = fixture.get("decision_mode", "preload")
+        decision_features = dict(fixture.get("features") or {})
+        if mode == "rank":
+            decision_features["structured_outputs"] = True
+        decision_client = ConformanceScriptedAI(fixture["decision_responses"], features=decision_features)
+        agent_options["decisionOptions"] = {"ai": decision_client, "mode": mode}
     mcp_transports, context_clients = {}, {}
     for spec in fixture.get("mcp_clients") or []:
         owner = spec.get("owner", "parent")
@@ -3221,7 +3227,8 @@ def _run_agent_forward(fixture):
         actual = [{"name":r["params"]["name"],"arguments":r["params"]["arguments"]} for r in mcp_transports[key].requests if r["method"]=="tools/call"]
         _assert_equal(actual, expected, "delegated MCP calls "+key)
     for check in fixture.get("expected_request_checks") or []:
-        request=client.requests[check["index"]]; text=json.dumps(request)
+        requests = decision_client.requests if check.get("decision") else client.requests
+        request=requests[check["index"]]; text=json.dumps(request)
         for value in check.get("contains",[]):
             if value not in text: raise FixtureError("Child request missing "+value)
         for value in check.get("not_contains",[]):
@@ -3315,6 +3322,8 @@ def _run_agent_forward(fixture):
         for item in fixture.get("expected_request_contains") or []:
             if str(item) not in request_text:
                 raise FixtureError(f"agent request missing {item!r}: {request_text}")
+    if "expected_decision_requests" in fixture:
+        _assert_equal(len(decision_client.requests), fixture["expected_decision_requests"], "advisory requests")
     if "expected_stage_request_not_contains" in fixture:
         for raw in fixture["expected_stage_request_not_contains"]:
             index = int(raw.get("index", 0))

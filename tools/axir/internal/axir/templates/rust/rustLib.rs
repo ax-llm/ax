@@ -7018,14 +7018,21 @@ impl AxAgent {
             label: "AxAgentDecisionService",
             f: Box::new(move |args| {
                 let mut service = service.try_borrow_mut().map_err(|_| AxError::runtime("Decision service is busy"))?;
+                if core_arg(args, 0).text() == "relevanceRerank" {
+                    return with_flow_client(&mut *service, || _flow_public_rerank(&[
+                        CoreValue::Null, core_arg(args, 1), core_arg(args, 2), core_arg(args, 3),
+                    ]));
+                }
                 let mut program = AxGen::with_signature(s(&core_arg(args, 0).text())?);
                 program.options = core_value_to_json(&core_arg(args, 1));
                 let output = program.forward_with_options(&mut *service, core_value_to_json(&core_arg(args, 3)), core_value_to_json(&core_arg(args, 4)))?;
                 Ok(core_value_from_json(&output))
             }),
         }));
-        let decision = core_agent_map(&[("ai", host)])?;
         let options = core_get(&self.state, &CoreValue::from("options"), CoreValue::Null);
+        let settings = core_get(&options, &CoreValue::from("decisionOptions"), CoreValue::Null);
+        let decision = core_map_merge(&[CoreValue::new_map(), settings])?;
+        core_set(&decision, CoreValue::from("ai"), host)?;
         for target in [&self.configured_options, &options] {
             core_set(target, CoreValue::from("decisionOptions"), decision.clone())?;
         }
@@ -15675,9 +15682,17 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             return Err(error);
         }
     };
+    let mut decision_client = None;
     if let Some(script) = fixture.get("decision_responses").and_then(Value::as_array) {
-        let service = FixtureClient::scripted(script.clone(), fixture["features"].clone());
-        agent = agent.with_decision_service(Rc::new(RefCell::new(service)))?;
+        let mut features = fixture["features"].clone();
+        if fixture["decision_mode"] == "rank" {
+            features["structured_outputs"] = json!(true);
+            let options = core_get(&agent.state, &CoreValue::from("options"), CoreValue::Null);
+            core_set(&options, CoreValue::from("decisionOptions"), core_value_from_json(&json!({"mode": "rank"})))?;
+        }
+        let service = Rc::new(RefCell::new(FixtureClient::scripted(script.clone(), features)));
+        agent = agent.with_decision_service(service.clone())?;
+        decision_client = Some(service);
     }
     if fixture["stop_before_run"].as_bool() == Some(true) {
         agent.stop();
@@ -16122,7 +16137,11 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             spec.get("messages").unwrap_or(&Value::Null),
         )?;
     }
-    for check in fixture.get("expected_request_checks").and_then(Value::as_array).into_iter().flatten(){let request=&client.requests[check["index"].as_u64().unwrap() as usize];let text=stable_stringify(request);for value in check.get("contains").and_then(Value::as_array).into_iter().flatten(){if !text.contains(value.as_str().unwrap()){return Err(AxError::runtime(format!("Child request missing {value}")));}}for value in check.get("not_contains").and_then(Value::as_array).into_iter().flatten(){if text.contains(value.as_str().unwrap()){return Err(AxError::runtime(format!("Child request exposed {value}")));}}if check["functions_absent"]==true&&request.get("functions").and_then(Value::as_array).is_some_and(|functions|!functions.is_empty()){return Err(AxError::runtime("Agent runtime tools leaked into native functions"));}}
+    for check in fixture.get("expected_request_checks").and_then(Value::as_array).into_iter().flatten(){let index=check["index"].as_u64().unwrap() as usize;let request=if check["decision"]==true {decision_client.as_ref().unwrap().borrow().requests[index].clone()} else {client.requests[index].clone()};let text=stable_stringify(&request);for value in check.get("contains").and_then(Value::as_array).into_iter().flatten(){if !text.contains(value.as_str().unwrap()){return Err(AxError::runtime(format!("Child request missing {value}")));}}for value in check.get("not_contains").and_then(Value::as_array).into_iter().flatten(){if text.contains(value.as_str().unwrap()){return Err(AxError::runtime(format!("Child request exposed {value}")));}}if check["functions_absent"]==true&&request.get("functions").and_then(Value::as_array).is_some_and(|functions|!functions.is_empty()){return Err(AxError::runtime("Agent runtime tools leaked into native functions"));}}
+    if let Some(expected) = fixture.get("expected_decision_requests") {
+        let count = decision_client.as_ref().map_or(0, |client| client.borrow().requests.len());
+        expect_json_equal("advisory requests", &json!(count), expected)?;
+    }
     if let Some(items) = fixture.get("expected_request_contains").and_then(Value::as_array) {
         let request_text = stable_stringify(&Value::Array(client.requests.clone()));
         for item in items {
@@ -26110,6 +26129,13 @@ fn core_exception_rewrap(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 }
 
 #[allow(dead_code)]
+fn core_exception_is_denied(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let denied = matches!(core_arg(args, 0), CoreValue::Error(error)
+        if error.error_type.as_deref() == Some("AxExecutionDeniedError"));
+    Ok(CoreValue::Bool(denied))
+}
+
+#[allow(dead_code)]
 fn core_exception_is_aborted(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let aborted = match core_arg(args, 0) {
         CoreValue::Error(error) => error.error_type.as_deref() == Some("AxAIServiceAbortedError") || error.category == "aborted",
@@ -28368,6 +28394,16 @@ fn core_agent_stage_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 
 // A one-off AxGen (the context map's distiller and cartographer), forwarded
 // like an agent stage.
+fn core_agent_rerank(args: &[CoreValue]) -> AxResult<CoreValue> {
+    if let CoreValue::Host(host) = core_arg(args, 0) {
+        if host.host_type() == "AxAgentDecisionService" {
+            return host.call_method("call", &[CoreValue::from("relevanceRerank"),
+                core_arg(args, 1), core_arg(args, 2), core_arg(args, 3)]);
+        }
+    }
+    Err(AxError::runtime("Bind an AI client with with_decision_service"))
+}
+
 fn core_agent_program_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     if core_get(&core_arg(args, 1), &CoreValue::from("id"), CoreValue::Null).text() == "contextSelection" {
         if let CoreValue::Host(host) = core_arg(args, 2) {

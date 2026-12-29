@@ -784,6 +784,10 @@ final class Core {
     }
     return new RuntimeException(message);
   }
+  static Object exceptionIsDenied(Object error) {
+    return error instanceof AxExecutionDeniedError;
+  }
+
   static Object exceptionIsAborted(Object error) {
     Object current=error;
     while(current instanceof Throwable throwable){if(throwable instanceof AxAIServiceAbortedError || throwable instanceof java.util.concurrent.CancellationException)return true;current=throwable.getCause();}
@@ -1005,6 +1009,10 @@ final class Core {
 
   static Object flowNow() {
     return System.nanoTime() / 1_000_000L;
+  }
+
+  static Object agentRerank(Object client, Object query, Object candidates, Object options) {
+    return _flow_public_rerank(client, query, candidates, options);
   }
 
   static Object flowForwardRewrite(Object owner, Object client, Object values, Object options, Object specs) {

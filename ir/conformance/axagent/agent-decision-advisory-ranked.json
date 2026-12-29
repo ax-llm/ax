@@ -1,0 +1,201 @@
+{
+  "decision_mode": "rank",
+  "decision_responses": [
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.1},\"check1\":{\"status\":\"answered\",\"probability\":0.97},\"check2\":{\"status\":\"answered\",\"probability\":0.1},\"check3\":{\"status\":\"answered\",\"probability\":0.92},\"check4\":{\"status\":\"answered\",\"probability\":0.82}}"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.95},\"check1\":{\"status\":\"answered\",\"probability\":0.15}}"
+    }
+  ],
+  "expected_context_events_subset": [],
+  "expected_decision_requests": 2,
+  "expected_output": {
+    "answer": "Refunds take 30 days."
+  },
+  "expected_request_checks": [
+    {
+      "contains": [
+        "Weather policy"
+      ],
+      "decision": true,
+      "index": 0,
+      "not_contains": [
+        "billing-private",
+        "weather-private",
+        "invoice-private",
+        "Prepare a forecast"
+      ]
+    },
+    {
+      "contains": [
+        "Find the weather forecast",
+        "Find current conditions"
+      ],
+      "decision": true,
+      "index": 1,
+      "not_contains": [
+        "Find a refund invoice",
+        "Find an invoice statement",
+        "invoice-private"
+      ]
+    },
+    {
+      "contains": [
+        "Relevance Hints:",
+        "Tools to inspect after discovery",
+        "weather.forecast",
+        "`weather-private`",
+        "`invoice-private`"
+      ],
+      "index": 1
+    }
+  ],
+  "expected_request_count": 3,
+  "expected_request_roles": [
+    [
+      "system",
+      "user"
+    ],
+    [
+      "system",
+      "user"
+    ],
+    [
+      "system",
+      "user"
+    ]
+  ],
+  "expected_transcript": [
+    "request:distiller",
+    "request:executor",
+    "request:responder"
+  ],
+  "features": {
+    "functions": false,
+    "streaming": false,
+    "structured_outputs": false
+  },
+  "input": {
+    "question": "Get the refund invoice status for me."
+  },
+  "kind": "agent_forward",
+  "name": "agent-decision-advisory-ranked",
+  "options": {
+    "directResponse": "off",
+    "functionDiscovery": true,
+    "relevanceRanking": {
+      "decisionTimeoutMs": 10000,
+      "topK": 1
+    },
+    "functions": [
+      {
+        "description": "Invoice details and refunds",
+        "functions": [
+          {
+            "description": "Find a refund invoice",
+            "name": "refund",
+            "parameters": {
+              "properties": {},
+              "required": [],
+              "type": "object"
+            }
+          },
+          {
+            "description": "Find an invoice statement",
+            "name": "statement",
+            "parameters": {
+              "properties": {},
+              "required": [],
+              "type": "object"
+            }
+          }
+        ],
+        "namespace": "billing"
+      },
+      {
+        "description": "Forecasts and current weather",
+        "functions": [
+          {
+            "description": "Find the weather forecast",
+            "name": "forecast",
+            "parameters": {
+              "properties": {},
+              "required": [],
+              "type": "object"
+            }
+          },
+          {
+            "description": "Find current conditions",
+            "name": "conditions",
+            "parameters": {
+              "properties": {},
+              "required": [],
+              "type": "object"
+            }
+          }
+        ],
+        "namespace": "weather"
+      }
+    ],
+    "skillsCatalog": [
+      {
+        "content": "Find invoice refunds first",
+        "description": "How refunds work",
+        "id": "billing-private",
+        "name": "Refund policy"
+      },
+      {
+        "content": "Prepare a forecast",
+        "description": "Weather report guide",
+        "id": "weather-private",
+        "name": "Weather policy"
+      }
+    ],
+    "memoriesCatalog": [
+      {
+        "content": "The invoice refund policy gives status in 30 days.",
+        "id": "invoice-private"
+      }
+    ],
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {policy: \\\"Refunds take 30 days.\\\"})\"}"
+    },
+    {
+      "content": "Answer: Refunds take 30 days."
+    }
+  ],
+  "runtime_script": [
+    {
+      "expected_code": "final(\"Answer the question\", {})",
+      "result": {
+        "args": [
+          "Answer the question",
+          {}
+        ],
+        "type": "final"
+      }
+    },
+    {
+      "expected_code": "final(\"Answer the question\", {policy: \"Refunds take 30 days.\"})",
+      "result": {
+        "args": [
+          "Answer the question",
+          {
+            "policy": "Refunds take 30 days."
+          }
+        ],
+        "type": "final"
+      }
+    }
+  ],
+  "signature": "question:string -> answer:string"
+}

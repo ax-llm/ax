@@ -3134,8 +3134,13 @@ public final class Conformance {
     ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), Core.asList(fixture.getOrDefault("stream_events", List.of())), Core.asMap(fixture.getOrDefault("features", Map.of()))).scriptSpeak(fixture);
     client.transcribeResponses.addAll(Core.asList(fixture.getOrDefault("transcribe_responses", List.of())));
     Map<String, Object> agentOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("options", Map.of())));
+    ConformanceScriptedAI decisionClient = null;
     if (fixture.containsKey("decision_responses")) {
-      agentOptions.put("decisionOptions", Map.of("ai", new ConformanceScriptedAI(Core.asList(fixture.get("decision_responses")), List.of(), Core.asMap(fixture.get("features")))));
+      Object mode = fixture.getOrDefault("decision_mode", "preload");
+      var decisionFeatures = new LinkedHashMap<>(Core.asMap(fixture.get("features")));
+      if ("rank".equals(mode)) decisionFeatures.put("structured_outputs", true);
+      decisionClient = new ConformanceScriptedAI(Core.asList(fixture.get("decision_responses")), List.of(), decisionFeatures);
+      agentOptions.put("decisionOptions", Map.of("ai", decisionClient, "mode", mode));
     }
     List<Object> semanticObserverTranscript = new ArrayList<>();
     boolean semanticObserversEnabled = fixture.containsKey("expected_observer_transcript");
@@ -3452,10 +3457,13 @@ public final class Conformance {
       }
       assertEqual(actual, spec.get("messages"), stage + " first request");
     }
-    for(Object raw:Core.asList(fixture.get("expected_request_checks"))){var check=Core.asMap(raw);var request=Core.asMap(client.requests.get(Core.asInt(check.get("index"))));String text=Json.stringify(request);for(Object value:Core.asList(check.get("contains")))if(!text.contains(String.valueOf(value)))throw new FixtureError("Child request missing "+value);for(Object value:Core.asList(check.get("not_contains")))if(text.contains(String.valueOf(value)))throw new FixtureError("Child request exposed "+value);if(Core.truthy(check.get("functions_absent"))&&Core.truthy(request.get("functions")))throw new FixtureError("Agent runtime tools leaked into native functions");}
+    for(Object raw:Core.asList(fixture.get("expected_request_checks"))){var check=Core.asMap(raw);var requests=Core.truthy(check.get("decision"))?decisionClient.requests:client.requests;var request=Core.asMap(requests.get(Core.asInt(check.get("index"))));String text=Json.stringify(request);for(Object value:Core.asList(check.get("contains")))if(!text.contains(String.valueOf(value)))throw new FixtureError("Child request missing "+value);for(Object value:Core.asList(check.get("not_contains")))if(text.contains(String.valueOf(value)))throw new FixtureError("Child request exposed "+value);if(Core.truthy(check.get("functions_absent"))&&Core.truthy(request.get("functions")))throw new FixtureError("Agent runtime tools leaked into native functions");}
     if (fixture.containsKey("expected_request_contains")) {
       String text = Json.stringify(client.requests);
       for (Object item : Core.asList(fixture.get("expected_request_contains"))) if (!text.contains(String.valueOf(item))) throw new FixtureError("agent request missing " + item + ": " + text);
+    }
+    if (fixture.containsKey("expected_decision_requests")) {
+      assertEqual(decisionClient.requests.size(), fixture.get("expected_decision_requests"), "advisory requests");
     }
     if (fixture.containsKey("expected_stage_request_not_contains")) {
       for (Object raw : Core.asList(fixture.get("expected_stage_request_not_contains"))) {

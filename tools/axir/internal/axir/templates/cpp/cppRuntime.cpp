@@ -2146,6 +2146,10 @@ Value Core::crypto_sha256_hex(Value text) {
   }
   return Value(std::move(hex));
 }
+Value Core::exception_is_denied(Value error) {
+  return Value(error.is_object() && str(get_key(error, "__type")) == "AxExecutionDeniedError");
+}
+
 Value Core::exception_is_aborted(Value error) {
   return Value(error.is_object() &&
                (str(get_key(error, "__type")) == "AxAIServiceAbortedError" ||
@@ -2362,6 +2366,10 @@ Value Core::flow_now() {
   auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
   return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
 }
+Value Core::agent_rerank(Value client, Value query, Value candidates, Value options) {
+  return _flow_public_rerank(client, query, candidates, options);
+}
+
 Value Core::flow_forward_rewrite(Value owner, Value client, Value values, Value options, Value specs) {
   std::vector<std::unique_ptr<AxGen>> programs;
   Value nodes = Value::array();

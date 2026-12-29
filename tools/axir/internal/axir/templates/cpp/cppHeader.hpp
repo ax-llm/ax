@@ -497,6 +497,7 @@ struct Core {
   static Value exception_generate(Value error, Value message);
   // The lowercase hex SHA-256 of the text's UTF-8 bytes.
   static Value crypto_sha256_hex(Value text);
+  static Value exception_is_denied(Value error);
   static Value exception_is_aborted(Value error);
   static Value exception_is_infrastructure(Value error);
   static Value exception_is_refusal(Value error);
@@ -569,6 +570,7 @@ struct Core {
   static Value axgen_record_function_call(Value gen, Value call, Value result, Value status);
   static Value run_control_aborted(Value control);
   static Value agent_stage_forward(Value stage, Value client, Value values, Value options);
+  static Value agent_rerank(Value client, Value query, Value candidates, Value options);
   static Value agent_program_forward(Value signature, Value program_options, Value client, Value values, Value options);
   static Value agent_native_stage_forward(Value stage,Value state,Value client,Value values,Value options,Value selected);
   static Value agent_stage_streaming_forward(Value stage,Value state,Value client,Value values,Value options,Value sink);

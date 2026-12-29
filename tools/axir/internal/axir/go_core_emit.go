@@ -28,6 +28,7 @@ var coreIntrinsicGoRaising = map[CoreIntrinsic]bool{
 	IntrinsicAgentCallableGroup:      true,
 	IntrinsicAgentStageForward:       true,
 	IntrinsicAgentProgramForward:     true,
+	IntrinsicAgentRerank:             true,
 	IntrinsicAgentNativeStageForward: true,
 	IntrinsicAgentStageStreamForward: true,
 	IntrinsicAgentRuntimeCreate:      true,
