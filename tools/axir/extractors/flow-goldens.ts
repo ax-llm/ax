@@ -2914,7 +2914,7 @@ const writeDecisionExecutionFixtures = async () => {
         },
       },
     });
-    const checks = routing
+    const checks: Record<string, string> = routing
       ? { long: 'Is this a long case?', small: 'Is this a short case?' }
       : { localVerificationId: 'Is the answer supported by the evidence?' };
     const choices: Record<string, AxAIService> = routing
