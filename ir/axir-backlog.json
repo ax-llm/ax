@@ -5133,8 +5133,8 @@
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
       "completedAt": "2026-12-29",
-      "completedByCommit": "238412a24818819bd78fe92b9098cfb860f58fc7",
-      "verification": "2,456 conformance fixtures and package consumers passed in Python, Go, Java, C++, and Rust. TypeScript-derived WAV, PCM, and incomplete-response fixtures passed. All five SDKs synthesized valid 24 kHz WAVs in live OpenAI calls. Active cancellation woke and cleaned up the speech transport in Python, C++, and Rust. Package freshness, conformance sync, and website checks passed."
+      "completedByCommit": "897abcfe1dbd74d074d71a8ef598006b5807da48",
+      "verification": "Initial five-SDK release verification passed 2,456 conformance fixtures and package consumers. All five SDKs synthesized valid 24 kHz WAVs in live OpenAI calls. Active cancellation was verified in every SDK. The added TypeScript-derived URL fixture and a local Go WebSocket smoke test cover custom OpenAI endpoints. Package freshness, conformance sync, and website checks passed."
     },
     {
       "id": "axir-2026-12-18-gemini-live-interactions",

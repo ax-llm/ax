@@ -2027,8 +2027,8 @@ No entries.
   - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
   - Completed at: 2026-12-29
-  - Completed by: `238412a24818819bd78fe92b9098cfb860f58fc7`
-  - Verification: `2,456 conformance fixtures and package consumers passed in Python, Go, Java, C++, and Rust. TypeScript-derived WAV, PCM, and incomplete-response fixtures passed. All five SDKs synthesized valid 24 kHz WAVs in live OpenAI calls. Active cancellation woke and cleaned up the speech transport in Python, C++, and Rust. Package freshness, conformance sync, and website checks passed.`
+  - Completed by: `897abcfe1dbd74d074d71a8ef598006b5807da48`
+  - Verification: `Initial five-SDK release verification passed 2,456 conformance fixtures and package consumers. All five SDKs synthesized valid 24 kHz WAVs in live OpenAI calls. Active cancellation was verified in every SDK. The added TypeScript-derived URL fixture and a local Go WebSocket smoke test cover custom OpenAI endpoints. Package freshness, conformance sync, and website checks passed.`
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: done
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`
