@@ -2833,7 +2833,7 @@ const writeExecutionSearchFixtures = async () => {
 
 const writeDecisionExecutionFixtures = async () => {
   const signature = 'question:string -> answer:string';
-  const names = { question: 'question' };
+  const names = { question: 'question' } as const;
   const program = flow({ signature })
     .node('reply', signature)
     .executeFields('reply', names)
@@ -2852,7 +2852,7 @@ const writeDecisionExecutionFixtures = async () => {
       requestModels.push(model);
     }
     const scripted = (model: string) =>
-      new AxMockAIService({
+      new AxMockAIService<string>({
         name: model,
         features: { functions: false, streaming: false },
         chatResponse: async (request) => {
@@ -2917,7 +2917,9 @@ const writeDecisionExecutionFixtures = async () => {
     const checks = routing
       ? { long: 'Is this a long case?', small: 'Is this a short case?' }
       : { localVerificationId: 'Is the answer supported by the evidence?' };
-    const choices = routing ? { long, small } : { small };
+    const choices: Record<string, AxAIService> = routing
+      ? { long, small }
+      : { small };
     const routeBinding = {
       path: 'root/reply',
       when: checks,
