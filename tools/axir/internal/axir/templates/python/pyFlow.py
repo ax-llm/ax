@@ -23,6 +23,7 @@ from .ai import (
     _strip_runtime_hooks,
 )
 from .gen import (
+    _gen_cache_revision,
     AxGen,
     ax,
     _core_axgen_cache_read,
@@ -690,6 +691,21 @@ def _core_flow_generator_options(program):
     return program.options or {}
 
 
+def _core_flow_program_revision(program):
+    if isinstance(program, AxGen):
+        return _gen_cache_revision(program)
+    if isinstance(program, AxFlow):
+        return _flow_cache_revision(program.state)
+    return _core_program_signature(program)
+
+
+def _core_flow_run_prepared_node(flow, prepared, client, state):
+    program = prepared["program"]
+    if isinstance(program, AxGen):
+        prepared = {**prepared, "program": program._fork_for_flow()}
+    return _flow_forward_prepared_node(flow, prepared, client, state)
+
+
 def _core_program_signature(program):
     # An AxGen's or AxAgent's signature text. Any other program (a nested
     # flow, a custom program) has none, and its undeclared step is a barrier.
@@ -792,7 +808,7 @@ def _core_flow_dispatch_group(flow_state, client, plans, state, options):
         if report.get("error") is not None:
             stop()
             if deadline is None: deadline = time.monotonic() + 0.1
-        else:
+        elif not isinstance(tasks[position][3], (AxGen, AxFlow)):
             steps[tasks[position][0]]["program"] = tasks[position][3]
     try:
         while any(report is None for report in reports):

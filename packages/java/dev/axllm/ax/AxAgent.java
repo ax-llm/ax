@@ -614,7 +614,7 @@ public final class AxAgent implements AxProgram {
     // A runtime on the evolve or optimize call runs each task, as it runs a
     // forward call (the agent may hold only a runtime descriptor), unless
     // forward_options names one.
-    Map<String, Object> forwardOptions = new LinkedHashMap<>(Core.asMap(opts.getOrDefault("forward_options", Map.of())));
+    Map<String, Object> forwardOptions = Core.asMap(Core._optimization_forward_options(opts));
     if (opts.get("runtime") != null && forwardOptions.get("runtime") == null) forwardOptions.put("runtime", opts.get("runtime"));
     // As TS evaluates each task from a fresh state, the prediction carries
     // only this run's share of the agent's logs.

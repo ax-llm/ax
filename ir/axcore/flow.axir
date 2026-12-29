@@ -608,21 +608,69 @@ module @ax.flow version "0.1" {
     }
   }
 
+  op ax.flow.semantic @flow_step_revisions {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/flow.ts#revision"
+    type signature = "(list<json>) -> list<json>"
+    body @entry(%steps: list<json>) {
+      %rows = core.list
+      %has_steps = core.type_is %steps type "list"
+      core.if %has_steps {} else { core.return %rows }
+      core.for %step in %steps {
+        %name = core.get %step["name"]
+        %program = core.get %step["program"]
+        %revision = core.call intrinsic.flow.program_revision(%program)
+        %options = core.get %step["options"]
+        %child_steps = core.get %step["steps"]
+        %children = core.get %options["steps"] default %child_steps
+        %branches = core.get %options["branches"]
+        %nested_steps = core.call @flow_step_revisions(%children)
+        %nested_branches = core.call @flow_step_revisions(%branches)
+        %row = core.list
+        core.append %row, %name
+        core.append %row, %revision
+        core.append %row, %nested_steps
+        core.append %row, %nested_branches
+        core.append %rows, %row
+      }
+      core.return %rows
+    }
+  }
+
+  op ax.flow.semantic @flow_cache_revision {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/flow.ts#revision"
+    type signature = "(json) -> json"
+    body @entry(%flow: json) {
+      %plan = core.call @flow_plan(%flow)
+      %steps = core.get %flow["steps"]
+      %revisions = core.call @flow_step_revisions(%steps)
+      %returns = core.get %flow["returns"]
+      %revision = core.map
+      core.set %revision["plan"] = %plan
+      core.set %revision["nodes"] = %revisions
+      core.set %revision["returns"] = %returns
+      core.return %revision
+    }
+  }
+
   op ax.flow.semantic @flow_cache_key {
     attr core_kind = "func"
     attr emit_module = "flow"
     attr private = true
     type signature = "(flow:json, values:json) -> string"
     body @entry(%flow: json, %values: json) {
-      // As in TS, the key hashes the flow's structure and the input values
-      // (keys sorted), so flows that share a cache don't collide. Keys are
-      // native SHA-256 digests and differ from TS's.
-      %plan = core.call @flow_plan(%flow)
-      %plan_text = core.call intrinsic.json.stable_stringify(%plan)
+      // Include the effective configuration of retained and nested nodes.
+      %revision = core.call @flow_cache_revision(%flow)
+      %revision_text = core.call intrinsic.json.stable_stringify(%revision)
       %values_text = core.call intrinsic.json.stable_stringify(%values)
       %parts = core.list
       core.append %parts, "axflow"
-      core.append %parts, %plan_text
+      core.append %parts, %revision_text
       core.append %parts, %values_text
       %text = core.call intrinsic.string.join("\n", %parts)
       %key = core.call intrinsic.crypto.sha256_hex(%text)
@@ -653,6 +701,8 @@ module @ax.flow version "0.1" {
       core.set %lookup["fn"] = %none
       core.set %lookup["key"] = ""
       core.set %lookup["hit"] = false
+      %bypass = core.get %opts["_ax_bypass_result_cache"] default false
+      core.if %bypass { core.return %lookup }
       %controller = core.get %opts["control"] default null
       %controlled = core.call intrinsic.is_not_none(%controller)
       core.if %controlled {
@@ -1032,6 +1082,23 @@ module @ax.flow version "0.1" {
     type signature = "(flow:json, step:json, client:json, state:json, options:json) -> json throws"
     body @entry(%flow: json, %step: json, %client: json, %state: json, %options: json) {
       %prepared = core.call @flow_prepare_program_node(%flow, %step, %client, %state, %options)
+      %owned = core.get %flow["_ax_owned_node"] default false
+      core.if %owned {
+        %out = core.call @flow_forward_prepared_node(%flow, %prepared, %client, %state)
+        core.return %out
+      }
+      %out = core.call intrinsic.flow.run_prepared_node(%flow, %prepared, %client, %state)
+      core.return %out
+    }
+  }
+
+  op ax.flow.semantic @flow_forward_prepared_node {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/executor.ts"
+    type signature = "(json, json, json, json) -> json throws"
+    body @entry(%flow: json, %prepared: json, %client: json, %state: json) {
       %program = core.get %prepared["program"]
       %runtime_options = core.get %prepared["options"]
       %selected = core.get %prepared["client"] default %client
@@ -1363,6 +1430,7 @@ module @ax.flow version "0.1" {
       core.set %flow["traces"] = %traces
       core.set %flow["chat_log"] = %chat_log
       core.set %flow["usage"] = %usage
+      core.set %flow["_ax_owned_node"] = true
       %report = core.map
       core.try {
         %result_state = core.call @flow_execute_step(%flow, %step, %plan_step, %client, %state, %options)
@@ -1702,7 +1770,7 @@ module @ax.flow version "0.1" {
       %phase = core.get %opts["phase"] default "train"
       %max_calls_snake = core.get %opts["max_metric_calls"] default 2147483647
       %max_calls = core.get %opts["maxMetricCalls"] default %max_calls_snake
-      %forward_options = core.get %opts["forward_options"] default %empty_map
+      %forward_options = core.call @optimization_forward_options(%opts)
       %original = core.call @flow_snapshot_components(%flow)
       %rows = core.list
       %calls = core.let 0

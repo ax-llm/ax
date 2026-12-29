@@ -2329,6 +2329,23 @@ Value Core::program_apply_components(Value program, Value component_map) {
   if (stage_ptr) stage_ptr->apply_optimized_components(std::move(component_map));
   return Value::object();
 }
+Value Core::flow_program_revision(Value program) {
+  auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
+  if (auto* gen = dynamic_cast<AxGen*>(stage)) return _gen_cache_revision(gen->value());
+  if (auto* flow = dynamic_cast<AxFlow*>(stage)) return _flow_cache_revision(flow->value());
+  return program_signature(program);
+}
+
+Value Core::flow_run_prepared_node(Value flow, Value prepared, Value client, Value state) {
+  auto program = get(prepared, "program");
+  auto* gen = dynamic_cast<AxGen*>(registered_stage(str(get_key(program, "__agent_stage_id"))));
+  if (!gen) return _flow_forward_prepared_node(flow, prepared, client, state);
+  auto fork = gen->flow_fork_factory()();
+  auto node = Value(object_ref(prepared));
+  set(node, "program", agent_stage_ref(*fork));
+  return _flow_forward_prepared_node(flow, node, client, state);
+}
+
 Value Core::flow_generator_options(Value program) {
   auto* gen = dynamic_cast<AxGen*>(registered_stage(str(get_key(program, "__agent_stage_id"))));
   if (!gen || truthy(get(gen->value(), "functions"))) return Value();
@@ -8803,7 +8820,7 @@ Value AxGen::evaluate_optimization(AIClient& client, Value dataset, Value candid
       Value prediction = Value::object();
       Value error;
       try {
-        Value output = forward(client, Core::get(task, "input", task), Core::get(options, "forward_options", Value::object()));
+        Value output = forward(client, Core::get(task, "input", task), Core::_optimization_forward_options(options));
         prediction = object({{"completionType", "final"}, {"output", output}, {"finalOutput", output}, {"functionCalls", get_function_call_traces()}, {"actionLog", get_chat_log()}, {"usage", Value::object()}, {"trace", object({{"traces", get_traces()}})}});
       } catch (const AxError& e) {
         error = object({{"message", Value(std::string(e.what()))}});
@@ -9070,8 +9087,28 @@ AxGen& AxGen::set_meter(std::shared_ptr<AxMeter> meter) {
 std::function<std::shared_ptr<AxProgram>()> AxGen::owned_worker_factory() const {
   auto options=Core::get(state_,"options",Value::object());
   if(!Core::get(options,"execution_context",Core::get(options,"executionContext")).is_null())return {};
-  auto snapshot=stringify(state_);auto hooks=runtime_hooks_;auto cache=caching_function_;auto cancellation=cancellation_;
-  return [snapshot,hooks,cache,cancellation] {auto state=parse_json(snapshot);auto worker=std::make_shared<AxGen>(Core::get(state,"signature"),Core::get(state,"options"),*hooks);worker->state_=state;worker->caching_function_=cache;worker->cancellation_=cancellation;worker->memory_.value_ref()=Core::get(state,"memory",Value::array());worker->refresh_prompt_template();return worker;};
+  return flow_fork_factory();
+}
+
+std::function<std::shared_ptr<AxProgram>()> AxGen::flow_fork_factory() const {
+  auto blueprint = Value(object_ref(state_));
+  for (auto key : {"chat_log", "function_call_traces", "traces"})
+    Core::set(blueprint, key, Value::array());
+  Core::set(blueprint, "memory", Value());
+  auto snapshot = stringify(blueprint);
+  auto hooks = runtime_hooks_;
+  auto cache = caching_function_;
+  auto cancellation = cancellation_;
+  return [snapshot, hooks, cache, cancellation] {
+    auto state = parse_json(snapshot);
+    auto worker = std::make_shared<AxGen>(Core::get(state, "signature"), Core::get(state, "options"), *hooks);
+    Core::set(state, "memory", worker->memory_.value());
+    worker->state_ = state;
+    worker->caching_function_ = cache;
+    worker->cancellation_ = cancellation;
+    worker->refresh_prompt_template();
+    return worker;
+  };
 }
 std::function<std::shared_ptr<AxProgram>()> AxFlow::owned_worker_factory() const {
   std::vector<std::pair<std::size_t,std::function<std::shared_ptr<AxProgram>()>>> factories;
@@ -9805,7 +9842,7 @@ Value AxAgent::evaluate_optimization_task(AIClient& client, Value task, Value op
   // A runtime on the evolve or optimize call runs each task, as it runs a
   // forward call (the agent may hold only a runtime descriptor), unless
   // forward_options names one. A copy: the caller's options stay as they are.
-  Value forward_options = Core::map_merge(Value::object(), Core::get(options, "forward_options", Value::object()));
+  Value forward_options = Core::_optimization_forward_options(options);
   Value call_runtime = Core::get(options, "runtime");
   if (!call_runtime.is_null() && Core::get(forward_options, "runtime").is_null()) Core::set(forward_options, "runtime", call_runtime);
   // As TS evaluates each task from a fresh state, the prediction carries only

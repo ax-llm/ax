@@ -35,6 +35,7 @@ from .ai import (
 
 from .session import _core_run_control_aborted
 from .gen import (
+    _optimization_forward_options,
     AxGen,
     _StreamingConsumerStopped,
     _core_agent_turn_record_emit,
@@ -2297,7 +2298,7 @@ class AxAgent:
         # A runtime on the evolve or optimize call runs each task, as it runs a
         # forward call (the agent may hold only a runtime descriptor), unless
         # forward_options names one.
-        forward_options = dict(opts.get("forward_options") or {})
+        forward_options = _optimization_forward_options(opts)
         if opts.get("runtime") is not None and forward_options.get("runtime") is None:
             forward_options["runtime"] = opts["runtime"]
         # As TS evaluates each task from a fresh state, the prediction carries

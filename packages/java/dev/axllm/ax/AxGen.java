@@ -13,22 +13,30 @@ public final class AxGen implements AxProgram {
   }
 
   public java.util.function.Supplier<AxProgram> ownedWorkerFactory() {
-    if(executionContext!=null)return null;
-    Map<String,Object> snapshot=Core.asMap(Core.ownedCopy(options));
-    snapshot.put("functions",new ArrayList<>(functions));snapshot.put("memory",memory.ownedCopy());
-    snapshot.put("examples",Core.ownedCopy(examples));snapshot.put("demos",Core.ownedCopy(demos));
-    snapshot.put("assertions",Core.ownedCopy(assertions));snapshot.put("streaming_assertions",Core.ownedCopy(streamingAssertions));
-    snapshot.put("field_processors",Core.ownedCopy(fieldProcessors));snapshot.put("stop_functions",new ArrayList<>(stopFunctions));
-    snapshot.put("feedback_processors",Core.ownedCopy(feedbackProcessors));snapshot.put("streaming_field_processors",Core.ownedCopy(streamingFieldProcessors));
-    Object log=Core.ownedCopy(chatLog),calls=Core.ownedCopy(functionCallTraces),trace=Core.ownedCopy(traces);
-    String instructions=instruction;AxRuntimeHooks hooks=runtimeHooks;
-    return ()->{
-      AxGen owned=new AxGen(signature,Core.asMap(Core.ownedCopy(snapshot)),hooks);owned.setInstruction(instructions);
-      for(Object item:Core.iter(Core.ownedCopy(log)))owned.chatLog.add(Core.asMap(item));
-      for(Object item:Core.iter(Core.ownedCopy(calls)))owned.functionCallTraces.add(Core.asMap(item));
-      for(Object item:Core.iter(Core.ownedCopy(trace)))owned.traces.add(Core.asMap(item));
-      return owned;
-    };
+    if (executionContext != null) return null;
+    var factory = flowForkFactory();
+    return factory::get;
+  }
+
+  AxGen forkForFlow() {
+    return flowForkFactory().get();
+  }
+
+  private java.util.function.Supplier<AxGen> flowForkFactory() {
+    var snapshot = Core.asMap(Core.ownedCopy(options));
+    snapshot.put("functions", new ArrayList<>(functions));
+    snapshot.put("examples", Core.ownedCopy(examples));
+    snapshot.put("demos", Core.ownedCopy(demos));
+    snapshot.put("assertions", Core.ownedCopy(assertions));
+    snapshot.put("streaming_assertions", Core.ownedCopy(streamingAssertions));
+    snapshot.put("field_processors", Core.ownedCopy(fieldProcessors));
+    snapshot.put("stop_functions", new ArrayList<>(stopFunctions));
+    snapshot.put("feedback_processors", Core.ownedCopy(feedbackProcessors));
+    snapshot.put("streaming_field_processors", Core.ownedCopy(streamingFieldProcessors));
+    String effectiveInstruction = instruction;
+    AxRuntimeHooks hooks = runtimeHooks;
+    return () -> new AxGen(signature, Core.asMap(Core.ownedCopy(snapshot)), hooks)
+        .setInstruction(effectiveInstruction);
   }
   public interface AssertionCallback { Object apply(Map<String, Object> output); }
   /** A callable assertion with the message TypeScript addAssert(fn, message) takes. */
@@ -424,7 +432,7 @@ public final class AxGen implements AxProgram {
         Object error = null;
         Map<String, Object> prediction;
         try {
-          Object output = forward(client, Core.asMap(task.getOrDefault("input", task)), Core.asMap(opts.getOrDefault("forward_options", Map.of())));
+          Object output = forward(client, Core.asMap(task.getOrDefault("input", task)), Core.asMap(Core._optimization_forward_options(opts)));
           prediction = new LinkedHashMap<>();
           prediction.put("completionType", "final");
           prediction.put("output", output);

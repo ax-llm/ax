@@ -419,11 +419,14 @@
     },
     {
       "capability": "flow.caching",
-      "summary": "AxFlow forward reads TS's cachingFunction (the call's, else the process-wide one; the flow constructor takes none) before it runs and before hosts open the flow's span and metrics: a hit returns the stored output and runs no node, a read error is ignored, and a run control skips it. After the run it stores the returned output, ignoring a write error. The call's function also reaches the flow's AxGen nodes. Keys are native SHA-256 digests of the flow plan and the sorted input values (@flow_cache_key); they differ from TS's keys, so a cache must not be shared across languages.",
+      "summary": "AxFlow forward reads TS's cachingFunction (the call's, else the process-wide one; the flow constructor takes none) before it runs and before hosts open the flow's span and metrics: a hit returns the stored output and runs no node, a read error is ignored, and a run control skips it. After the run it stores the returned output, ignoring a write error. The call's function also reaches the flow's AxGen nodes. Keys are native SHA-256 digests of the flow plan, child program revisions, and sorted input values (@flow_cache_key); they differ from TS's keys, so a cache must not be shared across languages.",
       "ir_ops": [
         "@flow_cache_lookup_impl",
         "@flow_cache_store_impl",
         "@flow_cache_key",
+        "@flow_cache_revision",
+        "@gen_cache_revision",
+        "@optimization_forward_options",
         "@flow_forward"
       ],
       "fixtures": [
@@ -434,12 +437,14 @@
         "axflow/flow-cache-errors-ignored.json",
         "axflow/flow-cache-node-read-error-propagates.json",
         "axflow/flow-cache-control-skips-cache.json",
-        "axflow/flow-cache-streaming-miss-then-hit.json"
+        "axflow/flow-cache-streaming-miss-then-hit.json",
+        "axflow/flow-cache-retained-generator-revisions.json",
+        "axflow/flow-cache-evaluation-bypass.json"
       ],
       "gate": "G6 perturbation + cross-target coverage",
       "verified_targets": ["go", "rust", "cpp", "python", "java"],
       "pending_targets": [],
-      "state": "VERIFIED IN ALL FIVE LANGUAGES against TS goldens (flow-cache-goldens.ts): the flow's and the AxGen nodes' cache reads and writes, the global fallback, key stability across input key order (reverse_input_keys), errors ignored, a node's read error failing the run, control skipping the cache, and a streamed hit. Each host reads the cache before the flow span, pinned by a host-side telemetry test per port. KNOWN MINOR GAPS (not ported, documented here): nodeExtended; multi-source abort-signal merge; finer step-level execution logging."
+      "state": "VERIFIED IN ALL FIVE LANGUAGES against TS goldens (flow-cache-goldens.ts): the flow's and the AxGen nodes' cache reads and writes, the global fallback, key stability across input key order (reverse_input_keys), errors ignored, a node's read error failing the run, control skipping the cache, and a streamed hit. Each host reads the cache before the flow span, pinned by a host-side telemetry test per port. Changing a retained AxGen's instructions, examples, or demos invalidates both result keys and leaves the retained node's chat log empty. Validation and bootstrap bypass reads and writes against a warmed cache. KNOWN MINOR GAPS (not ported, documented here): nodeExtended; multi-source abort-signal merge; finer step-level execution logging."
     },
     {
       "capability": "ai.stream.incremental_provider_delivery",

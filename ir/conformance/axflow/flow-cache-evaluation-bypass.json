@@ -1,0 +1,103 @@
+{
+  "cache_in": "global",
+  "calls": [
+    {
+      "input": {
+        "question": "What is the capital of France?"
+      },
+      "kind": "forward"
+    },
+    {
+      "input": {
+        "question": "What is the capital of France?"
+      },
+      "kind": "evaluate",
+      "phase": "validation"
+    },
+    {
+      "input": {
+        "question": "What is the capital of France?"
+      },
+      "kind": "evaluate",
+      "phase": "bootstrap"
+    },
+    {
+      "input": {
+        "question": "What is the capital of France?"
+      },
+      "kind": "forward"
+    }
+  ],
+  "description": "Port-only. Call the generated Flow evaluator with a warmed result cache. Validation and bootstrap make fresh requests without changing the cached output.",
+  "expected_cache_gets": 3,
+  "expected_cache_sets": [
+    {
+      "answer": "Paris"
+    },
+    {
+      "answer": "Paris"
+    }
+  ],
+  "expected_deltas": [null, null, null, null],
+  "expected_node_chat_log": [],
+  "expected_outputs": [
+    {
+      "answer": "Paris"
+    },
+    {
+      "answer": "Lyon"
+    },
+    {
+      "answer": "Nice"
+    },
+    {
+      "answer": "Paris"
+    }
+  ],
+  "expected_request_count": 3,
+  "expected_requests": [1, 1, 1, 0],
+  "kind": "flow_cache_sequence",
+  "name": "flow-cache-evaluation-bypass",
+  "responses": [
+    {
+      "results": [
+        {
+          "content": "Answer: Paris",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "results": [
+        {
+          "content": "Answer: Lyon",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "results": [
+        {
+          "content": "Answer: Nice",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "returns": {
+    "answer": "answer"
+  },
+  "source": {
+    "reference": [
+      "src/ax/dsp/optimizers/gepaEvaluation.ts",
+      "src/ax/dsp/optimizers/gepaBootstrap.ts"
+    ]
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "qa",
+      "signature": "question:string -> answer:string"
+    }
+  ]
+}

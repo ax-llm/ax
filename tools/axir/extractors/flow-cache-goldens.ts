@@ -11,6 +11,7 @@ import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import type { AxChatResponse } from '../../../src/ax/ai/types.js';
 import { axGlobals } from '../../../src/ax/dsp/globals.js';
 import { runControl } from '../../../src/ax/dsp/runControl.js';
+import { ax } from '../../../src/ax/dsp/template.js';
 import { flow } from '../../../src/ax/flow/flow.js';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -91,13 +92,16 @@ function scriptedAI(responses: ResponseSpec[]) {
 const flows = {
   // One AxGen node: the flow's cachingFunction reaches the node's forward.
   qa: {
-    build: () =>
-      flow<{ question: string }, { answer: string }>()
-        .node('qa', 'question:string -> answer:string')
+    build: () => {
+      const generator = ax('question:string -> answer:string');
+      const program = flow<{ question: string }, { answer: string }>()
+        .node('qa', generator)
         .execute('qa', (state) => ({ question: state.question }))
         .returns((state) => ({
-          answer: String((state as any).qaResult.answer),
-        })),
+          answer: String(state.qaResult.answer),
+        }));
+      return { program, generator };
+    },
     steps: [
       {
         kind: 'execute',
@@ -109,10 +113,15 @@ const flows = {
   },
   // No model call: only the flow's own entry is cached.
   name: {
-    build: () =>
-      flow<{ firstName: string; lastName: string }, { fullName: string }>()
+    build: () => ({
+      program: flow<
+        { firstName: string; lastName: string },
+        { fullName: string }
+      >()
         .map((state) => ({ ...state, fullName: 'Ada Lovelace' }))
         .returns((state) => ({ fullName: String((state as any).fullName) })),
+      generator: undefined,
+    }),
     steps: [
       { kind: 'map', name: 'fullName', output: { fullName: 'Ada Lovelace' } },
     ],
@@ -125,6 +134,9 @@ type CallSpec = {
   input: JsonMap;
   // Attach a run control to this call.
   control?: boolean;
+  instruction?: string;
+  examples?: { question: string; answer: string }[];
+  demos?: { question: string; answer: string }[];
   // Pass the input with its keys in reverse order. Fixture JSON sorts its
   // keys, so the order is a flag every runner applies.
   reverse_input_keys?: boolean;
@@ -139,6 +151,7 @@ type Case = {
   // The cache throws this message on every read, or on every write.
   cache_read_error?: string;
   cache_write_error?: string;
+  check_node_chat_log?: boolean;
   responses: ResponseSpec[];
   calls: CallSpec[];
 };
@@ -167,9 +180,17 @@ async function record(name: string, spec: Case): Promise<void> {
   const cacheIn = spec.cache_in ?? 'call';
   const previousGlobal = axGlobals.cachingFunction;
   if (cacheIn === 'global') axGlobals.cachingFunction = cachingFunction;
+  const { program, generator } = flows[spec.flow].build();
   try {
-    const program = flows[spec.flow].build();
     for (const call of spec.calls) {
+      if (call.instruction !== undefined)
+        generator?.setInstruction(call.instruction);
+      if (call.examples) generator?.setExamples(call.examples);
+      if (call.demos && generator) {
+        generator.setDemos([
+          { programId: generator.getId(), traces: call.demos },
+        ]);
+      }
       const before = requestCount();
       const options: Record<string, unknown> = {};
       if (cacheIn === 'call') options.cachingFunction = cachingFunction;
@@ -222,6 +243,9 @@ async function record(name: string, spec: Case): Promise<void> {
     expected_cache_sets: cacheSets,
   };
   if (errors.some((error) => error !== null)) fixture.expected_errors = errors;
+  if (spec.check_node_chat_log) {
+    fixture.expected_node_chat_log = clone(generator?.getChatLog());
+  }
   for (const key of [
     'cache_in',
     'cache_read_error',
@@ -255,6 +279,28 @@ const cases: Record<string, Case> = {
     flow: 'qa',
     responses: [answer('Answer: Paris')],
     calls: [forward(france), forward(france)],
+  },
+  'flow-cache-retained-generator-revisions': {
+    flow: 'qa',
+    check_node_chat_log: true,
+    responses: [
+      answer('Answer: Paris'),
+      answer('Answer: Paris after an instruction change'),
+      answer('Answer: Paris after an example change'),
+      answer('Answer: Paris after a demonstration change'),
+    ],
+    calls: [
+      forward(france),
+      forward(france),
+      forward(france, { instruction: 'Answer directly.' }),
+      forward(france, {
+        examples: [{ question: 'Capital of Spain?', answer: 'Madrid' }],
+      }),
+      forward(france, {
+        demos: [{ question: 'Capital of Italy?', answer: 'Rome' }],
+      }),
+      forward(france),
+    ],
   },
   // Without a function in the call's options, the process-wide one applies.
   'flow-cache-global-fallback': {

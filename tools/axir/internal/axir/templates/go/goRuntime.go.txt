@@ -2158,6 +2158,25 @@ func _core_program_apply_components(program Value, componentMap Value) Value {
 	return Object()
 }
 
+func _core_flow_program_revision(program Value) (Value, error) {
+	switch p := program.(type) {
+	case *AxGen:
+		return _gen_cache_revision(p)
+	case *AxFlow:
+		return _flow_cache_revision(p.State)
+	default:
+		return _core_program_signature(program), nil
+	}
+}
+
+func _core_flow_run_prepared_node(flow, prepared, client, state Value) (Value, error) {
+	if gen, ok := coreGet(prepared, "program", nil).(*AxGen); ok {
+		prepared = cloneMap(asMap(prepared))
+		coreSet(prepared, "program", gen.forkForFlow())
+	}
+	return _flow_forward_prepared_node(flow, prepared, client, state)
+}
+
 func _core_flow_generator_options(program Value) Value {
 	gen, ok := program.(*AxGen)
 	if !ok || gen == nil || len(gen.Functions) != 0 || gen.ExecutionContext != nil {
@@ -3186,24 +3205,28 @@ func cloneOwnedTools(tools []Tool) []Tool {
     }
     return out
 }
+func (g *AxGen) forkForFlow() *AxGen {
+	owned := *g
+    owned.Signature = signatureFromValue(cloneValue(g.Signature.toMap()))
+    owned.Options = cloneMap(g.Options)
+    owned.Functions = cloneOwnedTools(g.Functions)
+    owned.BaseFunctions = cloneOwnedTools(g.BaseFunctions)
+    owned.Examples, owned.Demos = cloneValue(g.Examples), cloneValue(g.Demos)
+    owned.Assertions, owned.StreamingAssertions = cloneValue(g.Assertions), cloneValue(g.StreamingAssertions)
+    owned.FieldProcessors, owned.StopFunctions = cloneValue(g.FieldProcessors), cloneValue(g.StopFunctions)
+    owned.FeedbackProcessors, owned.StreamingFieldProcessors = cloneValue(g.FeedbackProcessors), cloneValue(g.StreamingFieldProcessors)
+    owned.Memory = cloneValue(coreGet(g.Options, "memory", coreGet(g.Options, "mem", nil)))
+    owned.ChatLog, owned.FunctionCallTraces, owned.Traces = nil, nil, nil
+    owned.PromptTemplate = cloneValue(g.PromptTemplate)
+	return &owned
+}
+
 func (g *AxGen) OwnedWorkerFactory() func() AxExecutableProgram {
-    if g.ExecutionContext != nil { return nil }
-    snapshot := *g
-    return func() AxExecutableProgram {
-        owned := snapshot
-        owned.Signature = signatureFromValue(cloneValue(snapshot.Signature.toMap()))
-        owned.Options = cloneMap(snapshot.Options)
-        owned.Functions = cloneOwnedTools(snapshot.Functions)
-        owned.BaseFunctions = cloneOwnedTools(snapshot.BaseFunctions)
-        owned.Examples, owned.Demos = cloneValue(snapshot.Examples), cloneValue(snapshot.Demos)
-        owned.Assertions, owned.StreamingAssertions = cloneValue(snapshot.Assertions), cloneValue(snapshot.StreamingAssertions)
-        owned.FieldProcessors, owned.StopFunctions = cloneValue(snapshot.FieldProcessors), cloneValue(snapshot.StopFunctions)
-        owned.FeedbackProcessors, owned.StreamingFieldProcessors = cloneValue(snapshot.FeedbackProcessors), cloneValue(snapshot.StreamingFieldProcessors)
-        owned.Memory, owned.ChatLog = cloneValue(snapshot.Memory), cloneValue(snapshot.ChatLog)
-        owned.FunctionCallTraces, owned.Traces = cloneValue(snapshot.FunctionCallTraces), cloneValue(snapshot.Traces)
-        owned.PromptTemplate = cloneValue(snapshot.PromptTemplate)
-        return &owned
-    }
+	if g.ExecutionContext != nil {
+		return nil
+	}
+	snapshot := g.forkForFlow()
+	return func() AxExecutableProgram { return snapshot.forkForFlow() }
 }
 func (f *AxFlow) OwnedWorkerFactory() func() AxExecutableProgram {
     if f.ExecutionContext != nil { return nil }
@@ -3275,9 +3298,14 @@ func _core_flow_dispatch_group(flowValue, clientValue, groupSteps, state, option
         if reports[result.position] != nil { return }
         reports[result.position]=result.report;remaining--
         if coreGet(result.report,"error",nil) != nil { stop() } else {
-            // The dispatcher alone installs completed program state.
-            original := coreGet(coreGet(flowValue,"steps",Array()),tasks[result.position].index,nil)
-            coreSet(original,"program",tasks[result.position].program)
+            // Built-in generators and flows keep their registered configuration.
+            program := tasks[result.position].program
+            switch program.(type) {
+            case *AxGen, *AxFlow:
+            default:
+                original := coreGet(coreGet(flowValue,"steps",Array()),tasks[result.position].index,nil)
+                coreSet(original,"program",program)
+            }
         }
     }
     var controllerDone <-chan struct{}
@@ -9392,10 +9420,7 @@ func (a *AxAgent) EvaluateOptimizationTask(client AIClient, task map[string]Valu
 	// A runtime on the evolve or optimize call runs each task, as it runs a
 	// forward call (the agent may hold only a runtime descriptor), unless
 	// forward_options names one.
-	forwardOptions := Object()
-	for key, value := range asMap(coreGet(opts, "forward_options", Object())) {
-		forwardOptions[key] = value
-	}
+	forwardOptions := asMap(mustCore(_optimization_forward_options(opts)))
 	if runtime := coreGet(opts, "runtime", nil); runtime != nil && coreGet(forwardOptions, "runtime", nil) == nil {
 		coreSet(forwardOptions, "runtime", runtime)
 	}
@@ -9729,7 +9754,7 @@ func (g *AxGen) EvaluateOptimization(client AIClient, dataset Value, candidateMa
 		if isMap {
 			input = coreGet(task, "input", task)
 		}
-		output, err := g.forward(context.Background(), client, asMap(input), asMap(coreGet(opts, "forward_options", Object())))
+		output, err := g.forward(context.Background(), client, asMap(input), asMap(mustCore(_optimization_forward_options(opts))))
 		if err == nil {
 			prediction = Object("completionType", "final", "output", output, "finalOutput", output, "functionCalls", g.FunctionCallTraces, "actionLog", g.ChatLog, "usage", Object(), "trace", Object("traces", g.Traces))
 		} else {
@@ -16244,6 +16269,8 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	cache, cachingFunction := newConformanceCache(fixture)
 	cacheIn := display(coreGet(fixture, "cache_in", "call"))
 	flow := conformanceBuildFlow(fixture)
+	node, _ := coreGet(coreGet(flow.State, "steps", nil), 0, nil).(map[string]Value)
+	gen, _ := coreGet(node, "program", nil).(*AxGen)
 	client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
 	defer SetCachingFunction(snapshotGlobalCachingFunction())
 	if cacheIn == "global" {
@@ -16252,6 +16279,15 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	outputs, deltasPerCall, requests, callErrors := Array(), Array(), Array(), Array()
 	for _, raw := range asSlice(coreGet(fixture, "calls", Array())) {
 		call := asMap(raw)
+		if v, ok := call["instruction"]; ok {
+			gen.Instruction = display(v)
+		}
+		if v, ok := call["examples"]; ok {
+			gen.Examples = v
+		}
+		if v, ok := call["demos"]; ok {
+			gen.Demos = v
+		}
 		before := len(client.Requests)
 		callOptions := Object()
 		if cacheIn == "call" {
@@ -16263,7 +16299,13 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 		input := conformanceCallInput(call)
 		var output, deltas Value
 		var err error
-		if display(coreGet(call, "kind", "forward")) == "streaming_forward" {
+		switch display(coreGet(call, "kind", "forward")) {
+		case "evaluate":
+			result := flow.EvaluateOptimization(client, Array(Object("input", input)), nil,
+				Object("forward_options", callOptions, "phase", call["phase"]))
+			row := coreGet(coreGet(result, "rows", nil), 0, nil)
+			output = coreGet(coreGet(row, "prediction", nil), "output", nil)
+		case "streaming_forward":
 			envelopes := Array()
 			for delta, deltaErr := range flow.StreamingForward(context.Background(), client, input, callOptions) {
 				if deltaErr != nil {
@@ -16276,7 +16318,7 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 				output = coreGet(envelopes[len(envelopes)-1], "delta", nil)
 			}
 			deltas = envelopes
-		} else {
+		default:
 			output, err = flow.Forward(context.Background(), client, input, callOptions)
 		}
 		var callError Value
@@ -16289,6 +16331,9 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 		requests = append(requests, len(client.Requests)-before)
 	}
 	assertConformanceCacheSequence(fixture, "flow cache sequence", outputs, deltasPerCall, requests, callErrors, len(client.Requests), cache)
+	if want, ok := fixture["expected_node_chat_log"]; ok {
+		assertEqual(Array(coreIter(gen.ChatLog)...), want, "retained node chat log")
+	}
 }
 
 func runConformanceStream(fixture map[string]Value) {

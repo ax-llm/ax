@@ -666,6 +666,22 @@ module @ax.optimize version "0.1" {
     }
   }
 
+  op ax.optimize.semantic @optimization_forward_options {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/optimizers/gepaEvaluation.ts"
+    type signature = "(json) -> json"
+    body @entry(%options: json) {
+      %empty = core.map
+      %snake = core.get %options["forward_options"] default %empty
+      %configured = core.get %options["forwardOptions"] default %snake
+      %forward = core.call intrinsic.map.merge(%empty, %configured)
+      core.set %forward["_ax_bypass_result_cache"] = true
+      core.return %forward
+    }
+  }
+
   op ax.optimize.semantic @build_optimization_eval_row {
     attr core_kind = "func"
     attr emit_module = "gen"

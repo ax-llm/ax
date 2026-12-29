@@ -1860,6 +1860,7 @@ public final class Conformance {
     AxCachingFunction cache = fixtureCachingFunction(fixture, reads, writes);
     String cacheIn = String.valueOf(fixture.getOrDefault("cache_in", "call"));
     AxFlow fl = buildFlow(fixture);
+    Object program = Core.get(Core.get(fl.state.get("steps"), 0, null), "program", null);
     ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), List.of());
     List<Object> outputs = new ArrayList<>();
     List<Object> deltasPerCall = new ArrayList<>();
@@ -1870,6 +1871,9 @@ public final class Conformance {
     try {
       for (Object rawCall : Core.asList(fixture.getOrDefault("calls", List.of()))) {
         Map<String, Object> call = Core.asMap(rawCall);
+        if (call.containsKey("instruction")) ((AxGen)program).setInstruction((String)call.get("instruction"));
+        if (call.containsKey("examples")) ((AxGen)program).setExamples(Core.asMapList(call.get("examples")));
+        if (call.containsKey("demos")) ((AxGen)program).setDemos(Core.asMapList(call.get("demos")));
         int before = client.requests.size();
         Map<String, Object> callOptions = new LinkedHashMap<>();
         if ("call".equals(cacheIn)) callOptions.put("cachingFunction", cache);
@@ -1885,7 +1889,13 @@ public final class Conformance {
         }
         errors.add(null);
         try {
-          if ("streaming_forward".equals(call.get("kind"))) {
+          if ("evaluate".equals(call.get("kind"))) {
+            var result = fl.evaluateOptimization(client, List.of(Map.of("input", input)), Map.of(),
+                Map.of("forward_options", callOptions, "phase", call.get("phase")));
+            Object row = Core.asList(result.get("rows")).get(0);
+            outputs.add(Core.get(Core.get(row, "prediction", null), "output", null));
+            deltasPerCall.add(null);
+          } else if ("streaming_forward".equals(call.get("kind"))) {
             List<Object> deltas = new ArrayList<>();
             for (Map<String, Object> delta : fl.streamingForward(client, input, callOptions)) deltas.add(Core.ownedCopy(delta));
             outputs.add(deltas.isEmpty() ? null : Core.asMap(deltas.get(deltas.size() - 1)).get("delta"));
@@ -1911,6 +1921,8 @@ public final class Conformance {
     if (client.requests.size() != Core.asInt(fixture.get("expected_request_count"))) throw new FixtureError("expected " + fixture.get("expected_request_count") + " requests, got " + client.requests.size());
     if (reads.size() != Core.asInt(fixture.get("expected_cache_gets"))) throw new FixtureError("expected " + fixture.get("expected_cache_gets") + " cache reads, got " + reads.size());
     assertEqual(new ArrayList<>(writes), fixture.get("expected_cache_sets"), "flow cache writes");
+    if (fixture.containsKey("expected_node_chat_log"))
+      assertEqual(((AxGen)program).getChatLog(), fixture.get("expected_node_chat_log"), "retained node chat log");
   }
 
   static Object flowStateValue(Map<String, Object> state, Object field, Object fallback) {

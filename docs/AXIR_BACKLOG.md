@@ -23,12 +23,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-14-isolate-axflow-generator-state-and-bypass-result-caches-for-gepa` [axgen] Isolate AxFlow generator state and bypass result caches for GEPA evaluations
-  - Status: open
-  - Source commit: `working-tree`
-  - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/optimizers/`
-  - Impact: Preserve effective instructions and demonstrations in generator revisions, isolate each generator invocation and exclude stale responses from optimizer and bootstrap evaluation.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po` [axflow] Port AxFlow public contracts, run reporting, list execution and policy evaluation
   - Status: open
   - Source commit: `working-tree`
@@ -1891,6 +1885,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-14
   - Completed by: `8fb6074a28a0344f32fd2fe7c6089e05ea22f7d1`
   - Verification: `Native step tests run real GEPA against fresh worlds in Go, Java, C++ and Rust. They check seed isolation, private targets, a 0.75 verified reward, verifier failure during bootstrap and resource cleanup. TypeScript and Python training tests cover evaluation and failure propagation.`
+- `axir-2026-12-14-isolate-axflow-generator-state-and-bypass-result-caches-for-gepa` [axgen] Isolate AxFlow generator state and bypass result caches for GEPA evaluations
+  - Status: done
+  - Source commit: `working-tree`
+  - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/optimizers/`
+  - Impact: Preserve effective instructions and demonstrations in generator revisions, isolate each generator invocation and exclude stale responses from optimizer and bootstrap evaluation.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-29
+  - Completed by: `751d6084ddd9bef8dd50f0cf79bd90cd7cb0d313`
+  - Verification: `AxIR release verification passed for Python, Go, Java, C++, and Rust with 2,426 fixtures per SDK. Shared regressions cover retained generator revisions and isolation, and validation and bootstrap bypass against a warm result cache. Conformance sync and generated package checks passed.`
 - `axir-2026-12-14-keep-agent-turn-outcomes-consistent-across-session-retries` [axagent] Keep agent turn outcomes consistent across session retries
   - Status: done
   - Source commit: `0ad5db40c06e251529d0e044c54379c751fa3b69`
