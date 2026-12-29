@@ -1387,6 +1387,9 @@ module @ax.flow version "0.1" {
       %execution_plan = core.get %opts["executionPlan"]
       %planned = core.call intrinsic.is_not_none(%execution_plan)
       core.if %planned { core.return %lookup }
+      %agent = core.get %flow["execution_agent"]
+      %stateful = core.call intrinsic.is_not_none(%agent)
+      core.if %stateful { core.return %lookup }
       %controller = core.get %opts["control"] default null
       %controlled = core.call intrinsic.is_not_none(%controller)
       core.if %controlled {
@@ -2831,6 +2834,12 @@ module @ax.flow version "0.1" {
       %planned = core.call intrinsic.is_not_none(%execution_plan)
       core.if %planned {
         %out = core.call @flow_run_execution_plan(%flow, %client, %values, %options, %execution_plan)
+        core.return %out
+      }
+      %agent = core.get %flow["execution_agent"]
+      %adapts_agent = core.call intrinsic.is_not_none(%agent)
+      core.if %adapts_agent {
+        %out = core.call @flow_forward_agent_adapter(%flow, %agent, %client, %values, %options)
         core.return %out
       }
       %run = core.call @flow_new_run(%flow)

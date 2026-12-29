@@ -1897,6 +1897,15 @@ class AxAgent:
     def get_instruction(self):
         return _core_get(self.state, "stage_instruction", "") or ""
 
+    def execution_flow(self):
+        """Use the shared execution plan API for this agent."""
+        from .flow import AxFlow, _flow_execution_agent_owner
+
+        program = AxFlow()
+        program.state = _flow_execution_agent_owner(self)
+        program.options = program.state["options"]
+        return program
+
     def set_instruction(self, instruction: str):
         composed = _agent_set_instruction(self.state, str(instruction or ""))
         self.options["instruction"] = _core_get(self.state, "stage_instruction", "")

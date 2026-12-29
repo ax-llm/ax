@@ -27,6 +27,7 @@ module @ax.root version "0.1" {
   import @ax.flow from "flow.axir"
   import @ax.flow_execution from "flow_execution.axir"
   import @ax.flow_decision_checks from "flow_decision_checks.axir"
+  import @ax.flow_agent_execution from "flow_agent_execution.axir"
   import @ax.mcp from "mcp.axir"
   import @ax.event from "event.axir"
   import @ax.ucp from "ucp.axir"

@@ -2183,6 +2183,23 @@ func _core_flow_nested_state(program Value) Value {
 	return nil
 }
 
+func _core_flow_agent_state(program Value) Value {
+	if agent, ok := program.(*AxAgent); ok {
+		return agent.State
+	}
+	return nil
+}
+
+// ExecutionFlow uses the shared execution plan API for this agent.
+func (a *AxAgent) ExecutionFlow() (*AxFlow, error) {
+	record, err := _flow_execution_agent_owner(a)
+	if err != nil {
+		return nil, err
+	}
+	state := asMap(record)
+	return &AxFlow{State: state, Options: asMap(state["options"]), Steps: state["steps"]}, nil
+}
+
 func _core_flow_now() Value { return float64(time.Since(flowClockStart).Milliseconds()) }
 
 var flowClockStart = time.Now()

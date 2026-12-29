@@ -517,6 +517,7 @@ struct Core {
   static Value flow_generator_options(Value program);
   static Value flow_program_revision(Value program);
   static Value flow_nested_state(Value program);
+  static Value flow_agent_state(Value program);
   static Value flow_now();
   static Value flow_child_report(Value program);
   static Value flow_run_prepared_node(Value flow, Value prepared, Value client, Value state);
@@ -1478,6 +1479,7 @@ class AxGen : public AxProgram {
 };
 
 class AxFlow : public AxProgram {
+  friend class AxAgent;
  public:
   std::function<std::shared_ptr<AxProgram>()> owned_worker_factory() const override;
   explicit AxFlow(Value options = Value::object(), AxRuntimeHooks hooks = {});
@@ -1822,6 +1824,7 @@ namespace train { class Environment; }
 class AxAgent : public AxProgram {
  public:
   explicit AxAgent(Value signature, Value options = Value::object(), AxRuntimeHooks hooks = {});
+  AxFlow execution_flow() &;
   // Cancel the current run, or just the next run when idle.
   void stop();
   AxAgent& set_signature(Value signature);

@@ -125,6 +125,7 @@ var coreIntrinsicRust = map[CoreIntrinsic]string{
 	"intrinsic.flow.dispatch_group":                   "core_flow_dispatch_group",
 	"intrinsic.flow.program_revision":                 "core_flow_program_revision",
 	"intrinsic.flow.nested_state":                     "core_flow_nested_state",
+	"intrinsic.flow.agent_state":                      "core_flow_agent_state",
 	"intrinsic.flow.run_prepared_node":                "core_flow_run_prepared_node",
 	"intrinsic.flow.forward_rewrite":                  "core_flow_forward_rewrite",
 	"intrinsic.flow.now":                              "core_flow_now",

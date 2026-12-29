@@ -392,6 +392,7 @@ var coreIntrinsicCpp = map[CoreIntrinsic]string{
 	IntrinsicFlowGeneratorOptions:      "Core::flow_generator_options",
 	IntrinsicFlowProgramRevision:       "Core::flow_program_revision",
 	IntrinsicFlowNestedState:           "Core::flow_nested_state",
+	IntrinsicFlowAgentState:            "Core::flow_agent_state",
 	IntrinsicFlowRunPreparedNode:       "Core::flow_run_prepared_node",
 	IntrinsicFlowForwardRewrite:        "Core::flow_forward_rewrite",
 	IntrinsicFlowNow:                   "Core::flow_now",

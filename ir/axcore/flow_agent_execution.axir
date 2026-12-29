@@ -1,0 +1,387 @@
+module @ax.flow_agent_execution version "0.1" {
+  dialect @ax.flow version "0.1"
+
+  op ax.flow.semantic @flow_execution_agent_owner {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json) -> json throws"
+    body @entry(%agent: json) {
+      %state = core.call intrinsic.flow.agent_state(%agent)
+      %recognized = core.call intrinsic.is_not_none(%state)
+      core.call @flow_execution_require(%recognized, "Expected an AxAgent")
+      %identity = core.get %state["_execution_instance"]
+      %known = core.call intrinsic.is_not_none(%identity)
+      core.if %known {} else {
+        %created = core.call intrinsic.flow.now()
+        %nonce = core.call intrinsic.math.random()
+        %instance = core.call intrinsic.string.format("agent-{}-{}", %created, %nonce)
+        core.set %state["_execution_instance"] = %instance
+      }
+      %signature = core.get %state["signature"]
+      %text = core.call @signature_to_string(%signature)
+      %options = core.map
+      core.set %options["signature"] = %text
+      core.set %options["autoParallel"] = false
+      %flow = core.call @flow_factory(%options)
+      core.set %flow["execution_agent"] = %agent
+      core.return %flow
+    }
+  }
+
+  op ax.flow.semantic @flow_agent_stage_config {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json, string) -> json"
+    body @entry(%state: json, %stage: string) {
+      %options = core.get %state["options"]
+      %camel = core.let "contextOptions"
+      %snake = core.let "context_options"
+      %executor = core.call intrinsic.eq(%stage, "executor")
+      core.if %executor {
+        %camel = core.let "executorOptions"
+        %snake = core.let "executor_options"
+      }
+      %responder = core.call intrinsic.eq(%stage, "responder")
+      core.if %responder {
+        %camel = core.let "responderOptions"
+        %snake = core.let "responder_options"
+      }
+      %legacy = core.get %options[%snake]
+      %configured = core.get %options[%camel] default %legacy
+      core.return %configured
+    }
+  }
+
+  op ax.flow.semantic @flow_agent_logical_plan {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/agent/agentInternal/coordinator.ts#getExecutionPlan"
+    type signature = "(json, string) -> json"
+    body @entry(%state: json, %revision: string) {
+      %signature = core.get %state["signature"]
+      %text = core.call @signature_to_string(%signature)
+      %stages = core.list
+      core.append %stages, "distiller"
+      core.append %stages, "executor"
+      core.append %stages, "responder"
+      %operations = core.list
+      core.for %stage in %stages {
+        %operation = core.map
+        %options = core.call @flow_agent_stage_config(%state, %stage)
+        %model = core.get %options["model"]
+        %service = core.get %options["ai"]
+        %has_model = core.call intrinsic.is_not_none(%model)
+        %has_service = core.call intrinsic.is_not_none(%service)
+        %pinned = core.call intrinsic.or(%has_model, %has_service)
+        %path = core.call intrinsic.string.format("root/{}", %stage)
+        %key = core.call intrinsic.string.format("{}_signature", %stage)
+        %contract = core.get %state[%key]
+        %exists = core.call intrinsic.is_not_none(%contract)
+        core.if %exists {
+          %is_text = core.type_is %contract type "string"
+          core.if %is_text {} else { %contract = core.call @signature_to_string(%contract) }
+          core.set %operation["signature"] = %contract
+        }
+        core.if %has_model { core.set %operation["model"] = %model }
+        core.set %operation["kind"] = "execute"
+        core.set %operation["name"] = %stage
+        core.set %operation["target"] = "agentStage"
+        core.set %operation["path"] = %path
+        core.set %operation["pinned"] = %pinned
+        core.append %operations, %operation
+      }
+      %logical = core.map
+      %options = core.get %state["options"]
+      %legacy = core.get %options["direct_response"]
+      %direct = core.get %options["directResponse"] default %legacy
+      %context = core.get %state["context_fields"]
+      core.set %logical["directResponse"] = %direct
+      core.set %logical["contextFields"] = %context
+      core.set %logical["version"] = 1
+      core.set %logical["kind"] = "agent"
+      core.set %logical["revision"] = %revision
+      core.set %logical["signature"] = %text
+      core.set %logical["operations"] = %operations
+      core.set %logical["autoParallel"] = false
+      core.set %logical["declarative"] = false
+      core.return %logical
+    }
+  }
+
+  op ax.flow.semantic @flow_forward_agent_adapter {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json, json, json, json, json) -> json throws"
+    body @entry(%owner: json, %agent: json, %client: json, %values: json, %options: json) {
+      core.call @flow_check_abort(%options, "agent execution")
+      %input = core.call @flow_project_contract(%owner, %values, "input")
+      %started = core.call intrinsic.flow.now()
+      %output = core.call intrinsic.agent.stage_forward(%agent, %client, %input, %options)
+      core.call @flow_check_abort(%options, "agent execution")
+      %projected = core.call @flow_project_contract(%owner, %output, "output")
+      %state = core.call intrinsic.flow.agent_state(%agent)
+      %trace = core.get %state["trace"]
+      %events = core.get %trace["events"]
+      %progress = core.list
+      %routes = core.get %options["nodeModels"]
+      core.for %event in %events {
+        %kind = core.get %event["kind"]
+        %responded = core.call intrinsic.eq(%kind, "stage_response")
+        %skipped = core.call intrinsic.eq(%kind, "stage_skipped")
+        %handled = core.call intrinsic.or(%responded, %skipped)
+        core.if %handled {
+          %payload = core.get %event["payload"]
+          %stage = core.get %payload["stage"]
+          %path = core.call intrinsic.string.format("root/{}", %stage)
+          %row = core.map
+          %status = core.let "completed"
+          core.if %skipped { %status = core.let "skipped" }
+          core.set %row["path"] = %path
+          core.set %row["status"] = %status
+          %model = core.get %routes[%path]
+          %assigned = core.type_is %model type "string"
+          core.if %assigned {
+            %configured = core.call @flow_agent_stage_config(%state, %stage)
+            %model_pin = core.get %configured["model"]
+            %service_pin = core.get %configured["ai"]
+            %free_model = core.call intrinsic.is_none(%model_pin)
+            %free_service = core.call intrinsic.is_none(%service_pin)
+            %free = core.call intrinsic.and(%free_model, %free_service)
+            %applied = core.call intrinsic.and(%free, %responded)
+            core.if %applied { core.set %row["route"] = "candidate" }
+          }
+          core.append %progress, %row
+        }
+      }
+      %run = core.map
+      %usage = core.get %state["usage"]
+      %chat_log = core.get %state["chat_log"]
+      %traces = core.list
+      core.append %traces, %trace
+      core.set %run["usage"] = %usage
+      core.set %run["chat_log"] = %chat_log
+      core.set %run["traces"] = %traces
+      core.set %run["completed_state"] = %projected
+      core.set %run["run_events"] = %progress
+      core.call @flow_publish_report(%owner, %run, %options, %started, "completed")
+      core.return %projected
+    }
+  }
+
+  op ax.flow.semantic @flow_execution_fresh_agent {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json, json, json) -> json throws"
+    body @entry(%factory: json, %input: json, %counter: json) {
+      %copy = core.call @flow_execution_copy(%input)
+      %program = core.call intrinsic.object.call_method(%factory, "call", %copy)
+      %flow = core.call intrinsic.flow.nested_state(%program)
+      %agent = core.get %flow["execution_agent"]
+      %state = core.call intrinsic.flow.agent_state(%agent)
+      %id = core.get %state["_execution_instance"]
+      %bound = core.call intrinsic.is_not_none(%id)
+      core.call @flow_execution_require(%bound, "createProgram must return a fresh agent execution flow")
+      %seen = core.get %counter["agentInstances"]
+      %reused = core.call intrinsic.map.contains(%seen, %id)
+      %fresh = core.call intrinsic.not(%reused)
+      core.call @flow_execution_require(%fresh, "Expected a fresh evaluation agent")
+      core.set %seen[%id] = true
+      core.return %flow
+    }
+  }
+
+  op ax.flow.semantic @flow_execution_specialization_limits {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json, json, json) -> json throws"
+    body @entry(%logical: json, %bindings: json, %limits: json) {
+      %permission = core.get %bindings["specialize"]
+      %declared = core.get %permission["stateless"]
+      %stateless = core.call intrinsic.eq(%declared, true)
+      %kind = core.get %logical["kind"]
+      %agent = core.call intrinsic.eq(%kind, "agent")
+      %eligible = core.call intrinsic.and(%stateless, %agent)
+      core.call @flow_execution_require(%eligible, "Specialization requires a stateless agent")
+      %guard = core.get %bindings["escalation"]
+      %replay = core.get %guard["replaySafe"]
+      %replay_safe = core.call intrinsic.eq(%replay, true)
+      %accept = core.get %guard["accept"]
+      %callback = core.call intrinsic.is_not_none(%accept)
+      %guarded = core.call intrinsic.and(%replay_safe, %callback)
+      core.call @flow_execution_require(%guarded, "Specialization requires a replay-safe guard")
+      %required = core.get %limits["requiredPaths"]
+      %protected = core.call intrinsic.truthy(%required)
+      %paths = core.get %bindings["paths"]
+      %restricted = core.call intrinsic.is_not_none(%paths)
+      %restricted = core.call intrinsic.or(%protected, %restricted)
+      %free = core.call intrinsic.not(%restricted)
+      core.call @flow_execution_require(%free, "Specialization cannot replace required or restricted stages")
+      %stages = core.get %logical["operations"]
+      core.for %stage in %stages {
+        %pinned = core.get %stage["pinned"] default true
+        %unbound = core.call intrinsic.not(%pinned)
+        core.call @flow_execution_require(%unbound, "Specialization cannot replace pinned stages")
+      }
+      %support = core.get %permission["minSupport"] default 2
+      %count = core.get %permission["maxDemos"] default 4
+      %bounds = core.map
+      core.set %bounds["minSupport"] = %support
+      core.set %bounds["maxDemos"] = %count
+      %keys = core.call intrinsic.map.keys(%bounds)
+      core.for %key in %keys {
+        %value = core.get %bounds[%key]
+        %number = core.call @flow_execution_number(%value, 9007199254740991.0, %key)
+        %floor = core.call intrinsic.math.floor(%number)
+        %whole = core.call intrinsic.eq(%floor, %number)
+        %positive = core.call intrinsic.gt(%number, 0)
+        %valid = core.call intrinsic.and(%whole, %positive)
+        core.call @flow_execution_require(%valid, "Specialization limits must be positive integers")
+      }
+      core.return %bounds
+    }
+  }
+
+  op ax.flow.semantic @flow_execution_specialist_spec {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json, json, json, json) -> list<json> throws"
+    body @entry(%logical: json, %bindings: json, %limits: json, %rewrite: json) {
+      %bounds = core.call @flow_execution_specialization_limits(%logical, %bindings, %limits)
+      %demos = core.get %bindings["demos"]
+      %list = core.type_is %demos type "list"
+      core.call @flow_execution_require(%list, "Specialization requires matching private demos")
+      %count = core.call intrinsic.len(%demos)
+      %max = core.get %bounds["maxDemos"]
+      %bounded = core.call intrinsic.lte(%count, %max)
+      %present = core.call intrinsic.gt(%count, 0)
+      %valid = core.call intrinsic.and(%bounded, %present)
+      core.call @flow_execution_require(%valid, "Specialization requires matching private demos")
+      %support = core.get %rewrite["support"]
+      %minimum = core.get %bounds["minSupport"]
+      %enough = core.call intrinsic.gte(%support, %minimum)
+      core.call @flow_execution_require(%enough, "Specialization has insufficient teacher support")
+      %trajectory = core.get %rewrite["trajectory"]
+      %observed = core.call intrinsic.truthy(%trajectory)
+      core.call @flow_execution_require(%observed, "Specialization requires a teacher trajectory")
+      %stages = core.get %logical["operations"]
+      %targets = core.call @flow_execution_targets(%stages)
+      core.call @flow_execution_validate_paths(%trajectory, %targets)
+      %text = core.call intrinsic.json.stable_stringify(%demos)
+      %hash = core.call intrinsic.crypto.sha256_hex(%text)
+      %saved = core.get %rewrite["demoHash"]
+      %matches = core.call intrinsic.eq(%saved, %hash)
+      core.call @flow_execution_require(%matches, "Specialization requires matching private demos")
+      %signature = core.get %logical["signature"]
+      %contract = core.call @parse_signature(%signature)
+      %fields = core.get %contract["input_fields"]
+      %identity = core.map
+      core.for %field in %fields {
+        %name = core.get %field["name"]
+        core.set %identity[%name] = %name
+      }
+      %spec = core.call @flow_execution_synthetic_spec("specialist", %contract, %identity)
+      core.set %spec["examples"] = %demos
+      %specs = core.list
+      core.append %specs, %spec
+      core.return %specs
+    }
+  }
+
+  op ax.flow.semantic @flow_execution_teacher_candidate {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/optimization.ts#axOptimizeExecution"
+    type signature = "(json, json, json, json, list<json>, json, json) -> json throws"
+    body @entry(%flow: json, %client: json, %plan: json, %options: json, %teacher: list<json>, %counter: json, %bounds: json) {
+      %empty = core.map
+      %collect = core.call intrinsic.map.merge(%empty, %options)
+      core.set %collect["_ax_capture_teacher"] = true
+      %measured = core.call @flow_execution_measure(%flow, %client, %plan, %collect, %teacher, %counter)
+      %rows = core.get %measured["observations"]
+      %limits = core.get %plan["constraints"]
+      %min_quality = core.get %limits["minQuality"]
+      %max_demos = core.get %bounds["maxDemos"]
+      %min_support = core.get %bounds["minSupport"]
+      %groups = core.map
+      %order = core.list
+      core.for %row in %rows {
+        %score = core.get %row["quality"]
+        %passes = core.call intrinsic.gte(%score, %min_quality)
+        %positive = core.call intrinsic.gt(%score, 0)
+        %use = core.call intrinsic.and(%passes, %positive)
+        core.if %use {
+          %trajectory = core.list
+          %events = core.get %row["events"]
+          core.for %event in %events {
+            %status = core.get %event["status"]
+            %completed = core.call intrinsic.eq(%status, "completed")
+            %path = core.get %event["path"]
+            %known = core.call intrinsic.contains(%trajectory, %path)
+            %fresh = core.call intrinsic.not(%known)
+            %kept = core.call intrinsic.and(%completed, %fresh)
+            core.if %kept { core.append %trajectory, %path }
+          }
+          %nonempty = core.call intrinsic.truthy(%trajectory)
+          core.if %nonempty {
+            %key = core.call intrinsic.json.stable_stringify(%trajectory)
+            %group = core.get %groups[%key]
+            %new_group = core.call intrinsic.is_none(%group)
+            core.if %new_group {
+              %group = core.map
+              %examples = core.list
+              core.set %group["examples"] = %examples
+              core.set %group["support"] = 0
+              core.set %group["trajectory"] = %trajectory
+              core.set %groups[%key] = %group
+              core.append %order, %key
+            }
+            %current = core.get %group["support"]
+            %next = core.call intrinsic.add(%current, 1)
+            core.set %group["support"] = %next
+            %examples = core.get %group["examples"]
+            %count = core.call intrinsic.len(%examples)
+            %room = core.call intrinsic.lt(%count, %max_demos)
+            core.if %room {
+              %demo = core.get %row["demo"]
+              core.append %examples, %demo
+            }
+          }
+        }
+      }
+      %best = core.call intrinsic.none()
+      %support = core.let 0
+      core.for %key in %order {
+        %group = core.get %groups[%key]
+        %count = core.get %group["support"]
+        %more = core.call intrinsic.gt(%count, %support)
+        core.if %more {
+          %best = core.let %group
+          %support = core.let %count
+        }
+      }
+      %enough = core.call intrinsic.gte(%support, %min_support)
+      core.if %enough {} else { core.return null }
+      %demos = core.get %best["examples"]
+      %text = core.call intrinsic.json.stable_stringify(%demos)
+      %fingerprint = core.call intrinsic.crypto.sha256_hex(%text)
+      %trajectory = core.get %best["trajectory"]
+      %strategy = core.call @flow_execution_original()
+      %rewrite = core.get %strategy["rewrite"]
+      core.set %rewrite["kind"] = "specialize"
+      core.set %rewrite["demoHash"] = %fingerprint
+      core.set %rewrite["trajectory"] = %trajectory
+      core.set %rewrite["support"] = %support
+      core.set %best["strategy"] = %strategy
+      core.set %best["demos"] = %demos
+      core.return %best
+    }
+  }
+}

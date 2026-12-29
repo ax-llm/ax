@@ -999,6 +999,10 @@ final class Core {
     return program instanceof AxFlow flow ? flow.state : null;
   }
 
+  static Object flowAgentState(Object program) {
+    return program instanceof AxAgent agent ? agent.state : null;
+  }
+
   static Object flowNow() {
     return System.nanoTime() / 1_000_000L;
   }

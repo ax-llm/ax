@@ -793,6 +793,10 @@ def _core_flow_nested_state(program):
     return program.state if isinstance(program, AxFlow) else None
 
 
+def _core_flow_agent_state(program):
+    return program.state if isinstance(program, AxAgent) else None
+
+
 def _core_flow_now():
     return time.monotonic_ns() // 1_000_000
 
