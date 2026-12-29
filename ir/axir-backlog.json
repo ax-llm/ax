@@ -4544,7 +4544,7 @@
     },
     {
       "id": "axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po",
-      "status": "open",
+      "status": "done",
       "title": "Port AxFlow public contracts, run reporting, list execution and policy evaluation",
       "createdAt": "2026-12-14",
       "sourcePR": null,
@@ -4557,9 +4557,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "1ebfb60330a2e5b23ce72fc97152aba1e9a87717",
+      "verification": "101 AxFlow fixtures passed on Python, Java, C++, Go and Rust. npm run axir:conformance:check && npm run axir:check-packages && npm run test:examples:generated"
     },
     {
       "id": "axir-2026-12-14-preserve-agent-evidence-and-signal-incomplete-executor-runs",
