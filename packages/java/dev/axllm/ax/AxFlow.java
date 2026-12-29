@@ -46,6 +46,7 @@ public final class AxFlow implements AxProgram {
     this.options = AxRuntimeHooks.strip(options);
     this.executionContext = AxExecutionContext.resolve(this.options, null);
     this.state = Core.asMap(Core._flow_factory(this.options));
+    Core._flow_contract(this.state);
     this.state.put("cache_namespace", java.util.UUID.randomUUID().toString());
     this.state.put("mermaidPercent", "%");
     this.state.put("mermaidOpenBrace", "{");
@@ -68,6 +69,7 @@ public final class AxFlow implements AxProgram {
     normalized.put("options", this.options);
     this.executionContext = AxExecutionContext.resolve(this.options, null);
     this.state = Core.asMap(Core._flow_from_mermaid(mermaid, normalized));
+    Core._flow_contract(this.state);
     this.state.put("cache_namespace", java.util.UUID.randomUUID().toString());
     this.state.put("mermaidPercent", "%");
     this.state.put("mermaidOpenBrace", "{");
@@ -87,6 +89,44 @@ public final class AxFlow implements AxProgram {
     Map<String, Object> opts = new LinkedHashMap<>(options == null ? Map.of() : options);
     if (program instanceof AxGen gen) opts.putIfAbsent("signatureText", gen.signature.toString());
     return addStep("execute", name, program, opts);
+  }
+
+  public AxFlow executeFields(String name, AxProgram program, Map<String, Object> fields) {
+    return execute(name, program, new LinkedHashMap<>(Map.of("bindings", fields)));
+  }
+
+  public AxFlow executeEach(String name, AxProgram program, String items, String idField,
+                            Map<String, Object> fields, int concurrency) {
+    return addStep("each", name, program,
+        Map.of("items", items, "itemId", idField, "itemBindings", fields, "concurrency", concurrency));
+  }
+
+  public AxFlow returnsNode(String name) {
+    Core._flow_returns_node(state, name);
+    return this;
+  }
+
+  public AxSignature getSignature() {
+    return (AxSignature) Core._flow_contract(state);
+  }
+
+  /** Compare held-out examples with explicit per-node model candidates. */
+  public List<Map<String, Object>> compareModels(AiClient client, Map<String, Object> options) {
+    return Core.asMapList(Core._flow_compare_models(state, client, options));
+  }
+
+  public Map<String, Object> getLastRunReport() {
+    return Core.asMap(Core.ownedCopy(state.get("last_run_report")));
+  }
+
+  public record Policy(String version, java.util.function.Function<Object, Object> decide) {
+    public Map<String, Object> record(String id, Object input) {
+      return Core.asMap(Core._flow_policy_record(version, decide, id, input));
+    }
+
+    public Map<String, Object> replay(List<Map<String, Object>> records) {
+      return Core.asMap(Core._flow_policy_replay(version, decide, records));
+    }
   }
 
   public AxFlow derive(String name, String input, java.util.function.Function<Object,Object> transform) {
@@ -291,10 +331,11 @@ public final class AxFlow implements AxProgram {
     // As in TypeScript, the flow reads its cache before its span and metrics,
     // so a stored output runs no node and records neither.
     Map<String, Object> callOptions = AxRuntimeHooks.strip(options);
+    if (callOptions.get("cancellation") instanceof AxCancellationToken cancellation) cancellation.throwIfCancelled();
     callOptions.put("_ax_global_decision", AxGlobals.decisionModel);
     AxGlobals.checkProgramExecution("flow", client, this.options, callOptions, String.valueOf(state.getOrDefault("program_id", "root.flow")), false);
     Map<String, Object> cached = readCacheFirst(values == null ? Map.of() : values, callOptions);
-    if (cached != null) return cached;
+    if (cached != null) return forwardUnscoped(client, values, callOptions);
     // As TypeScript's AxFlow.forward does, a run control hears the flow's own
     // lifecycle at its path; each node reports at <path>/<node>.
     AxRunControl control = callOptions.get("control") instanceof AxRunControl given ? given : null;
@@ -330,9 +371,8 @@ public final class AxFlow implements AxProgram {
     if (callOptions.containsKey(CACHE_LOOKUP)) return null;
     Map<String, Object> lookup = Core.asMap(Core._flow_cache_lookup_impl(state, values, callOptions));
     if (lookup.get("fn") == null) return null;
-    if (Core.truthy(lookup.get("hit"))) return Core.asMap(lookup.get("value"));
     callOptions.put(CACHE_LOOKUP, lookup);
-    return null;
+    return Core.truthy(lookup.get("hit")) ? Core.asMap(lookup.get("value")) : null;
   }
 
   private static final String CACHE_LOOKUP = "_ax_flow_cache_lookup";
@@ -349,7 +389,23 @@ public final class AxFlow implements AxProgram {
   }
 
   public List<Map<String, Object>> streamingForward(AiClient client, Map<String, Object> values, Map<String, Object> options) {
-    return List.of(Map.of("version", 1, "index", 0, "delta", forward(client, values, options)));
+    List<Map<String, Object>> deltas = new ArrayList<>();
+    streamingForward(client, values, options, deltas::add);
+    return deltas;
+  }
+
+  public Map<String, Object> streamingForward(AiClient client, Map<String, Object> values,
+      Map<String, Object> options, java.util.function.Consumer<Map<String, Object>> sink) {
+    Map<String, Object> call = new LinkedHashMap<>(options == null ? Map.of() : options);
+    boolean[] emitted = {false};
+    java.util.function.Consumer<Object> deliver = envelope -> {
+      emitted[0] = true;
+      sink.accept(Core.asMap(envelope));
+    };
+    call.put("_ax_flow_stream_sink", deliver);
+    Map<String, Object> output = forward(client, values, call);
+    if (!emitted[0]) sink.accept(Map.of("version", 1, "index", 0, "delta", output));
+    return output;
   }
 
   public String toString(Map<String, Object> options) {

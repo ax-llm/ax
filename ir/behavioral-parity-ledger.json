@@ -447,6 +447,35 @@
       "state": "VERIFIED IN ALL FIVE LANGUAGES against TS goldens (flow-cache-goldens.ts): the flow's and the AxGen nodes' cache reads and writes, the global fallback, key stability across input key order (reverse_input_keys), errors ignored, a node's read error failing the run, control skipping the cache, and a streamed hit. Each host reads the cache before the flow span, pinned by a host-side telemetry test per port. Changing a retained AxGen's instructions, examples, or demos invalidates both result keys and leaves the retained node's chat log empty. Validation and bootstrap bypass reads and writes against a warmed cache. KNOWN MINOR GAPS (not ported, documented here): nodeExtended; multi-source abort-signal merge; finer step-level execution logging."
     },
     {
+      "capability": "flow.public_runtime",
+      "summary": "Explicit public signatures validate and project flow input and output. Named bindings wire node input paths. Ordered items carry separate execution paths, and the terminal generator exposes deltas. Run reports support held-out model comparisons and synchronous policy replay.",
+      "ir_ops": [
+        "@flow_project_contract",
+        "@flow_bind_fields",
+        "@flow_execute_each",
+        "@flow_publish_report",
+        "@flow_returns_node",
+        "@flow_mermaid_carry_path",
+        "@flow_compare_models",
+        "@flow_policy_replay"
+      ],
+      "fixtures": [
+        "axflow/public-contract-and-report.json",
+        "axflow/public-contract-missing-input.json",
+        "axflow/public-contract-optional-output.json",
+        "axflow/public-execute-each.json",
+        "axflow/public-execute-each-duplicate.json",
+        "axflow/public-terminal-stream.json",
+        "axflow/public-mermaid-loop-carry.json",
+        "axflow/public-compare-models.json",
+        "axflow/public-policy-replay.json"
+      ],
+      "gate": "Cross-target conformance",
+      "verified_targets": ["go", "rust", "cpp", "python", "java"],
+      "pending_targets": [],
+      "state": "Shared fixtures check projected fields, node progress and run status, stable item IDs, terminal deltas, values carried into a loop iteration, model scoring and replayed route labels."
+    },
+    {
       "capability": "ai.stream.incremental_provider_delivery",
       "summary": "Generated provider transports decode SSE incrementally and expose a closeable target-native event stream through direct providers, provider routers, multi-service routers, and balancers. The decoder preserves UTF-8 across arbitrary byte boundaries, ignores only literal non-data fields, folds multiline data, accepts CRLF/CR/LF and an initial BOM, recognizes [DONE], and accepts a final complete event at EOF. Buffered custom transports remain valid. Retry and failover stop after delivery; cancellation and terminal states close the upstream response; usage and completion telemetry finalize only after full consumption.",
       "ir_ops": [

@@ -85,6 +85,16 @@ Set `axGlobals.decisionModel` for all flows, override it on a flow or a
 single run, or pass `decisionModel: false` to opt out. Run the example with
 `npm run example -- ts flows/decision-routing`.
 
+## Set a contract for callers
+
+Declare which fields the flow accepts and returns. Ax checks those fields
+before calling a model and before returning the answer. Explicit bindings
+connect a node's inputs to named values in the workflow.
+
+The Python, Go, Java, C++, and Rust sequential flow examples show the public
+signature, field bindings, and completed run report. Their Flow APIs also
+support ordered list execution, terminal streaming, and policy replay.
+
 ## Plan and inspect a run (TypeScript)
 
 Declare `flow({ signature: 'ticket:string, failuresIn5m:number -> escalate:boolean, reply?:string' })` to give callers one contract even as the implementation changes. Ax checks inputs, outputs and cached results. Tool schemas expose public inputs. If a failure count must come from a trusted service, bind it in your application before letting a model invoke the operation.

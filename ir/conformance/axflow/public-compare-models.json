@@ -1,0 +1,121 @@
+{
+  "kind": "flow",
+  "flow_options": {
+    "signature": "caseId:string -> answer:string"
+  },
+  "steps": [
+    {
+      "name": "qa",
+      "signature": "question:string -> answer:string",
+      "options": {
+        "bindings": {
+          "question": "caseId"
+        }
+      }
+    }
+  ],
+  "returns_node": "qa",
+  "name": "public-compare-models",
+  "operation": "compare_models",
+  "comparisons": {
+    "path": "root/qa",
+    "candidates": {
+      "economy": "economy-model",
+      "quality": "quality-model"
+    },
+    "examples": [
+      {
+        "id": "held-out",
+        "input": {
+          "caseId": "AX-142",
+          "diagnostic": "private metadata"
+        },
+        "label": "checked"
+      }
+    ]
+  },
+  "responses": [
+    {
+      "content": "Answer: wrong"
+    },
+    {
+      "content": "Answer: checked"
+    }
+  ],
+  "expected_comparisons": [
+    {
+      "candidate": "quality",
+      "cases": 1,
+      "evaluated": 1,
+      "correct": 1,
+      "stageCorrect": 0,
+      "stageScored": 0,
+      "reviews": 0,
+      "missedIncidents": 0,
+      "falseEscalations": 0,
+      "resolved": 1,
+      "cost": 2,
+      "costPerResolved": 2,
+      "eligible": true,
+      "failedIds": []
+    },
+    {
+      "candidate": "economy",
+      "cases": 1,
+      "evaluated": 1,
+      "correct": 0,
+      "stageCorrect": 0,
+      "stageScored": 0,
+      "reviews": 0,
+      "missedIncidents": 0,
+      "falseEscalations": 0,
+      "resolved": 0,
+      "cost": 1,
+      "costPerResolved": null,
+      "eligible": false,
+      "failedIds": ["held-out"]
+    }
+  ],
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": ["src/ax/flow/evaluation.ts"],
+    "name": "public-compare-models",
+    "observed": {
+      "comparisons": [
+        {
+          "candidate": "quality",
+          "cases": 1,
+          "evaluated": 1,
+          "correct": 1,
+          "stageCorrect": 0,
+          "stageScored": 0,
+          "reviews": 0,
+          "missedIncidents": 0,
+          "falseEscalations": 0,
+          "resolved": 1,
+          "cost": 2,
+          "costPerResolved": 2,
+          "eligible": true,
+          "failedIds": []
+        },
+        {
+          "candidate": "economy",
+          "cases": 1,
+          "evaluated": 1,
+          "correct": 0,
+          "stageCorrect": 0,
+          "stageScored": 0,
+          "reviews": 0,
+          "missedIncidents": 0,
+          "falseEscalations": 0,
+          "resolved": 0,
+          "cost": 1,
+          "costPerResolved": null,
+          "eligible": false,
+          "failedIds": ["held-out"]
+        }
+      ]
+    }
+  }
+}

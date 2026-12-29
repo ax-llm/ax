@@ -106,7 +106,7 @@ let output = parallel_flow.forward(
 
 ### Stream a flow
 
-`streaming_forward` runs the whole flow, as `forward_with_options` does, and returns its output as one update (`version` 1, `index` 0), as TypeScript's `streamingForward` does.
+`streaming_forward` collects generator deltas after `returns_node`. A regular flow returns one completed output update.
 
 ```rust
 let updates = parallel_flow.streaming_forward(

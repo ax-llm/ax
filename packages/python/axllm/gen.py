@@ -263,6 +263,52 @@ def _ax_memory_response_meaningful(response) -> bool:
     return response.get("audio") is not None
 
 
+def _stream_program_deltas(produce):
+    # The forward runs in a worker thread and hands each delta to this
+    # generator, then waits until the consumer asks for the next one, as
+    # TypeScript's async generator does. Closing the generator stops the
+    # run at that delta; with a run control it ends as aborted.
+    import contextvars
+    import queue
+    import threading
+
+    deliveries = queue.Queue()
+    resume = threading.Semaphore(0)
+    stopped = threading.Event()
+
+    def sink(envelope):
+        if stopped.is_set():
+            raise _StreamingConsumerStopped("streaming consumer closed")
+        deliveries.put(("delta", copy.deepcopy(envelope)))
+        resume.acquire()
+        if stopped.is_set():
+            raise _StreamingConsumerStopped("streaming consumer closed")
+
+    def run():
+        try:
+            produce(sink)
+            deliveries.put(("done", None))
+        except BaseException as error:  # noqa: BLE001 - re-raised in the consumer
+            deliveries.put(("error", error))
+
+    context = contextvars.copy_context()
+    worker = threading.Thread(target=context.run, args=(run,), daemon=True)
+    worker.start()
+    try:
+        while True:
+            kind, item = deliveries.get()
+            if kind == "error":
+                raise item
+            if kind == "done":
+                return
+            yield item
+            resume.release()
+    finally:
+        stopped.set()
+        resume.release()
+        worker.join()
+
+
 class AxGen:
     def _fork_for_flow(self):
         # Keep configured hooks, tools and execution context on the caller's
@@ -734,49 +780,7 @@ class AxGen:
             yield from self._streaming_forward_unscoped(client, values, _strip_runtime_hooks(options))
 
     def _streaming_deltas(self, client, values, options, hooks):
-        # The forward runs in a worker thread and hands each delta to this
-        # generator, then waits until the consumer asks for the next one, as
-        # TypeScript's async generator does. Closing the generator stops the
-        # run at that delta; with a run control it ends as aborted.
-        import contextvars
-        import queue
-        import threading
-
-        deliveries = queue.Queue()
-        resume = threading.Semaphore(0)
-        stopped = threading.Event()
-
-        def sink(envelope):
-            if stopped.is_set():
-                raise _StreamingConsumerStopped("streaming consumer closed")
-            deliveries.put(("delta", copy.deepcopy(envelope)))
-            resume.acquire()
-            if stopped.is_set():
-                raise _StreamingConsumerStopped("streaming consumer closed")
-
-        def run():
-            try:
-                self._streaming_forward_with(client, values, options, sink, hooks)
-                deliveries.put(("done", None))
-            except BaseException as error:  # noqa: BLE001 - re-raised in the consumer
-                deliveries.put(("error", error))
-
-        context = contextvars.copy_context()
-        worker = threading.Thread(target=context.run, args=(run,), daemon=True)
-        worker.start()
-        try:
-            while True:
-                kind, item = deliveries.get()
-                if kind == "error":
-                    raise item
-                if kind == "done":
-                    return
-                yield item
-                resume.release()
-        finally:
-            stopped.set()
-            resume.release()
-            worker.join()
+        return _stream_program_deltas(lambda sink: self._streaming_forward_with(client, values, options, sink, hooks))
 
     def _streaming_forward_with(self, client, values, options, sink, hooks=None):
         # Runs the streaming forward, sending each {version, index, delta} to
@@ -14416,6 +14420,7 @@ def _gen_cache_revision(gen: Any) -> Any:
         entry.append(name)
         entry.append(description)
         tool_revisions.append(entry)
+    revision["kind"] = "axgen"
     revision["signature"] = signature_text
     revision["instruction"] = instruction
     revision["examples"] = examples

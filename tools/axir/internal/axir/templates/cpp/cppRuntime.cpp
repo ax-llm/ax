@@ -2336,6 +2336,15 @@ Value Core::flow_program_revision(Value program) {
   return program_signature(program);
 }
 
+Value Core::flow_child_report(Value program) {
+  auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
+  auto* flow = dynamic_cast<AxFlow*>(stage);
+  return flow ? flow->get_last_run_report() : Value();
+}
+Value Core::flow_now() {
+  auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
+  return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+}
 Value Core::flow_run_prepared_node(Value flow, Value prepared, Value client, Value state) {
   auto program = get(prepared, "program");
   auto* gen = dynamic_cast<AxGen*>(registered_stage(str(get_key(program, "__agent_stage_id"))));
@@ -9132,6 +9141,7 @@ bool is_decision_model_field(const Value& field) { return Core::truthy(Core::dec
 AxFlow::AxFlow(Value options, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_factory(std::move(options));
+  Core::_flow_contract(state_);
   register_owned_flow(state_,owned_programs_);
   Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
@@ -9142,6 +9152,7 @@ AxFlow::AxFlow(Value options, AxRuntimeHooks hooks)
 AxFlow::AxFlow(std::string mermaid, Value bindings, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_from_mermaid(Value(std::move(mermaid)), bindings);
+  Core::_flow_contract(state_);
   register_owned_flow(state_,owned_programs_);
   Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
@@ -9157,6 +9168,61 @@ AxFlow& AxFlow::execute(std::string name, AxProgram& program, Value options) {
     Core::set(options, "signatureText", Core::signature_to_string(signature));
   }
   return add_step(Value("execute"), Value(std::move(name)), Core::agent_stage_ref(program), std::move(options));
+}
+
+AxFlow& AxFlow::execute_fields(std::string name, AxProgram& program, Value fields, Value options) {
+  Core::set(options, "bindings", std::move(fields));
+  return execute(std::move(name), program, std::move(options));
+}
+
+AxFlow& AxFlow::execute_each(std::string name, AxProgram& program, std::string items, std::string id_field,
+                             Value fields, int concurrency, Value options) {
+  Core::set(options, "items", std::move(items));
+  Core::set(options, "itemId", std::move(id_field));
+  Core::set(options, "itemBindings", std::move(fields));
+  Core::set(options, "concurrency", concurrency);
+  return add_step("each", std::move(name), Core::agent_stage_ref(program), std::move(options));
+}
+
+AxFlow& AxFlow::returns_node(std::string name) {
+  Core::_flow_returns_node(state_, std::move(name));
+  return *this;
+}
+
+Value AxFlow::get_signature() const { return Core::_flow_contract(state_); }
+Value AxFlow::compare_models(AIClient& client, Value options) {
+  return Core::_flow_compare_models(state_, Core::client_ref(client), std::move(options));
+}
+Value AxFlow::get_last_run_report() const { return Core::get(state_, "last_run_report"); }
+
+AxFlowPolicy ax_flow_policy(std::string version, std::function<Value(Value)> decide) {
+  return {std::move(version), std::move(decide)};
+}
+
+Value AxFlowPolicy::record(std::string id, Value input) const {
+  Value callback = flow_callback(decide);
+  const std::string key = str(Core::get(callback, "__flow_mapper_id"));
+  try {
+    Value result = Core::_flow_policy_record(version, callback, id, input);
+    flow_mapper_registry().erase(key);
+    return result;
+  } catch (...) {
+    flow_mapper_registry().erase(key);
+    throw;
+  }
+}
+
+Value AxFlowPolicy::replay(Value records) const {
+  Value callback = flow_callback(decide);
+  const std::string key = str(Core::get(callback, "__flow_mapper_id"));
+  try {
+    Value result = Core::_flow_policy_replay(version, callback, records);
+    flow_mapper_registry().erase(key);
+    return result;
+  } catch (...) {
+    flow_mapper_registry().erase(key);
+    throw;
+  }
 }
 
 Value AxFlow::hydrate_mermaid_steps(Value steps, Value bindings) {
@@ -9311,9 +9377,10 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRun
     Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
   }
   Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
-  if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
   options = Core::map_merge(Value::object(), options);
   Core::set(options, "_ax_flow_cache_lookup", lookup);
+  if (Core::truthy(Core::get(lookup, "hit", false)))
+    return Core::_flow_forward(state_, Core::client_ref(client), std::move(values), std::move(options));
   // As TypeScript's AxFlow.forward does, a run control hears the flow's own
   // lifecycle at its path; each node reports at <path>/<node>.
   auto control = resolve_control(options);
@@ -9347,7 +9414,27 @@ AxFlow& AxFlow::set_meter(std::shared_ptr<AxMeter> meter) {
 }
 
 Value AxFlow::streaming_forward(AIClient& client, Value values, Value options) {
-  return array({object({{"version", Value(1)}, {"index", Value(0)}, {"delta", forward(client, std::move(values), std::move(options))}})});
+  Value deltas = Value::array();
+  streaming_forward(client, std::move(values), std::move(options), [&](const AxGenDelta& delta) {
+    Core::append(deltas, object({{"version", Value(static_cast<double>(delta.version))}, {"index", Value(static_cast<double>(delta.index))}, {"delta", delta.delta}}));
+    return true;
+  });
+  return deltas;
+}
+
+Value AxFlow::streaming_forward(AIClient& client, Value values, Value options,
+                                const std::function<bool(const AxGenDelta&)>& sink) {
+  bool emitted = false;
+  AxGenSinkRegistration registration([&](Value envelope) {
+    emitted = true;
+    AxGenDelta delta{static_cast<int64_t>(num(Core::get(envelope, "version", 1))),
+                     static_cast<int64_t>(num(Core::get(envelope, "index", 0))), Core::get(envelope, "delta")};
+    if (!sink(delta)) throw AxError("aborted", "streaming consumer stopped");
+  });
+  Core::set(options, "_ax_flow_stream_sink", registration.marker());
+  Value output = forward(client, std::move(values), std::move(options));
+  if (!emitted) sink(AxGenDelta{1, 0, output});
+  return output;
 }
 
 Value AxFlow::select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints) {
