@@ -38813,7 +38813,7 @@ impl CoreHost for AgentHost {
                         .forward_with_options(&mut client, values, options)?;
                 Ok(core_value_from_json(&output))
             }
-            "agent_execution_state" => Ok(self.agent.borrow().state.clone()),
+            "execution_agent_state" => Ok(self.agent.borrow().state.clone()),
             "get_chat_log" => Ok(core_value_from_json(&Value::Array(
                 self.agent.borrow().get_chat_log(),
             ))),
@@ -39151,7 +39151,7 @@ fn core_flow_nested_state(args: &[CoreValue]) -> AxResult<CoreValue> {
 
 fn core_flow_agent_state(args: &[CoreValue]) -> AxResult<CoreValue> {
     let agent = core_arg(args, 0);
-    Ok(core_host_try(&agent, "agent_execution_state", &[])
+    Ok(core_host_try(&agent, "execution_agent_state", &[])
         .and_then(Result::ok)
         .unwrap_or(CoreValue::Null))
 }
