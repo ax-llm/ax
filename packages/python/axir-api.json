@@ -997,30 +997,111 @@
           "description": "Create an AxFlow program graph or compile the portable Mermaid shorthand.",
           "form": "flow(options=None) / flow(mermaid, bindings=None)",
           "important_options": [
+            "signature",
             "nodes",
-            "execute mappers",
             "conditions",
+            "carry",
             "cache",
             "returns",
             "Mermaid roundtrip"
           ],
           "returns": "AxFlow",
-          "example": "wf = flow().node(\"qa\", ax(\"question:string -\u003e answer:string\"))"
+          "example": "wf = flow().execute(\"qa\", ax(\"question:string -\u003e answer:string\"))"
         },
         {
           "target_name": "python",
           "canonical_name": "AxFlow",
           "public_name": "AxFlow",
           "kind": "type",
-          "description": "Workflow graph with Core-owned planning, cache keys, state merge, child aggregation, optimization, and returns projection.",
+          "description": "A workflow with a public signature, typed field bindings, ordered list execution and per-run progress reports.",
           "form": "AxFlow(options=None, bindings=None)",
           "important_options": [
             "steps",
             "state",
             "parallel groups",
+            "nodeModels",
             "returns"
           ],
           "returns": "flow program"
+        },
+        {
+          "target_name": "python",
+          "canonical_name": "execute_fields",
+          "public_name": "AxFlow.execute_fields",
+          "kind": "method",
+          "description": "Map each generator input to a state path. The plan reads the top-level fields in the mapping.",
+          "form": "AxFlow.execute_fields(name, program, fields)",
+          "important_options": [
+            "name",
+            "program",
+            "fields"
+          ],
+          "returns": "AxFlow",
+          "example": "wf.execute_fields(\"draft\", draft, {\"ticket\": \"issue\"})"
+        },
+        {
+          "target_name": "python",
+          "canonical_name": "execute_each",
+          "public_name": "AxFlow.execute_each",
+          "kind": "method",
+          "description": "Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.",
+          "form": "AxFlow.execute_each(name, program, items, *, id_field=\"id\", fields=None, concurrency=10, options=None)",
+          "important_options": [
+            "name",
+            "program",
+            "items",
+            "id_field",
+            "fields",
+            "concurrency"
+          ],
+          "returns": "AxFlow",
+          "example": "wf.execute_each(\"check\", check, \"docs\", id_field=\"id\", fields={\"text\": \"body\"}, concurrency=2)"
+        },
+        {
+          "target_name": "python",
+          "canonical_name": "returns_node",
+          "public_name": "AxFlow.returns_node",
+          "kind": "method",
+          "description": "Return the immediately preceding generator output. A single-sample identity projection can stream generator deltas.",
+          "form": "AxFlow.returns_node(name)",
+          "important_options": [
+            "name"
+          ],
+          "returns": "flow with terminal projection",
+          "example": "wf.returns_node(\"draft\")"
+        },
+        {
+          "target_name": "python",
+          "canonical_name": "get_last_run_report",
+          "public_name": "AxFlow.get_last_run_report",
+          "kind": "method",
+          "description": "Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.",
+          "form": "AxFlow.get_last_run_report()",
+          "important_options": [
+            "runId",
+            "status",
+            "durationMs",
+            "events",
+            "usage"
+          ],
+          "returns": "run report",
+          "example": "report = wf.get_last_run_report()"
+        },
+        {
+          "target_name": "python",
+          "canonical_name": "AxFlowPolicy",
+          "public_name": "AxFlowPolicy",
+          "kind": "type",
+          "description": "Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.",
+          "form": "ax_flow_policy(version, decide)",
+          "important_options": [
+            "version",
+            "decide",
+            "record",
+            "replay"
+          ],
+          "returns": "policy",
+          "example": "policy = ax_flow_policy(\"v2\", decide)"
         },
         {
           "target_name": "python",

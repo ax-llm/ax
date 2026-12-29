@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Go Branching Flow
 // group: flows
-// description: Routes a class decision to Luna and drafts the response with Sol.
+// description: Binds the classifier’s route to the reply step and validates the public result.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -48,14 +48,14 @@ func main() {
 	client := openAIClient()
 	classifier := ax.NewAx("request:string -> route:class \"support, sales, engineering\"", nil)
 	responder := ax.NewAx("request:string, route:string -> response:string", nil)
-	program := ax.NewFlow(map[string]ax.Value{"id": "examples.branchFlow", "decisionModel": "gpt-6-luna"}).
-		Execute("classifier", classifier, map[string]ax.Value{
-			"reads": ax.Array("request"), "writes": ax.Array("classifierResult", "route"),
-		}).
-		Execute("responder", responder, map[string]ax.Value{
-			"reads": ax.Array("request", "route"), "writes": ax.Array("responderResult", "response"),
-		}).
-		Returns(map[string]ax.Value{"route": "route", "response": "response"})
+	program := ax.NewFlow(ax.Object(
+		"id", "examples.branchFlow",
+		"signature", "request:string -> route:string, response:string",
+		"decisionModel", "gpt-6-luna",
+	)).
+		ExecuteFields("classifier", classifier, ax.Object("request", "request")).
+		ExecuteFields("responder", responder, ax.Object("request", "request", "route", "classifierResult.route")).
+		Returns(map[string]ax.Value{"route": "classifierResult.route", "response": "responderResult.response"})
 	output, err := program.Forward(ctx, client, map[string]ax.Value{"request": "A customer says checkout is down for their enterprise account."}, nil)
 	if err != nil {
 		panic(err)

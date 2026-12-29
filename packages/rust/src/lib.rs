@@ -163887,8 +163887,8 @@ fn _flow_binding_reads(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_cache_lookup_impl");
+fn _flow_cache_lookup(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_cache_lookup");
     let mut v_flow = core_arg(args, 0);
     let mut v_values = core_arg(args, 1);
     let mut v_options = core_arg(args, 2);
@@ -167927,21 +167927,14 @@ fn _flow_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_options = core_arg(args, 3);
     let mut v_aborted = CoreValue::Null;
     let mut v_cached = CoreValue::Null;
-    let mut v_chat = CoreValue::Null;
     let mut v_controller = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
     let mut v_error = CoreValue::Null;
-    let mut v_events = CoreValue::Null;
     let mut v_execution_plan = CoreValue::Null;
-    let mut v_none = CoreValue::Null;
     let mut v_out = CoreValue::Null;
     let mut v_planned = CoreValue::Null;
     let mut v_run = CoreValue::Null;
     let mut v_started = CoreValue::Null;
     let mut v_status = CoreValue::Null;
-    let mut v_traces = CoreValue::Null;
-    let mut v_turns = CoreValue::Null;
-    let mut v_usage = CoreValue::Null;
     let mut v_value = CoreValue::Null;
     v_execution_plan = core_get(
         &v_options,
@@ -167959,20 +167952,7 @@ fn _flow_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         ])?;
         return Ok(v_out.clone());
     }
-    v_empty = CoreValue::new_map();
-    v_run = core_map_merge(&[v_empty.clone(), v_flow.clone()])?;
-    v_traces = CoreValue::new_list();
-    v_chat = CoreValue::new_list();
-    v_events = CoreValue::new_list();
-    v_usage = CoreValue::new_map();
-    v_turns = CoreValue::new_map();
-    core_set(&v_run, CoreValue::from("traces"), v_traces.clone())?;
-    core_set(&v_run, CoreValue::from("chat_log"), v_chat.clone())?;
-    core_set(&v_run, CoreValue::from("run_events"), v_events.clone())?;
-    core_set(&v_run, CoreValue::from("usage"), v_usage.clone())?;
-    core_set(&v_run, CoreValue::from("node_turns"), v_turns.clone())?;
-    v_none = core_none(&[])?;
-    core_set(&v_run, CoreValue::from("completed_state"), v_none.clone())?;
+    v_run = _flow_new_run(&[v_flow.clone()])?;
     v_started = core_flow_now(&[])?;
     v_value = CoreValue::new_map();
     let __core_try: Result<CoreFlow, AxError> = (|| {
@@ -168076,7 +168056,7 @@ fn _flow_forward_run(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_looked_up = core_is_not_none(&[v_lookup.clone()])?;
     if core_truthy(&v_looked_up) {
     } else {
-        v_lookup = _flow_cache_lookup_impl(&[v_flow.clone(), v_values.clone(), v_opts.clone()])?;
+        v_lookup = _flow_cache_lookup(&[v_flow.clone(), v_values.clone(), v_opts.clone()])?;
     }
     v_hit = core_get(&v_lookup, &CoreValue::from("hit"), CoreValue::Bool(false));
     if core_truthy(&v_hit) {
@@ -171465,6 +171445,84 @@ fn _flow_step_program_io(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_io, CoreValue::from("writes"), v_writes.clone())?;
     core_set(&v_io, CoreValue::from("outputs"), v_outputs.clone())?;
     return Ok(v_io.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_new_run(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_new_run");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_chat = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_events = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    let mut v_traces = CoreValue::Null;
+    let mut v_turns = CoreValue::Null;
+    let mut v_usage = CoreValue::Null;
+    v_empty = CoreValue::new_map();
+    v_run = core_map_merge(&[v_empty.clone(), v_flow.clone()])?;
+    v_traces = CoreValue::new_list();
+    v_chat = CoreValue::new_list();
+    v_events = CoreValue::new_list();
+    v_usage = CoreValue::new_map();
+    v_turns = CoreValue::new_map();
+    core_set(&v_run, CoreValue::from("traces"), v_traces.clone())?;
+    core_set(&v_run, CoreValue::from("chat_log"), v_chat.clone())?;
+    core_set(&v_run, CoreValue::from("run_events"), v_events.clone())?;
+    core_set(&v_run, CoreValue::from("usage"), v_usage.clone())?;
+    core_set(&v_run, CoreValue::from("node_turns"), v_turns.clone())?;
+    v_none = core_none(&[])?;
+    core_set(&v_run, CoreValue::from("completed_state"), v_none.clone())?;
+    return Ok(v_run.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_cache_lookup_impl");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_values = core_arg(args, 1);
+    let mut v_options = core_arg(args, 2);
+    let mut v_error = CoreValue::Null;
+    let mut v_lookup = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    let mut v_started = CoreValue::Null;
+    v_started = core_flow_now(&[])?;
+    v_lookup = CoreValue::new_map();
+    let __core_try: Result<CoreFlow, AxError> = (|| {
+        v_lookup = _flow_cache_lookup(&[v_flow.clone(), v_values.clone(), v_options.clone()])?;
+        Ok(CoreFlow::Normal)
+    })();
+    match __core_try {
+        Ok(CoreFlow::Normal) => {}
+        Ok(CoreFlow::Return(value)) => return Ok(value),
+        Ok(CoreFlow::Break) => unreachable!("break outside loop"),
+        Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
+        Err(__core_caught) => {
+            v_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+            v_run = _flow_new_run(&[v_flow.clone()])?;
+            _flow_publish_report(&[
+                v_flow.clone(),
+                v_run.clone(),
+                v_options.clone(),
+                v_started.clone(),
+                CoreValue::from("failed"),
+            ])?;
+            return Err(core_as_error(&v_error));
+        }
+    }
+    return Ok(v_lookup.clone());
 }
 
 #[allow(
@@ -176357,7 +176415,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1360 of 1360 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1362 of 1362 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

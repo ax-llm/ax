@@ -1359,7 +1359,7 @@ module @ax.flow version "0.1" {
     }
   }
 
-  op ax.flow.semantic @flow_cache_lookup_impl {
+  op ax.flow.semantic @flow_cache_lookup {
     attr core_kind = "func"
     attr emit_module = "flow"
     attr private = true
@@ -2833,20 +2833,7 @@ module @ax.flow version "0.1" {
         %out = core.call @flow_run_execution_plan(%flow, %client, %values, %options, %execution_plan)
         core.return %out
       }
-      %empty = core.map
-      %run = core.call intrinsic.map.merge(%empty, %flow)
-      %traces = core.list
-      %chat = core.list
-      %events = core.list
-      %usage = core.map
-      %turns = core.map
-      core.set %run["traces"] = %traces
-      core.set %run["chat_log"] = %chat
-      core.set %run["run_events"] = %events
-      core.set %run["usage"] = %usage
-      core.set %run["node_turns"] = %turns
-      %none = core.call intrinsic.none()
-      core.set %run["completed_state"] = %none
+      %run = core.call @flow_new_run(%flow)
       %started = core.call intrinsic.flow.now()
       %value = core.map
       core.try {
@@ -2885,7 +2872,7 @@ module @ax.flow version "0.1" {
       %lookup = core.get %opts["_ax_flow_cache_lookup"]
       %looked_up = core.call intrinsic.is_not_none(%lookup)
       core.if %looked_up {} else {
-        %lookup = core.call @flow_cache_lookup_impl(%flow, %values, %opts)
+        %lookup = core.call @flow_cache_lookup(%flow, %values, %opts)
       }
       %hit = core.get %lookup["hit"] default false
       core.if %hit {
@@ -4696,6 +4683,51 @@ module @ax.flow version "0.1" {
       core.set %io["writes"] = %writes
       core.set %io["outputs"] = %outputs
       core.return %io
+    }
+  }
+
+  op ax.flow.semantic @flow_new_run {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%flow: json) {
+      %empty = core.map
+      %run = core.call intrinsic.map.merge(%empty, %flow)
+      %traces = core.list
+      %chat = core.list
+      %events = core.list
+      %usage = core.map
+      %turns = core.map
+      core.set %run["traces"] = %traces
+      core.set %run["chat_log"] = %chat
+      core.set %run["run_events"] = %events
+      core.set %run["usage"] = %usage
+      core.set %run["node_turns"] = %turns
+      %none = core.call intrinsic.none()
+      core.set %run["completed_state"] = %none
+      core.return %run
+    }
+  }
+
+  // SDKs read the cache before entering flow_forward. Contract validation
+  // can fail here, before that function creates a run or publishes a report.
+  op ax.flow.semantic @flow_cache_lookup_impl {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(flow:json, values:json, options:json) -> json throws"
+    body @entry(%flow: json, %values: json, %options: json) {
+      %started = core.call intrinsic.flow.now()
+      %lookup = core.map
+      core.try {
+        %lookup = core.call @flow_cache_lookup(%flow, %values, %options)
+      } catch %error {
+        %run = core.call @flow_new_run(%flow)
+        core.call @flow_publish_report(%flow, %run, %options, %started, "failed")
+        core.raise %error
+      }
+      core.return %lookup
     }
   }
 }

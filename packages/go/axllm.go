@@ -123611,8 +123611,8 @@ func _flow_binding_reads(args ...Value) (Value, error) {
 	return v_reads, nil
 }
 
-func _flow_cache_lookup_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_cache_lookup_impl")
+func _flow_cache_lookup(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_cache_lookup")
 	var v_flow Value
 	var v_values Value
 	var v_options Value
@@ -127593,21 +127593,14 @@ func _flow_forward(args ...Value) (Value, error) {
 	var v_options Value
 	var v_aborted Value
 	var v_cached Value
-	var v_chat Value
 	var v_controller Value
-	var v_empty Value
 	var v_error Value
-	var v_events Value
 	var v_execution_plan Value
-	var v_none Value
 	var v_out Value
 	var v_planned Value
 	var v_run Value
 	var v_started Value
 	var v_status Value
-	var v_traces Value
-	var v_turns Value
-	var v_usage Value
 	var v_value Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
@@ -127619,21 +127612,14 @@ func _flow_forward(args ...Value) (Value, error) {
 	_ = v_options
 	_ = v_aborted
 	_ = v_cached
-	_ = v_chat
 	_ = v_controller
-	_ = v_empty
 	_ = v_error
-	_ = v_events
 	_ = v_execution_plan
-	_ = v_none
 	_ = v_out
 	_ = v_planned
 	_ = v_run
 	_ = v_started
 	_ = v_status
-	_ = v_traces
-	_ = v_turns
-	_ = v_usage
 	_ = v_value
 	v_execution_plan = coreGet(v_options, "executionPlan", nil)
 	v_planned = _core_is_not_none(v_execution_plan)
@@ -127643,20 +127629,7 @@ func _flow_forward(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	v_empty = Object()
-	v_run = _core_map_merge(v_empty, v_flow)
-	v_traces = MutableArray()
-	v_chat = MutableArray()
-	v_events = MutableArray()
-	v_usage = Object()
-	v_turns = Object()
-	if err := coreSet(v_run, "traces", v_traces); err != nil { return nil, err }
-	if err := coreSet(v_run, "chat_log", v_chat); err != nil { return nil, err }
-	if err := coreSet(v_run, "run_events", v_events); err != nil { return nil, err }
-	if err := coreSet(v_run, "usage", v_usage); err != nil { return nil, err }
-	if err := coreSet(v_run, "node_turns", v_turns); err != nil { return nil, err }
-	v_none = _core_none()
-	if err := coreSet(v_run, "completed_state", v_none); err != nil { return nil, err }
+	{ v, err := _flow_new_run(v_flow); if err != nil { return nil, err }; v_run = v }
 	v_started = _core_flow_now()
 	v_value = Object()
 	{
@@ -127762,7 +127735,7 @@ func _flow_forward_run(args ...Value) (Value, error) {
 	if coreTruthy(v_looked_up) {
 	// empty
 	} else {
-		{ v, err := _flow_cache_lookup_impl(v_flow, v_values, v_opts); if err != nil { return nil, err }; v_lookup = v }
+		{ v, err := _flow_cache_lookup(v_flow, v_values, v_opts); if err != nil { return nil, err }; v_lookup = v }
 	}
 	v_hit = coreGet(v_lookup, "hit", false)
 	if coreTruthy(v_hit) {
@@ -131268,6 +131241,81 @@ func _flow_step_program_io(args ...Value) (Value, error) {
 	if err := coreSet(v_io, "writes", v_writes); err != nil { return nil, err }
 	if err := coreSet(v_io, "outputs", v_outputs); err != nil { return nil, err }
 	return v_io, nil
+}
+
+func _flow_new_run(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_new_run")
+	var v_flow Value
+	var v_chat Value
+	var v_empty Value
+	var v_events Value
+	var v_none Value
+	var v_run Value
+	var v_traces Value
+	var v_turns Value
+	var v_usage Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	_ = v_chat
+	_ = v_empty
+	_ = v_events
+	_ = v_none
+	_ = v_run
+	_ = v_traces
+	_ = v_turns
+	_ = v_usage
+	v_empty = Object()
+	v_run = _core_map_merge(v_empty, v_flow)
+	v_traces = MutableArray()
+	v_chat = MutableArray()
+	v_events = MutableArray()
+	v_usage = Object()
+	v_turns = Object()
+	if err := coreSet(v_run, "traces", v_traces); err != nil { return nil, err }
+	if err := coreSet(v_run, "chat_log", v_chat); err != nil { return nil, err }
+	if err := coreSet(v_run, "run_events", v_events); err != nil { return nil, err }
+	if err := coreSet(v_run, "usage", v_usage); err != nil { return nil, err }
+	if err := coreSet(v_run, "node_turns", v_turns); err != nil { return nil, err }
+	v_none = _core_none()
+	if err := coreSet(v_run, "completed_state", v_none); err != nil { return nil, err }
+	return v_run, nil
+}
+
+func _flow_cache_lookup_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_cache_lookup_impl")
+	var v_flow Value
+	var v_values Value
+	var v_options Value
+	var v_error Value
+	var v_lookup Value
+	var v_run Value
+	var v_started Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_values = args[1] }
+	_ = v_values
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	_ = v_error
+	_ = v_lookup
+	_ = v_run
+	_ = v_started
+	v_started = _core_flow_now()
+	v_lookup = Object()
+	{
+		__flow, __err := func() (coreFlow, error) {
+			{ v, err := _flow_cache_lookup(v_flow, v_values, v_options); if err != nil { return coreFlow{}, err }; v_lookup = v }
+			return coreFlow{}, nil
+		}()
+		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+		if __err != nil {
+			v_error = errorValue(__err)
+			{ v, err := _flow_new_run(v_flow); if err != nil { return nil, err }; v_run = v }
+			if _, err := _flow_publish_report(v_flow, v_run, v_options, v_started, "failed"); err != nil { return nil, err }
+			return nil, asError(v_error)
+		}
+	}
+	return v_lookup, nil
 }
 
 func ucp_negotiate_profile(args ...Value) (Value, error) {

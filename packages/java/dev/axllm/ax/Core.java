@@ -59238,8 +59238,8 @@ final class Core {
     return reads;
   }
 
-  static Object _flow_cache_lookup_impl(Object flow, Object values, Object options) {
-    axirCoverageMark("_flow_cache_lookup_impl");
+  static Object _flow_cache_lookup(Object flow, Object values, Object options) {
+    axirCoverageMark("_flow_cache_lookup");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Object opts_missing = Core.isNone(options);
     Object opts = options;
@@ -61170,20 +61170,7 @@ final class Core {
       Object out = Core._flow_run_execution_plan(flow, client, values, options, execution_plan);
       return out;
     }
-    Object empty = new java.util.LinkedHashMap<String, Object>();
-    Object run = Core.mapMerge(empty, flow);
-    Object traces = new java.util.ArrayList<Object>();
-    Object chat = new java.util.ArrayList<Object>();
-    Object events = new java.util.ArrayList<Object>();
-    Object usage = new java.util.LinkedHashMap<String, Object>();
-    Object turns = new java.util.LinkedHashMap<String, Object>();
-    Core.set(run, "traces", traces);
-    Core.set(run, "chat_log", chat);
-    Core.set(run, "run_events", events);
-    Core.set(run, "usage", usage);
-    Core.set(run, "node_turns", turns);
-    Object none = Core.none();
-    Core.set(run, "completed_state", none);
+    Object run = Core._flow_new_run(flow);
     Object started = Core.flowNow();
     Object value = new java.util.LinkedHashMap<String, Object>();
     try {
@@ -61222,7 +61209,7 @@ final class Core {
       // empty
     }
     if (!Core.truthy(looked_up)) {
-      lookup = Core._flow_cache_lookup_impl(flow, values, opts);
+      lookup = Core._flow_cache_lookup(flow, values, opts);
     }
     Object hit = Core.get(lookup, "hit", Boolean.FALSE);
     if (Core.truthy(hit)) {
@@ -62932,6 +62919,39 @@ final class Core {
     Core.set(io, "writes", writes);
     Core.set(io, "outputs", outputs);
     return io;
+  }
+
+  static Object _flow_new_run(Object flow) {
+    axirCoverageMark("_flow_new_run");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object run = Core.mapMerge(empty, flow);
+    Object traces = new java.util.ArrayList<Object>();
+    Object chat = new java.util.ArrayList<Object>();
+    Object events = new java.util.ArrayList<Object>();
+    Object usage = new java.util.LinkedHashMap<String, Object>();
+    Object turns = new java.util.LinkedHashMap<String, Object>();
+    Core.set(run, "traces", traces);
+    Core.set(run, "chat_log", chat);
+    Core.set(run, "run_events", events);
+    Core.set(run, "usage", usage);
+    Core.set(run, "node_turns", turns);
+    Object none = Core.none();
+    Core.set(run, "completed_state", none);
+    return run;
+  }
+
+  static Object _flow_cache_lookup_impl(Object flow, Object values, Object options) {
+    axirCoverageMark("_flow_cache_lookup_impl");
+    Object started = Core.flowNow();
+    Object lookup = new java.util.LinkedHashMap<String, Object>();
+    try {
+      lookup = Core._flow_cache_lookup(flow, values, options);
+    } catch (RuntimeException error) {
+      Object run = Core._flow_new_run(flow);
+      Core._flow_publish_report(flow, run, options, started, "failed");
+      throw Core.asRuntime(error);
+    }
+    return lookup;
   }
 
   static Object ucp_negotiate_profile(Object profile, Object supportedVersions, Object requestedServices) {

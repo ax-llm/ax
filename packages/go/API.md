@@ -722,7 +722,7 @@ Create an AxFlow program graph or compile the portable Mermaid shorthand.
 - Kind: `function`
 - Form: `axllm.NewFlow(optionsOrMermaid, bindings...)`
 - Returns: `*AxFlow`
-- Important options: nodes, execute mappers, conditions, cache, returns, Mermaid roundtrip
+- Important options: signature, nodes, conditions, carry, cache, returns, Mermaid roundtrip
 
 ```go
 wf := axllm.NewFlow(nil)
@@ -730,13 +730,83 @@ wf := axllm.NewFlow(nil)
 
 ### `axllm.AxFlow`
 
-Workflow graph with Core-owned planning, cache keys, state merge, child aggregation, optimization, and returns projection.
+A workflow with a public signature, typed field bindings, ordered list execution and per-run progress reports.
 
 - Canonical Ax concept: `AxFlow`
 - Kind: `type`
 - Form: `axllm.NewFlow(optionsOrMermaid, bindings...)`
 - Returns: `flow program`
-- Important options: steps, state, parallel groups, returns
+- Important options: steps, state, parallel groups, nodeModels, returns
+
+### `AxFlow.ExecuteFields`
+
+Map each generator input to a state path. The plan reads the top-level fields in the mapping.
+
+- Canonical Ax concept: `execute_fields`
+- Kind: `method`
+- Form: `AxFlow.ExecuteFields(name, program, fields)`
+- Returns: `AxFlow`
+- Important options: name, program, fields
+
+```go
+wf.ExecuteFields("draft", draft, axllm.Object("ticket", "issue"))
+```
+
+### `AxFlow.ExecuteEach`
+
+Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.
+
+- Canonical Ax concept: `execute_each`
+- Kind: `method`
+- Form: `AxFlow.ExecuteEach(name, program, items, idField, fields, concurrency)`
+- Returns: `AxFlow`
+- Important options: name, program, items, id_field, fields, concurrency
+
+```go
+wf.ExecuteEach("check", check, "docs", "id", axllm.Object("text", "body"), 2)
+```
+
+### `AxFlow.ReturnsNode`
+
+Return the immediately preceding generator output. A single-sample identity projection can stream generator deltas.
+
+- Canonical Ax concept: `returns_node`
+- Kind: `method`
+- Form: `AxFlow.ReturnsNode(name)`
+- Returns: `flow with terminal projection`
+- Important options: name
+
+```go
+wf.ReturnsNode("draft")
+```
+
+### `AxFlow.GetLastRunReport`
+
+Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
+
+- Canonical Ax concept: `get_last_run_report`
+- Kind: `method`
+- Form: `AxFlow.GetLastRunReport()`
+- Returns: `run report`
+- Important options: runId, status, durationMs, events, usage
+
+```go
+report := wf.GetLastRunReport()
+```
+
+### `axllm.AxFlowPolicy`
+
+Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.
+
+- Canonical Ax concept: `AxFlowPolicy`
+- Kind: `type`
+- Form: `axllm.NewFlowPolicy(version, decide)`
+- Returns: `policy`
+- Important options: version, decide, record, replay
+
+```go
+policy := axllm.NewFlowPolicy("v2", decide)
+```
 
 ### `AxOwnedProgramFactory.OwnedWorkerFactory`
 

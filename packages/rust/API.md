@@ -722,7 +722,7 @@ Create an AxFlow program graph or compile the portable Mermaid shorthand.
 - Kind: `function`
 - Form: `flow(source) / flow_with_bindings(source, bindings)`
 - Returns: `AxFlow`
-- Important options: nodes, execute mappers, conditions, cache, returns, Mermaid roundtrip
+- Important options: signature, nodes, conditions, carry, cache, returns, Mermaid roundtrip
 
 ```rust
 let wf = flow("workflow");
@@ -730,13 +730,83 @@ let wf = flow("workflow");
 
 ### `AxFlow`
 
-Workflow graph with Core-owned planning, cache keys, state merge, child aggregation, optimization, and returns projection.
+A workflow with a public signature, typed field bindings, ordered list execution and per-run progress reports.
 
 - Canonical Ax concept: `AxFlow`
 - Kind: `type`
 - Form: `AxFlow`
 - Returns: `flow program`
-- Important options: steps, state, parallel groups, returns
+- Important options: steps, state, parallel groups, nodeModels, returns
+
+### `AxFlow::execute_fields`
+
+Map each generator input to a state path. The plan reads the top-level fields in the mapping.
+
+- Canonical Ax concept: `execute_fields`
+- Kind: `method`
+- Form: `AxFlow::execute_fields(name, program, fields)`
+- Returns: `AxFlow`
+- Important options: name, program, fields
+
+```rust
+let wf = wf.execute_fields("draft", draft, &json!({"ticket":"issue"}))?;
+```
+
+### `AxFlow::execute_each`
+
+Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.
+
+- Canonical Ax concept: `execute_each`
+- Kind: `method`
+- Form: `AxFlow::execute_each(name, program, items, id_field, fields, concurrency)`
+- Returns: `AxFlow`
+- Important options: name, program, items, id_field, fields, concurrency
+
+```rust
+let wf = wf.execute_each("check", check, "docs", "id", &json!({"text":"body"}), 2)?;
+```
+
+### `AxFlow::returns_node`
+
+Return the immediately preceding generator output. A single-sample identity projection can stream generator deltas.
+
+- Canonical Ax concept: `returns_node`
+- Kind: `method`
+- Form: `AxFlow::returns_node(name)`
+- Returns: `flow with terminal projection`
+- Important options: name
+
+```rust
+let wf = wf.returns_node("draft")?;
+```
+
+### `AxFlow::get_last_run_report`
+
+Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
+
+- Canonical Ax concept: `get_last_run_report`
+- Kind: `method`
+- Form: `AxFlow::get_last_run_report()`
+- Returns: `run report`
+- Important options: runId, status, durationMs, events, usage
+
+```rust
+let report = wf.get_last_run_report();
+```
+
+### `AxFlowPolicy`
+
+Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.
+
+- Canonical Ax concept: `AxFlowPolicy`
+- Kind: `type`
+- Form: `ax_flow_policy(version, decide)`
+- Returns: `policy`
+- Important options: version, decide, record, replay
+
+```rust
+let policy = ax_flow_policy("v2", decide);
+```
 
 ### `AxExecutableProgram::owned_worker_factory`
 

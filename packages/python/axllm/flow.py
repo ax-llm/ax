@@ -3626,8 +3626,8 @@ def _flow_binding_reads(bindings: Any, program: Any) -> list[Any]:
     return reads
 
 
-def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
-    _core_coverage_mark("_flow_cache_lookup_impl")
+def _flow_cache_lookup(flow: Any, values: Any, options: Any) -> Any:
+    _core_coverage_mark("_flow_cache_lookup")
     empty_map = {}
     opts_missing = _core_is_none(options)
     opts = options
@@ -5498,20 +5498,7 @@ def _flow_forward(flow: Any, client: Any, values: Any, options: Any) -> Any:
         return out
     else:
         pass
-    empty = {}
-    run = _core_map_merge(empty, flow)
-    traces = []
-    chat = []
-    events = []
-    usage = {}
-    turns = {}
-    run["traces"] = traces
-    run["chat_log"] = chat
-    run["run_events"] = events
-    run["usage"] = usage
-    run["node_turns"] = turns
-    none = _core_none()
-    run["completed_state"] = none
+    run = _flow_new_run(flow)
     started = _core_flow_now()
     value = {}
     try:
@@ -5551,7 +5538,7 @@ def _flow_forward_run(flow: Any, client: Any, values: Any, options: Any) -> Any:
     if looked_up:
         pass
     else:
-        lookup = _flow_cache_lookup_impl(flow, values, opts)
+        lookup = _flow_cache_lookup(flow, values, opts)
     hit = _core_get(lookup, "hit", False)
     if hit:
         event = {}
@@ -7246,6 +7233,38 @@ def _flow_step_program_io(kind: str, name: str, program: Any, options: Any) -> A
     io["writes"] = writes
     io["outputs"] = outputs
     return io
+
+
+def _flow_new_run(flow: Any) -> Any:
+    _core_coverage_mark("_flow_new_run")
+    empty = {}
+    run = _core_map_merge(empty, flow)
+    traces = []
+    chat = []
+    events = []
+    usage = {}
+    turns = {}
+    run["traces"] = traces
+    run["chat_log"] = chat
+    run["run_events"] = events
+    run["usage"] = usage
+    run["node_turns"] = turns
+    none = _core_none()
+    run["completed_state"] = none
+    return run
+
+
+def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
+    _core_coverage_mark("_flow_cache_lookup_impl")
+    started = _core_flow_now()
+    lookup = {}
+    try:
+        lookup = _flow_cache_lookup(flow, values, options)
+    except Exception as error:
+        run = _flow_new_run(flow)
+        _flow_publish_report(flow, run, options, started, "failed")
+        raise error
+    return lookup
 
 # END AXIR CORE EMITTED FUNCTIONS
 

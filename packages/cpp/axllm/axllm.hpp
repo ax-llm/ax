@@ -1868,7 +1868,7 @@ struct Core {
   static Value _flow_project_field(Value field, Value value, Value side);
   static Value _flow_bind_fields(Value values, Value bindings);
   static Value _flow_binding_reads(Value bindings, Value program);
-  static Value _flow_cache_lookup_impl(Value flow, Value values, Value options);
+  static Value _flow_cache_lookup(Value flow, Value values, Value options);
   static Value _flow_execution_subset(Value rows, Value indices);
   static Value _flow_execution_router_leaf(Value baseline, Value trials, Value indices, Value plan);
   static Value _flow_execution_fit_router(Value baseline, Value trials, Value data, Value plan, Value features, Value min_leaf);
@@ -1934,6 +1934,8 @@ struct Core {
   static Value _flow_group_step_changes(Value step, Value group_start, Value result_state);
   static Value _flow_merge_group_step(Value current, Value step, Value group_start, Value result_state);
   static Value _flow_step_program_io(Value kind, Value name, Value program, Value options);
+  static Value _flow_new_run(Value flow);
+  static Value _flow_cache_lookup_impl(Value flow, Value values, Value options);
   static Value ucp_negotiate_profile(Value profile, Value supportedVersions, Value requestedServices);
   static Value ucp_normalize_outcome(Value operation, Value response);
   static Value _mcp_sse_data_frames(Value body);

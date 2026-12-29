@@ -154,7 +154,7 @@ Use the provider-backed Astra examples under `src/examples/cpp/generation/`, `sh
 
 ## Relevant API Surface
 
-- Flow: `axllm::flow`, `axllm::AxFlow`, `axllm::AxProgram::owned_worker_factory`
+- Flow: `axllm::flow`, `axllm::AxFlow`, `axllm::AxFlow::execute_fields`, `axllm::AxFlow::execute_each`, `axllm::AxFlow::returns_node`, `axllm::AxFlow::get_last_run_report`, `axllm::AxFlowPolicy`, `axllm::AxProgram::owned_worker_factory`
 
 ## Guardrails
 

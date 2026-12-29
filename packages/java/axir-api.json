@@ -997,9 +997,10 @@
           "description": "Create an AxFlow program graph or compile the portable Mermaid shorthand.",
           "form": "Ax.flow(options) / Ax.flow(mermaid, bindings)",
           "important_options": [
+            "signature",
             "nodes",
-            "execute mappers",
             "conditions",
+            "carry",
             "cache",
             "returns",
             "Mermaid roundtrip"
@@ -1012,15 +1013,95 @@
           "canonical_name": "AxFlow",
           "public_name": "AxFlow",
           "kind": "type",
-          "description": "Workflow graph with Core-owned planning, cache keys, state merge, child aggregation, optimization, and returns projection.",
+          "description": "A workflow with a public signature, typed field bindings, ordered list execution and per-run progress reports.",
           "form": "new AxFlow(optionsOrMermaid, bindings)",
           "important_options": [
             "steps",
             "state",
             "parallel groups",
+            "nodeModels",
             "returns"
           ],
           "returns": "flow program"
+        },
+        {
+          "target_name": "java",
+          "canonical_name": "execute_fields",
+          "public_name": "AxFlow.executeFields",
+          "kind": "method",
+          "description": "Map each generator input to a state path. The plan reads the top-level fields in the mapping.",
+          "form": "AxFlow.executeFields(name, program, fields)",
+          "important_options": [
+            "name",
+            "program",
+            "fields"
+          ],
+          "returns": "AxFlow",
+          "example": "wf.executeFields(\"draft\", draft, Map.of(\"ticket\", \"issue\"));"
+        },
+        {
+          "target_name": "java",
+          "canonical_name": "execute_each",
+          "public_name": "AxFlow.executeEach",
+          "kind": "method",
+          "description": "Run a generator over a list with bounded concurrency. Bind inputs to paths within each item. Each unique item ID stays paired with its output in input order.",
+          "form": "AxFlow.executeEach(name, program, items, idField, fields, concurrency)",
+          "important_options": [
+            "name",
+            "program",
+            "items",
+            "id_field",
+            "fields",
+            "concurrency"
+          ],
+          "returns": "AxFlow",
+          "example": "wf.executeEach(\"check\", check, \"docs\", \"id\", Map.of(\"text\", \"body\"), 2);"
+        },
+        {
+          "target_name": "java",
+          "canonical_name": "returns_node",
+          "public_name": "AxFlow.returnsNode",
+          "kind": "method",
+          "description": "Return the immediately preceding generator output. A single-sample identity projection can stream generator deltas.",
+          "form": "AxFlow.returnsNode(name)",
+          "important_options": [
+            "name"
+          ],
+          "returns": "flow with terminal projection",
+          "example": "wf.returnsNode(\"draft\");"
+        },
+        {
+          "target_name": "java",
+          "canonical_name": "get_last_run_report",
+          "public_name": "AxFlow.getLastRunReport",
+          "kind": "method",
+          "description": "Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.",
+          "form": "AxFlow.getLastRunReport()",
+          "important_options": [
+            "runId",
+            "status",
+            "durationMs",
+            "events",
+            "usage"
+          ],
+          "returns": "run report",
+          "example": "var report = wf.getLastRunReport();"
+        },
+        {
+          "target_name": "java",
+          "canonical_name": "AxFlowPolicy",
+          "public_name": "AxFlow.Policy",
+          "kind": "type",
+          "description": "Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.",
+          "form": "Ax.flowPolicy(version, decide)",
+          "important_options": [
+            "version",
+            "decide",
+            "record",
+            "replay"
+          ],
+          "returns": "policy",
+          "example": "var policy = Ax.flowPolicy(\"v2\", decide);"
         },
         {
           "target_name": "java",

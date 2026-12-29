@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Rust Branching Flow
 // group: flows
-// description: Routes a class decision to Luna and drafts the response with Sol.
+// description: Binds the classifier’s route to the reply step and validates the public result.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -27,20 +27,14 @@ fn main() -> AxResult<()> {
     let responder = ax("request:string, route:string -> response:string")?;
     let mut program = flow("examples.branchFlow")
         .with_decision_model("gpt-6-luna")
-        .execute_with_options(
-            "classifier",
-            classifier,
-            &json!({"reads": ["request"], "writes": ["classifierResult", "route"]}),
-        )
-        .execute_with_options(
+        .with_signature("request:string -> route:string, response:string")?
+        .execute_fields("classifier", classifier, &json!({"request": "request"}))?
+        .execute_fields(
             "responder",
             responder,
-            &json!({
-                "reads": ["request", "route"],
-                "writes": ["responderResult", "response"]
-            }),
-        )
-        .returns(json!({"route": "route", "response": "response"}));
+            &json!({"request": "request", "route": "classifierResult.route"}),
+        )?
+        .returns(json!({"route": "classifierResult.route", "response": "responderResult.response"}));
     let output = program.forward(
         &mut client,
         json!({"request": "A customer says checkout is down for their enterprise account."}),

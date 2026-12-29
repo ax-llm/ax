@@ -159,7 +159,7 @@ Use the provider-backed Astra examples under `src/examples/python/generation/`, 
 
 ## Relevant API Surface
 
-- Flow: `flow`, `AxFlow`, `AxProgram.owned_worker_factory`
+- Flow: `flow`, `AxFlow`, `AxFlow.execute_fields`, `AxFlow.execute_each`, `AxFlow.returns_node`, `AxFlow.get_last_run_report`, `AxFlowPolicy`, `AxProgram.owned_worker_factory`
 
 ## Guardrails
 

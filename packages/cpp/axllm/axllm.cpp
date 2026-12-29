@@ -60978,8 +60978,8 @@ Value Core::_flow_binding_reads(Value bindings, Value program) {
   return reads;
 }
 
-Value Core::_flow_cache_lookup_impl(Value flow, Value values, Value options) {
-  axir_coverage_mark("_flow_cache_lookup_impl");
+Value Core::_flow_cache_lookup(Value flow, Value values, Value options) {
+  axir_coverage_mark("_flow_cache_lookup");
   Value empty_map = Value::object();
   Value opts_missing = Core::is_none(options);
   Value opts = options;
@@ -62915,20 +62915,7 @@ Value Core::_flow_forward(Value flow, Value client, Value values, Value options)
     Value out = Core::_flow_run_execution_plan(flow, client, values, options, execution_plan);
     return out;
   }
-  Value empty = Value::object();
-  Value run = Core::map_merge(empty, flow);
-  Value traces = Value::array();
-  Value chat = Value::array();
-  Value events = Value::array();
-  Value usage = Value::object();
-  Value turns = Value::object();
-  Core::set(run, Value("traces"), traces);
-  Core::set(run, Value("chat_log"), chat);
-  Core::set(run, Value("run_events"), events);
-  Core::set(run, Value("usage"), usage);
-  Core::set(run, Value("node_turns"), turns);
-  Value none = Core::none();
-  Core::set(run, Value("completed_state"), none);
+  Value run = Core::_flow_new_run(flow);
   Value started = Core::flow_now();
   Value value = Value::object();
   try {
@@ -62968,7 +62955,7 @@ Value Core::_flow_forward_run(Value flow, Value client, Value values, Value opti
     // empty
   }
   if (!Core::truthy(looked_up)) {
-    lookup = Core::_flow_cache_lookup_impl(flow, values, opts);
+    lookup = Core::_flow_cache_lookup(flow, values, opts);
   }
   Value hit = Core::get(lookup, Value("hit"), Value(false));
   if (Core::truthy(hit)) {
@@ -64680,6 +64667,40 @@ Value Core::_flow_step_program_io(Value kind, Value name, Value program, Value o
   Core::set(io, Value("writes"), writes);
   Core::set(io, Value("outputs"), outputs);
   return io;
+}
+
+Value Core::_flow_new_run(Value flow) {
+  axir_coverage_mark("_flow_new_run");
+  Value empty = Value::object();
+  Value run = Core::map_merge(empty, flow);
+  Value traces = Value::array();
+  Value chat = Value::array();
+  Value events = Value::array();
+  Value usage = Value::object();
+  Value turns = Value::object();
+  Core::set(run, Value("traces"), traces);
+  Core::set(run, Value("chat_log"), chat);
+  Core::set(run, Value("run_events"), events);
+  Core::set(run, Value("usage"), usage);
+  Core::set(run, Value("node_turns"), turns);
+  Value none = Core::none();
+  Core::set(run, Value("completed_state"), none);
+  return run;
+}
+
+Value Core::_flow_cache_lookup_impl(Value flow, Value values, Value options) {
+  axir_coverage_mark("_flow_cache_lookup_impl");
+  Value started = Core::flow_now();
+  Value lookup = Value::object();
+  try {
+    lookup = Core::_flow_cache_lookup(flow, values, options);
+  } catch (const std::exception& e) {
+    Value error = Core::exception_value(e);
+    Value run = Core::_flow_new_run(flow);
+    Core::_flow_publish_report(flow, run, options, started, Value("failed"));
+    Core::raise_error(error);
+  }
+  return lookup;
 }
 
 Value Core::ucp_negotiate_profile(Value profile, Value supportedVersions, Value requestedServices) {
