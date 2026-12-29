@@ -48,3 +48,16 @@ session is created, how one actor code step is executed through a host
 payloads are normalized, when action-log entries are written, and how session
 state export/restore/close is shaped. Generated targets provide the actual
 runtime implementation; conformance uses deterministic scripted runtimes.
+
+## Agent execution plan and report
+
+Direct agent runs in the five SDKs can inspect the stage plan before a call and
+read the latest run report after either delivery mode. Use `onProgress` for
+updates as the distiller, executor, and responder run and `onRun` for the final
+report. Each report includes stage outcomes, elapsed time, and usage from that
+run. An early stream stop reports an aborted responder and run.
+
+A direct answer can skip the executor. A caller may request `skipDistiller` on
+a fresh run without context fields or a configured distiller. Runs with context
+or continuation state keep the distiller. Model overrides continue to use the
+stage paths and respect constructor pins.

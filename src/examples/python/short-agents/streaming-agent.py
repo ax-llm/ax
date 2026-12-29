@@ -46,6 +46,9 @@ assistant = agent(
     },
 )
 
+plan = assistant.get_execution_plan()
+print("Stages:", ", ".join(stage["name"] for stage in plan["operations"]))
+
 # To cancel this run, call assistant.stop() from your cancellation handler.
 # Calling it while idle cancels the next request.
 # The distiller and the executor run first; then the responder's answer streams.
@@ -67,3 +70,5 @@ for delta in assistant.streaming_forward(
         if field == "answer":
             print(value, end="", flush=True)
 print()
+report = assistant.get_last_run_report()
+print("Run:", report["status"], "in", round(report["durationMs"]), "ms")

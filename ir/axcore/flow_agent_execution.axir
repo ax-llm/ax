@@ -31,7 +31,7 @@ module @ax.flow_agent_execution version "0.1" {
 
   op ax.flow.semantic @flow_agent_stage_config {
     attr core_kind = "func"
-    attr emit_module = "flow"
+    attr emit_module = "agent"
     attr private = true
     type signature = "(json, string) -> json"
     body @entry(%state: json, %stage: string) {
@@ -56,7 +56,7 @@ module @ax.flow_agent_execution version "0.1" {
 
   op ax.flow.semantic @flow_agent_logical_plan {
     attr core_kind = "func"
-    attr emit_module = "flow"
+    attr emit_module = "agent"
     attr private = true
     tag "src/ax/agent/agentInternal/coordinator.ts#getExecutionPlan"
     type signature = "(json, string) -> json"
@@ -120,7 +120,11 @@ module @ax.flow_agent_execution version "0.1" {
       core.call @flow_check_abort(%options, "agent execution")
       %input = core.call @flow_project_contract(%owner, %values, "input")
       %started = core.call intrinsic.flow.now()
-      %output = core.call intrinsic.agent.stage_forward(%agent, %client, %input, %options)
+      %empty = core.map
+      %agent_options = core.call intrinsic.map.merge(%empty, %options)
+      core.call intrinsic.map.delete(%agent_options, "onRun")
+      core.call intrinsic.map.delete(%agent_options, "on_run")
+      %output = core.call intrinsic.agent.stage_forward(%agent, %client, %input, %agent_options)
       core.call @flow_check_abort(%options, "agent execution")
       %projected = core.call @flow_project_contract(%owner, %output, "output")
       %state = core.call intrinsic.flow.agent_state(%agent)

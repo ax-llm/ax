@@ -27,6 +27,7 @@ from .ai import (
     _coerce_runtime_hooks,
     _core_math_abs,
     _core_math_floor,
+    _core_math_random,
     _merge_runtime_hooks,
     _runtime_hook_scope,
     _runtime_hooks_from_options,
@@ -47,6 +48,7 @@ from .gen import (
     _core_exception_is_aborted,
     _core_exception_is_denied,
     _core_flow_now,
+    _core_object_call_method,
     _core_exception_message,
     _core_string_index_of,
     _core_string_str,
@@ -1909,6 +1911,12 @@ class AxAgent:
 
     def get_instruction(self):
         return _core_get(self.state, "stage_instruction", "") or ""
+
+    def get_execution_plan(self, options=None):
+        return _agent_execution_plan(self.state, options or {})
+
+    def get_last_run_report(self):
+        return _core_get(self.state, "last_run_report")
 
     def execution_flow(self):
         """Use the shared execution plan API for this agent."""

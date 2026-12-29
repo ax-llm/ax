@@ -2356,6 +2356,14 @@ Value Core::flow_agent_state(Value program) {
   return agent ? agent->state_ : Value();
 }
 
+Value AxAgent::get_execution_plan(Value options) const {
+  return Core::_agent_execution_plan(state_, options);
+}
+
+Value AxAgent::get_last_run_report() const {
+  return Core::get(state_, "last_run_report");
+}
+
 AxFlow AxAgent::execution_flow() & {
   Value owner = Core::_flow_execution_agent_owner(Core::agent_stage_ref(*this));
   AxFlow flow(Core::get(owner, "options"));

@@ -45,10 +45,48 @@
   ],
   "expected_request_count": 3,
   "expected_request_roles": [
-    ["system", "user"],
-    ["system", "user"],
-    ["system", "user"]
+    [
+      "system",
+      "user"
+    ],
+    [
+      "system",
+      "user"
+    ],
+    [
+      "system",
+      "user"
+    ]
   ],
+  "expected_stage_report": {
+    "events": [
+      {
+        "path": "root/distiller",
+        "status": "started"
+      },
+      {
+        "path": "root/distiller",
+        "status": "completed"
+      },
+      {
+        "path": "root/executor",
+        "status": "started"
+      },
+      {
+        "path": "root/executor",
+        "status": "completed"
+      },
+      {
+        "path": "root/responder",
+        "status": "started"
+      },
+      {
+        "path": "root/responder",
+        "status": "aborted"
+      }
+    ],
+    "status": "aborted"
+  },
   "expected_transcript": [
     "request:distiller",
     "request:executor",
@@ -111,7 +149,10 @@
     {
       "expected_code": "final(\"Answer the question\", {})",
       "result": {
-        "args": ["Answer the question", {}],
+        "args": [
+          "Answer the question",
+          {}
+        ],
         "type": "final"
       }
     },

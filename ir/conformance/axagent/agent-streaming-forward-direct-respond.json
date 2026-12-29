@@ -36,8 +36,45 @@
     "answer": "Refunds take 30 days."
   },
   "expected_request_count": 2,
-  "expected_request_roles": [["system", "user"], ["system", "user"]],
-  "expected_transcript": ["request:distiller", "request:responder"],
+  "expected_request_roles": [
+    [
+      "system",
+      "user"
+    ],
+    [
+      "system",
+      "user"
+    ]
+  ],
+  "expected_stage_report": {
+    "events": [
+      {
+        "path": "root/distiller",
+        "status": "started"
+      },
+      {
+        "path": "root/distiller",
+        "status": "completed"
+      },
+      {
+        "path": "root/executor",
+        "status": "skipped"
+      },
+      {
+        "path": "root/responder",
+        "status": "started"
+      },
+      {
+        "path": "root/responder",
+        "status": "completed"
+      }
+    ],
+    "status": "completed"
+  },
+  "expected_transcript": [
+    "request:distiller",
+    "request:responder"
+  ],
   "features": {
     "functions": false,
     "streaming": true,

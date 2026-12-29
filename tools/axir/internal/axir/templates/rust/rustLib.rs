@@ -6945,6 +6945,15 @@ pub(crate) fn agent_with_core_options(spec: &str, options: CoreValue) -> AxResul
 
 impl AxAgent {
     /// Use this agent as the original for a saved execution plan.
+    pub fn get_execution_plan(&self, options: Option<Value>) -> AxResult<Value> {
+        let plan = _agent_execution_plan(&[self.state.clone(), core_value_from_json(&options.unwrap_or(Value::Null))])?;
+        Ok(core_value_to_json(&plan))
+    }
+
+    pub fn get_last_run_report(&self) -> Value {
+        self.state_json("last_run_report")
+    }
+
     pub fn into_execution_flow(self) -> AxResult<AxFlow> {
         let runtime_hooks = self.runtime_hooks.clone();
         let state = _flow_execution_agent_owner(&[AgentHost::new(self)])?;
@@ -16138,6 +16147,13 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
         )?;
     }
     for check in fixture.get("expected_request_checks").and_then(Value::as_array).into_iter().flatten(){let index=check["index"].as_u64().unwrap() as usize;let request=if check["decision"]==true {decision_client.as_ref().unwrap().borrow().requests[index].clone()} else {client.requests[index].clone()};let text=stable_stringify(&request);for value in check.get("contains").and_then(Value::as_array).into_iter().flatten(){if !text.contains(value.as_str().unwrap()){return Err(AxError::runtime(format!("Child request missing {value}")));}}for value in check.get("not_contains").and_then(Value::as_array).into_iter().flatten(){if text.contains(value.as_str().unwrap()){return Err(AxError::runtime(format!("Child request exposed {value}")));}}if check["functions_absent"]==true&&request.get("functions").and_then(Value::as_array).is_some_and(|functions|!functions.is_empty()){return Err(AxError::runtime("Agent runtime tools leaked into native functions"));}}
+    if let Some(expected) = fixture.get("expected_stage_report") {
+        let report = agent.get_last_run_report();
+        expect_json_equal("agent stage report status", &report["status"], &expected["status"])?;
+        let events = report["events"].as_array().ok_or_else(|| AxError::runtime("Expected agent stage report events"))?;
+        let projected = events.iter().map(|event| json!({"path": event["path"], "status": event["status"]})).collect::<Vec<_>>();
+        expect_json_equal("agent stage report events", &json!(projected), &expected["events"])?;
+    }
     if let Some(expected) = fixture.get("expected_decision_requests") {
         let count = decision_client.as_ref().map_or(0, |client| client.borrow().requests.len());
         expect_json_equal("advisory requests", &json!(count), expected)?;

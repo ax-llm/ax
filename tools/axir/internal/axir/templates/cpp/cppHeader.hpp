@@ -1869,6 +1869,8 @@ class AxAgent : public AxProgram {
   Value export_trace() const;
   Value replay_trace(Value trace, Value fixtures = Value::object()) const;
   Value get_usage() const;
+  Value get_execution_plan(Value options = Value::object()) const;
+  Value get_last_run_report() const;
   Value get_runtime_contract() const;
   Value get_policy() const;
   Value get_policy_registry() const;

@@ -1593,7 +1593,7 @@ module @ax.flow version "0.1" {
 
   op ax.flow.semantic @flow_progress {
     attr core_kind = "func"
-    attr emit_module = "flow"
+    attr emit_module = "agent"
     attr private = true
     tag "src/ax/flow/run.ts"
     type signature = "(json, json, json) -> void throws"
@@ -1618,7 +1618,7 @@ module @ax.flow version "0.1" {
 
   op ax.flow.semantic @flow_usage_rows {
     attr core_kind = "func"
-    attr emit_module = "flow"
+    attr emit_module = "agent"
     attr private = true
     tag "src/ax/flow/run.ts"
     type signature = "(json) -> list<json>"
@@ -1711,7 +1711,7 @@ module @ax.flow version "0.1" {
 
   op ax.flow.semantic @flow_publish_report {
     attr core_kind = "func"
-    attr emit_module = "flow"
+    attr emit_module = "agent"
     attr private = true
     tag "src/ax/flow/run.ts"
     type signature = "(json, json, json, i64, string) -> void throws"
@@ -1747,6 +1747,17 @@ module @ax.flow version "0.1" {
         core.set %owner[%key] = %value
       }
       core.set %owner["last_run_report"] = %report
+      core.call @flow_notify_run(%options, %report)
+      core.return
+    }
+  }
+
+  op ax.flow.semantic @flow_notify_run {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> void throws"
+    body @entry(%options: json, %report: json) {
       %snake = core.get %options["on_run"]
       %callback = core.get %options["onRun"] default %snake
       %notify = core.call intrinsic.is_not_none(%callback)

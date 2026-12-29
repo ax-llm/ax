@@ -2190,6 +2190,19 @@ func _core_flow_agent_state(program Value) Value {
 	return nil
 }
 
+// GetExecutionPlan describes the stages shared by forward and streaming.
+func (a *AxAgent) GetExecutionPlan(options ...Value) (Value, error) {
+	var config Value
+	if len(options) > 0 {
+		config = options[0]
+	}
+	return _agent_execution_plan(a.State, config)
+}
+
+func (a *AxAgent) GetLastRunReport() Value {
+	return coreGet(a.State, "last_run_report", nil)
+}
+
 // ExecutionFlow uses the shared execution plan API for this agent.
 func (a *AxAgent) ExecutionFlow() (*AxFlow, error) {
 	record, err := _flow_execution_agent_owner(a)
@@ -19797,6 +19810,15 @@ func runConformanceAgentForward(fixture map[string]Value) {
 	}
     expectedMCPCalls:=asMap(coreGet(fixture,"expected_mcp_calls",Object()));for _,key:=range orderedKeys(expectedMCPCalls){expected:=expectedMCPCalls[key];actual:=Array();for _,request:=range mcpTransports[key].Requests{if request["method"]=="tools/call"{params:=coreGet(request,"params",Object());actual=append(actual,Object("name",coreGet(params,"name",nil),"arguments",coreGet(params,"arguments",nil)))}};assertEqual(actual,expected,"delegated MCP calls "+key)}
 	conformanceAssertStageFirstRequests(fixture, client)
+	if expected := fixture["expected_stage_report"]; expected != nil {
+		report := ag.GetLastRunReport()
+		assertEqual(coreGet(report, "status", nil), coreGet(expected, "status", nil), "agent stage report status")
+		events := Array()
+		for _, event := range asSlice(coreGet(report, "events", nil)) {
+			events = append(events, Object("path", coreGet(event, "path", nil), "status", coreGet(event, "status", nil)))
+		}
+		assertEqual(events, coreGet(expected, "events", nil), "agent stage report events")
+	}
 	if expected := fixture["expected_decision_requests"]; expected != nil {
 		assertEqual(len(decisionClient.Requests), expected, "advisory requests")
 	}

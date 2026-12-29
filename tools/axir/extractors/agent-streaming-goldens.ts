@@ -18,6 +18,7 @@ import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import type { AxChatResponse } from '../../../src/ax/ai/types.js';
 import { runControl } from '../../../src/ax/dsp/runControl.js';
 import { mergeDeltas } from '../../../src/ax/dsp/util.js';
+import { agentExecution } from '../../../src/ax/flow/executor.js';
 import { AxJSRuntime } from '../../../src/ax/funcs/jsRuntime.js';
 import { legacyCompletionFixture } from './agent-fixture-mode.js';
 
@@ -398,6 +399,7 @@ type Case = {
   first_requests?: boolean;
   decision_responses?: ResponseSpec[];
   decision_mode?: 'rank';
+  stage_report?: boolean;
   // Why the fixture leaves out expected_request_roles.
   no_request_roles?: string;
 };
@@ -533,7 +535,7 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
       renderActorDefinition(actor, spec.real_runtime ?? false);
   }
 
-  const forwardOptions: Record<string, unknown> = clone(
+  const forwardOptions: Record<PropertyKey, unknown> = clone(
     spec.forward_options ?? {}
   );
   if (spec.call_timeout_ms !== undefined) {
@@ -558,6 +560,21 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
         }),
       ])
     );
+  }
+  let stageReport: JsonMap | undefined;
+  if (spec.forward_options?.skipDistiller) {
+    forwardOptions[agentExecution] = { skipDistiller: true };
+  }
+  if (spec.stage_report) {
+    forwardOptions.onRun = (report: {
+      status: string;
+      events: { path: string; status: string }[];
+    }) => {
+      stageReport = {
+        status: report.status,
+        events: report.events.map(({ path, status }) => ({ path, status })),
+      };
+    };
   }
   const turnRecords: JsonMap[] = [];
   if (spec.turn_records || spec.turn_record_error !== undefined) {
@@ -747,6 +764,11 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
     'stop_after_deltas',
   ] as const) {
     if (spec[key] !== undefined) fixture[key] = clone(spec[key]);
+  }
+  if (spec.stage_report) {
+    if (!stageReport)
+      throw new Error(`${name}: agent did not publish a stage report`);
+    fixture.expected_stage_report = stageReport;
   }
   if (spec.observers) fixture.expected_observer_calls = observerCalls;
   if (spec.control) fixture.expected_control_events = controlEvents;
@@ -2145,11 +2167,30 @@ const cases: Record<string, Case> = {
     chat_log_shape: true,
   },
   'agent-streaming-forward-direct-respond': {
+    stage_report: true,
     responses: [actor(RESPOND), answerStream()],
     runtime_script: [
       step(RESPOND, 'respond', 'Refunds take 30 days.', EVIDENCE),
     ],
     chat_log_shape: true,
+  },
+  'agent-forward-stage-graph-skip-distiller': {
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    forward_options: { skipDistiller: true },
+    stage_report: true,
+    responses: [actor(EXECUTE), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: [step(EXECUTE, 'final', 'Refunds take 30 days.', EVIDENCE)],
+  },
+  'agent-forward-stage-graph-keeps-context': {
+    kind: 'agent_forward',
+    signature: 'question:string, notes:string -> answer:string',
+    input: { question: 'What is the policy?', notes: 'Refunds take 30 days.' },
+    options: { directResponse: 'off', contextFields: ['notes'] },
+    forward_options: { skipDistiller: true },
+    stage_report: true,
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
   },
   'agent-streaming-forward-clarification': {
     options: { directResponse: 'off' },
@@ -2215,6 +2256,7 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
   },
   'agent-streaming-forward-control-early-stop': {
+    stage_report: true,
     options: { directResponse: 'off' },
     control: true,
     stop_after_deltas: 1,

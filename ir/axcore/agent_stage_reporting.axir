@@ -1,0 +1,228 @@
+module @ax.agent_stage_reporting version "0.1" {
+  dialect @ax.agent version "0.1"
+
+  op ax.agent.semantic @agent_execution_plan {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> json"
+    body @entry(%state: json, %options: json) {
+      %plan = core.call @flow_agent_logical_plan(%state, "axagent-v1")
+      %detail = core.get %options["detail"] default false
+      core.if %detail {
+        %can_skip = core.call @agent_can_skip_distiller(%state)
+        %config = core.get %state["options"]
+        %selection = core.get %config["decision_options"]
+        %selection = core.get %config["decisionOptions"] default %selection
+        %context_pinned = core.call intrinsic.is_not_none(%selection)
+        core.set %plan["canSkipDistiller"] = %can_skip
+        core.set %plan["contextPinned"] = %context_pinned
+      }
+      core.return %plan
+    }
+  }
+
+  op ax.agent.semantic @agent_can_skip_distiller {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> bool"
+    body @entry(%state: json) {
+      %context = core.get %state["context_fields"]
+      %has_context = core.call intrinsic.truthy(%context)
+      core.if %has_context { core.return false }
+      %config = core.get %state["options"]
+      %stage = core.get %config["context_options"]
+      %stage = core.get %config["contextOptions"] default %stage
+      %configured = core.call intrinsic.is_not_none(%stage)
+      core.if %configured { core.return false }
+      %flags = core.get %state["policy_flags"]
+      %direct = core.get %flags["directRespondOnly"] default false
+      %skip = core.call intrinsic.not(%direct)
+      core.return %skip
+    }
+  }
+
+  op ax.agent.semantic @agent_skip_distiller_for_run {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> bool"
+    body @entry(%state: json, %options: json) {
+      %requested = core.get %options["skip_distiller"] default false
+      %requested = core.get %options["skipDistiller"] default %requested
+      %enabled = core.call intrinsic.eq(%requested, true)
+      core.if %enabled {} else { core.return false }
+      %saved = core.get %state["runtime_state"]
+      %resuming = core.call intrinsic.truthy(%saved)
+      core.if %resuming { core.return false }
+      %session = core.get %state["runtime_session_state"]
+      %resuming = core.call intrinsic.truthy(%session)
+      core.if %resuming { core.return false }
+      %actions = core.get %state["action_log"]
+      %resuming = core.call intrinsic.truthy(%actions)
+      core.if %resuming { core.return false }
+      %skip = core.call @agent_can_skip_distiller(%state)
+      core.return %skip
+    }
+  }
+
+  op ax.agent.semantic @agent_begin_stage_report {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json, json, json) -> void"
+    body @entry(%state: json, %distiller: json, %executor: json, %responder: json, %options: json) {
+      %report = core.map
+      %empty = core.list
+      %started = core.call intrinsic.flow.now()
+      %distiller_rows = core.call intrinsic.agent.stage_usage(%distiller)
+      %executor_rows = core.call intrinsic.agent.stage_usage(%executor)
+      %responder_rows = core.call intrinsic.agent.stage_usage(%responder)
+      %distiller_count = core.call intrinsic.len(%distiller_rows)
+      %executor_count = core.call intrinsic.len(%executor_rows)
+      %responder_count = core.call intrinsic.len(%responder_rows)
+      core.set %report["started"] = %started
+      core.set %report["options"] = %options
+      core.set %report["run_events"] = %empty
+      core.set %report["distiller_count"] = %distiller_count
+      core.set %report["executor_count"] = %executor_count
+      core.set %report["responder_count"] = %responder_count
+      core.set %state["stage_report"] = %report
+      core.set %state["decision_usage"] = %empty
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_report_stage_event {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, string, string) -> void"
+    body @entry(%report: json, %stage: string, %status: string) {
+      %options = core.get %report["options"]
+      %parent = core.get %options["execution_path"] default "root"
+      %parent = core.get %options["executionPath"] default %parent
+      %path = core.call intrinsic.string.format("{}/{}", %parent, %stage)
+      %event = core.map
+      core.set %event["path"] = %path
+      core.set %event["status"] = %status
+      %started = core.call intrinsic.eq(%status, "started")
+      %now = core.call intrinsic.flow.now()
+      core.if %started {
+        core.set %report["stage_started"] = %now
+      } else {
+        %since = core.get %report["stage_started"] default %now
+        %negative = core.call intrinsic.mul(%since, -1)
+        %duration = core.call intrinsic.add(%now, %negative)
+        core.set %event["durationMs"] = %duration
+      }
+      core.try { core.call @flow_progress(%report, %options, %event) } catch %observer_error {}
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_track_stage_transition {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, string, json) -> void"
+    body @entry(%state: json, %kind: string, %payload: json) {
+      %request = core.call intrinsic.eq(%kind, "stage_request")
+      %skipped = core.call intrinsic.eq(%kind, "stage_skipped")
+      %transition = core.call intrinsic.or(%request, %skipped)
+      core.if %transition {} else { core.return }
+      %report = core.get %state["stage_report"]
+      %ongoing = core.call intrinsic.is_not_none(%report)
+      core.if %ongoing {} else { core.return }
+      %stage = core.get %payload["stage"]
+      %previous = core.get %report["active_stage"]
+      %same = core.call intrinsic.eq(%previous, %stage)
+      core.if %same { core.return }
+      %known = core.call intrinsic.is_not_none(%previous)
+      core.if %known { core.call @agent_report_stage_event(%report, %previous, "completed") }
+      core.if %skipped {
+        core.call intrinsic.map.delete(%report, "stage_started")
+        core.call intrinsic.map.delete(%report, "active_stage")
+        core.call @agent_report_stage_event(%report, %stage, "skipped")
+      } else {
+        core.set %report["active_stage"] = %stage
+        core.call @agent_report_stage_event(%report, %stage, "started")
+      }
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_stage_usage_since {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, i64) -> void"
+    body @entry(%rows: json, %stage: json, %baseline: i64) {
+      %usage = core.call intrinsic.agent.stage_usage(%stage)
+      %index = core.let 0
+      core.for %row in %usage {
+        %included = core.call intrinsic.gte(%index, %baseline)
+        core.if %included { core.append %rows, %row }
+        %index = core.call intrinsic.add(%index, 1)
+      }
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_finish_stage_report {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json, json, string) -> void"
+    body @entry(%state: json, %distiller: json, %executor: json, %responder: json, %status: string) {
+      %report = core.get %state["stage_report"]
+      %known = core.call intrinsic.is_not_none(%report)
+      core.if %known {} else { core.return }
+      core.call intrinsic.map.delete(%state, "stage_report")
+      %stage = core.get %report["active_stage"]
+      %has_stage = core.call intrinsic.is_not_none(%stage)
+      core.if %has_stage { core.call @agent_report_stage_event(%report, %stage, %status) }
+      %usage = core.list
+      %distiller_count = core.get %report["distiller_count"] default 0
+      %executor_count = core.get %report["executor_count"] default 0
+      %responder_count = core.get %report["responder_count"] default 0
+      core.call @agent_stage_usage_since(%usage, %distiller, %distiller_count)
+      core.call @agent_stage_usage_since(%usage, %executor, %executor_count)
+      core.call @agent_stage_usage_since(%usage, %responder, %responder_count)
+      %empty = core.list
+      %decisions = core.get %state["decision_usage"] default %empty
+      core.for %row in %decisions { core.append %usage, %row }
+      core.set %report["usage"] = %usage
+      %options = core.get %report["options"]
+      %started = core.get %report["started"]
+      %owner = core.map
+      %empty = core.map
+      %publish = core.call intrinsic.map.merge(%empty, %options)
+      core.call intrinsic.map.delete(%publish, "onRun")
+      core.call intrinsic.map.delete(%publish, "on_run")
+      core.try {
+        core.call @flow_publish_report(%owner, %report, %publish, %started, %status)
+        %summary = core.get %owner["last_run_report"]
+        core.set %state["last_run_report"] = %summary
+        core.call @flow_notify_run(%options, %summary)
+      } catch %observer_error {}
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_stage_error_status {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> string"
+    body @entry(%error: json, %options: json) {
+      %aborted_error = core.call intrinsic.exception.is_aborted(%error)
+      %control = core.get %options["control"]
+      %aborted_control = core.call intrinsic.run_control.aborted(%control)
+      %aborted = core.call intrinsic.or(%aborted_error, %aborted_control)
+      core.if %aborted { core.return "aborted" }
+      core.return "failed"
+    }
+  }
+}

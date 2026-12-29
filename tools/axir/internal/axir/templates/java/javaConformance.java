@@ -3462,6 +3462,16 @@ public final class Conformance {
       String text = Json.stringify(client.requests);
       for (Object item : Core.asList(fixture.get("expected_request_contains"))) if (!text.contains(String.valueOf(item))) throw new FixtureError("agent request missing " + item + ": " + text);
     }
+    if (fixture.containsKey("expected_stage_report")) {
+      var report = agent.getLastRunReport();
+      var expected = Core.asMap(fixture.get("expected_stage_report"));
+      assertEqual(report.get("status"), expected.get("status"), "agent stage report status");
+      var events = Core.asList(report.get("events")).stream().map(raw -> {
+        var event = Core.asMap(raw);
+        return Map.of("path", event.get("path"), "status", event.get("status"));
+      }).toList();
+      assertEqual(events, expected.get("events"), "agent stage report events");
+    }
     if (fixture.containsKey("expected_decision_requests")) {
       assertEqual(decisionClient.requests.size(), fixture.get("expected_decision_requests"), "advisory requests");
     }

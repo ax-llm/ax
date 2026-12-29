@@ -6210,6 +6210,7 @@ module @ax.agent version "0.1" {
       core.append %events, %event
       core.set %trace["events"] = %events
       core.set %state["trace"] = %trace
+      core.call @agent_track_stage_transition(%state, %kind, %payload)
       core.return %event
     }
   }
@@ -10588,6 +10589,12 @@ module @ax.agent version "0.1" {
       }
       %out = core.map
       %host_keys = core.list
+      core.append %host_keys, "onProgress"
+      core.append %host_keys, "on_progress"
+      core.append %host_keys, "onRun"
+      core.append %host_keys, "on_run"
+      core.append %host_keys, "skipDistiller"
+      core.append %host_keys, "skip_distiller"
       core.append %host_keys, "nodeModels"
       core.append %host_keys, "node_models"
       core.append %host_keys, "executionContext"
@@ -11906,6 +11913,7 @@ module @ax.agent version "0.1" {
       %run_calls_before = core.get %state["function_call_traces"] default %run_calls_empty
       %run_calls_start = core.call intrinsic.len(%run_calls_before)
       core.set %state["run_function_call_start"] = %run_calls_start
+      core.call @agent_begin_stage_report(%state, %distiller, %executor, %responder, %options)
       %output = core.map
       core.try {
         %output = core.call @agent_forward_impl(%state, %distiller, %executor, %responder, %client, %values, %options)
@@ -11915,6 +11923,8 @@ module @ax.agent version "0.1" {
         core.set %state["active_forward_options"] = %none
         %session = core.get %state["runtime_session"] default null
         core.try { core.call @agent_runtime_close_session(%state, %session) } catch %close_error { }
+        %status = core.call @agent_stage_error_status(%forward_error, %options)
+        core.call @agent_finish_stage_report(%state, %distiller, %executor, %responder, %status)
         core.if %child_eval {
           %failed_child = core.call @agent_swap_conversation(%state, %parent_conversation)
           core.set %children[%key] = %failed_child
@@ -11924,6 +11934,7 @@ module @ax.agent version "0.1" {
       core.set %state["forward_active"] = false
       core.set %state["active_client"] = %none
       core.set %state["active_forward_options"] = %none
+      core.call @agent_finish_stage_report(%state, %distiller, %executor, %responder, "completed")
       core.if %child_eval {
         %completed_child = core.call @agent_swap_conversation(%state, %parent_conversation)
         core.set %children[%key] = %completed_child
@@ -12919,7 +12930,17 @@ module @ax.agent version "0.1" {
       core.call intrinsic.map.delete(%executor_options, "ai")
       %responder_options = core.call @agent_stage_options(%state, "responder", %options)
       %distiller_payload = core.call intrinsic.none()
-      core.if %runtime_enabled {
+      %skip_distiller = core.call @agent_skip_distiller_for_run(%state, %options)
+      core.if %skip_distiller {
+        %skip_event = core.map
+        core.set %skip_event["stage"] = "distiller"
+        core.set %skip_event["reason"] = "execution_plan"
+        core.set %skip_event["component_id"] = "agent.stage.distiller"
+        core.call @agent_record_trace_event(%state, "stage_skipped", %skip_event)
+      }
+      %run_distiller = core.call intrinsic.not(%skip_distiller)
+      %distiller_with_runtime = core.call intrinsic.and(%run_distiller, %runtime_enabled)
+      core.if %distiller_with_runtime {
         %distiller_empty_log = core.list
         %distiller_saved_action_log = core.get %state["action_log"] default %distiller_empty_log
         // A fresh evaluation has no log yet. Retain its direct response or
@@ -13050,7 +13071,10 @@ module @ax.agent version "0.1" {
         }
         core.call @agent_save_stage_actions(%state, "distiller")
         core.set %state["action_log"] = %distiller_saved_action_log
-      } else {
+      }
+      %without_runtime = core.call intrinsic.not(%runtime_enabled)
+      %distiller_without_runtime = core.call intrinsic.and(%run_distiller, %without_runtime)
+      core.if %distiller_without_runtime {
         %distiller_values = core.call @build_distiller_inputs(%state, %values)
         %distiller_request_event = core.map
         core.set %distiller_request_event["stage"] = "distiller"
@@ -13559,6 +13583,7 @@ module @ax.agent version "0.1" {
       %run_calls_before = core.get %state["function_call_traces"] default %run_calls_empty
       %run_calls_start = core.call intrinsic.len(%run_calls_before)
       core.set %state["run_function_call_start"] = %run_calls_start
+      core.call @agent_begin_stage_report(%state, %distiller, %executor, %responder, %options)
       %output = core.map
       core.try {
         %output = core.call @agent_streaming_forward_impl(%state, %distiller, %executor, %responder, %client, %values, %options, %sink)
@@ -13568,11 +13593,14 @@ module @ax.agent version "0.1" {
         core.set %state["active_forward_options"] = %none
         %session = core.get %state["runtime_session"] default null
         core.try { core.call @agent_runtime_close_session(%state, %session) } catch %close_error { }
+        %status = core.call @agent_stage_error_status(%forward_error, %options)
+        core.call @agent_finish_stage_report(%state, %distiller, %executor, %responder, %status)
         core.raise %forward_error
       }
       core.set %state["forward_active"] = false
       core.set %state["active_client"] = %none
       core.set %state["active_forward_options"] = %none
+      core.call @agent_finish_stage_report(%state, %distiller, %executor, %responder, "completed")
       core.return %output
     }
   }
