@@ -2158,6 +2158,25 @@ func _core_program_apply_components(program Value, componentMap Value) Value {
 	return Object()
 }
 
+func _core_flow_program_revision(program Value) (Value, error) {
+	switch p := program.(type) {
+	case *AxGen:
+		return _gen_cache_revision(p)
+	case *AxFlow:
+		return _flow_cache_revision(p.State)
+	default:
+		return _core_program_signature(program), nil
+	}
+}
+
+func _core_flow_run_prepared_node(flow, prepared, client, state Value) (Value, error) {
+	if gen, ok := coreGet(prepared, "program", nil).(*AxGen); ok {
+		prepared = cloneMap(asMap(prepared))
+		coreSet(prepared, "program", gen.forkForFlow())
+	}
+	return _flow_forward_prepared_node(flow, prepared, client, state)
+}
+
 func _core_flow_generator_options(program Value) Value {
 	gen, ok := program.(*AxGen)
 	if !ok || gen == nil || len(gen.Functions) != 0 || gen.ExecutionContext != nil {
@@ -3186,24 +3205,28 @@ func cloneOwnedTools(tools []Tool) []Tool {
     }
     return out
 }
+func (g *AxGen) forkForFlow() *AxGen {
+	owned := *g
+    owned.Signature = signatureFromValue(cloneValue(g.Signature.toMap()))
+    owned.Options = cloneMap(g.Options)
+    owned.Functions = cloneOwnedTools(g.Functions)
+    owned.BaseFunctions = cloneOwnedTools(g.BaseFunctions)
+    owned.Examples, owned.Demos = cloneValue(g.Examples), cloneValue(g.Demos)
+    owned.Assertions, owned.StreamingAssertions = cloneValue(g.Assertions), cloneValue(g.StreamingAssertions)
+    owned.FieldProcessors, owned.StopFunctions = cloneValue(g.FieldProcessors), cloneValue(g.StopFunctions)
+    owned.FeedbackProcessors, owned.StreamingFieldProcessors = cloneValue(g.FeedbackProcessors), cloneValue(g.StreamingFieldProcessors)
+    owned.Memory = cloneValue(coreGet(g.Options, "memory", coreGet(g.Options, "mem", nil)))
+    owned.ChatLog, owned.FunctionCallTraces, owned.Traces = nil, nil, nil
+    owned.PromptTemplate = cloneValue(g.PromptTemplate)
+	return &owned
+}
+
 func (g *AxGen) OwnedWorkerFactory() func() AxExecutableProgram {
-    if g.ExecutionContext != nil { return nil }
-    snapshot := *g
-    return func() AxExecutableProgram {
-        owned := snapshot
-        owned.Signature = signatureFromValue(cloneValue(snapshot.Signature.toMap()))
-        owned.Options = cloneMap(snapshot.Options)
-        owned.Functions = cloneOwnedTools(snapshot.Functions)
-        owned.BaseFunctions = cloneOwnedTools(snapshot.BaseFunctions)
-        owned.Examples, owned.Demos = cloneValue(snapshot.Examples), cloneValue(snapshot.Demos)
-        owned.Assertions, owned.StreamingAssertions = cloneValue(snapshot.Assertions), cloneValue(snapshot.StreamingAssertions)
-        owned.FieldProcessors, owned.StopFunctions = cloneValue(snapshot.FieldProcessors), cloneValue(snapshot.StopFunctions)
-        owned.FeedbackProcessors, owned.StreamingFieldProcessors = cloneValue(snapshot.FeedbackProcessors), cloneValue(snapshot.StreamingFieldProcessors)
-        owned.Memory, owned.ChatLog = cloneValue(snapshot.Memory), cloneValue(snapshot.ChatLog)
-        owned.FunctionCallTraces, owned.Traces = cloneValue(snapshot.FunctionCallTraces), cloneValue(snapshot.Traces)
-        owned.PromptTemplate = cloneValue(snapshot.PromptTemplate)
-        return &owned
-    }
+	if g.ExecutionContext != nil {
+		return nil
+	}
+	snapshot := g.forkForFlow()
+	return func() AxExecutableProgram { return snapshot.forkForFlow() }
 }
 func (f *AxFlow) OwnedWorkerFactory() func() AxExecutableProgram {
     if f.ExecutionContext != nil { return nil }
@@ -3275,9 +3298,14 @@ func _core_flow_dispatch_group(flowValue, clientValue, groupSteps, state, option
         if reports[result.position] != nil { return }
         reports[result.position]=result.report;remaining--
         if coreGet(result.report,"error",nil) != nil { stop() } else {
-            // The dispatcher alone installs completed program state.
-            original := coreGet(coreGet(flowValue,"steps",Array()),tasks[result.position].index,nil)
-            coreSet(original,"program",tasks[result.position].program)
+            // Built-in generators and flows keep their registered configuration.
+            program := tasks[result.position].program
+            switch program.(type) {
+            case *AxGen, *AxFlow:
+            default:
+                original := coreGet(coreGet(flowValue,"steps",Array()),tasks[result.position].index,nil)
+                coreSet(original,"program",program)
+            }
         }
     }
     var controllerDone <-chan struct{}
@@ -62269,43 +62297,25 @@ func chat_session_observe_output(args ...Value) (Value, error) {
 	return v_output, nil
 }
 
-func _build_optimization_eval_row(args ...Value) (Value, error) {
-	axirCoverageMark("_build_optimization_eval_row")
-	var v_task Value
-	var v_prediction Value
-	var v_scores Value
-	var v_scalar Value
-	var v_trace Value
-	var v_error Value
-	var v_has_error Value
-	var v_out Value
-	if len(args) > 0 { v_task = args[0] }
-	_ = v_task
-	if len(args) > 1 { v_prediction = args[1] }
-	_ = v_prediction
-	if len(args) > 2 { v_scores = args[2] }
-	_ = v_scores
-	if len(args) > 3 { v_scalar = args[3] }
-	_ = v_scalar
-	if len(args) > 4 { v_trace = args[4] }
-	_ = v_trace
-	if len(args) > 5 { v_error = args[5] }
-	_ = v_error
-	_ = v_has_error
-	_ = v_out
-	v_out = Object()
-	if err := coreSet(v_out, "input", v_task); err != nil { return nil, err }
-	if err := coreSet(v_out, "prediction", v_prediction); err != nil { return nil, err }
-	if err := coreSet(v_out, "scores", v_scores); err != nil { return nil, err }
-	if err := coreSet(v_out, "scalar", v_scalar); err != nil { return nil, err }
-	if err := coreSet(v_out, "trace", v_trace); err != nil { return nil, err }
-	v_has_error = _core_is_not_none(v_error)
-	if coreTruthy(v_has_error) {
-		if err := coreSet(v_out, "error", v_error); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	return v_out, nil
+func _optimization_forward_options(args ...Value) (Value, error) {
+	axirCoverageMark("_optimization_forward_options")
+	var v_options Value
+	var v_configured Value
+	var v_empty Value
+	var v_forward Value
+	var v_snake Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	_ = v_configured
+	_ = v_empty
+	_ = v_forward
+	_ = v_snake
+	v_empty = Object()
+	v_snake = coreGet(v_options, "forward_options", v_empty)
+	v_configured = coreGet(v_options, "forwardOptions", v_snake)
+	v_forward = _core_map_merge(v_empty, v_configured)
+	if err := coreSet(v_forward, "_ax_bypass_result_cache", true); err != nil { return nil, err }
+	return v_forward, nil
 }
 
 func _model_call_settle_impl(args ...Value) (Value, error) {
@@ -62446,6 +62456,45 @@ func chat_session_apply_boundary_updates(args ...Value) (Value, error) {
 	return v_result, nil
 }
 
+func _build_optimization_eval_row(args ...Value) (Value, error) {
+	axirCoverageMark("_build_optimization_eval_row")
+	var v_task Value
+	var v_prediction Value
+	var v_scores Value
+	var v_scalar Value
+	var v_trace Value
+	var v_error Value
+	var v_has_error Value
+	var v_out Value
+	if len(args) > 0 { v_task = args[0] }
+	_ = v_task
+	if len(args) > 1 { v_prediction = args[1] }
+	_ = v_prediction
+	if len(args) > 2 { v_scores = args[2] }
+	_ = v_scores
+	if len(args) > 3 { v_scalar = args[3] }
+	_ = v_scalar
+	if len(args) > 4 { v_trace = args[4] }
+	_ = v_trace
+	if len(args) > 5 { v_error = args[5] }
+	_ = v_error
+	_ = v_has_error
+	_ = v_out
+	v_out = Object()
+	if err := coreSet(v_out, "input", v_task); err != nil { return nil, err }
+	if err := coreSet(v_out, "prediction", v_prediction); err != nil { return nil, err }
+	if err := coreSet(v_out, "scores", v_scores); err != nil { return nil, err }
+	if err := coreSet(v_out, "scalar", v_scalar); err != nil { return nil, err }
+	if err := coreSet(v_out, "trace", v_trace); err != nil { return nil, err }
+	v_has_error = _core_is_not_none(v_error)
+	if coreTruthy(v_has_error) {
+		if err := coreSet(v_out, "error", v_error); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return v_out, nil
+}
+
 func _date_zone_offset_seconds_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_date_zone_offset_seconds_impl")
 	var v_zone Value
@@ -62475,6 +62524,54 @@ func _date_zone_offset_seconds_impl(args ...Value) (Value, error) {
 	v_name = coreGet(v_zone, "name", nil)
 	{ v, err := _core_date_zone_offset(v_name, v_millis); if err != nil { return nil, err }; v_seconds = v }
 	return v_seconds, nil
+}
+
+func _evidence_context_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_evidence_context_impl")
+	var v_response Value
+	var v_client Value
+	var v_context Value
+	var v_found Value
+	var v_found_model Value
+	var v_model Value
+	var v_provenance Value
+	var v_provider Value
+	var v_trusted Value
+	var v_usage Value
+	if len(args) > 0 { v_response = args[0] }
+	_ = v_response
+	if len(args) > 1 { v_client = args[1] }
+	_ = v_client
+	_ = v_context
+	_ = v_found
+	_ = v_found_model
+	_ = v_model
+	_ = v_provenance
+	_ = v_provider
+	_ = v_trusted
+	_ = v_usage
+	v_trusted = coreGet(v_response, "decisionContext", nil)
+	v_found = _core_is_not_none(v_trusted)
+	if coreTruthy(v_found) {
+		return v_trusted, nil
+	} else {
+	// empty
+	}
+	v_usage = coreGet(v_response, "modelUsage", nil)
+	v_provenance = Object()
+	if err := coreSet(v_provenance, "source", "elicited"); err != nil { return nil, err }
+	v_provider = coreGet(v_usage, "ai", "AI")
+	v_model = coreGet(v_usage, "model", nil)
+	if err := coreSet(v_provenance, "provider", v_provider); err != nil { return nil, err }
+	v_found_model = _core_is_not_none(v_model)
+	if coreTruthy(v_found_model) {
+		if err := coreSet(v_provenance, "model", v_model); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_context = Object()
+	if err := coreSet(v_context, "provenance", v_provenance); err != nil { return nil, err }
+	return v_context, nil
 }
 
 func _build_optimization_eval_result(args ...Value) (Value, error) {
@@ -62533,54 +62630,6 @@ func _build_optimization_eval_result(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "avg", v_avg); err != nil { return nil, err }
 	if err := coreSet(v_out, "count", v_count); err != nil { return nil, err }
 	return v_out, nil
-}
-
-func _evidence_context_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_evidence_context_impl")
-	var v_response Value
-	var v_client Value
-	var v_context Value
-	var v_found Value
-	var v_found_model Value
-	var v_model Value
-	var v_provenance Value
-	var v_provider Value
-	var v_trusted Value
-	var v_usage Value
-	if len(args) > 0 { v_response = args[0] }
-	_ = v_response
-	if len(args) > 1 { v_client = args[1] }
-	_ = v_client
-	_ = v_context
-	_ = v_found
-	_ = v_found_model
-	_ = v_model
-	_ = v_provenance
-	_ = v_provider
-	_ = v_trusted
-	_ = v_usage
-	v_trusted = coreGet(v_response, "decisionContext", nil)
-	v_found = _core_is_not_none(v_trusted)
-	if coreTruthy(v_found) {
-		return v_trusted, nil
-	} else {
-	// empty
-	}
-	v_usage = coreGet(v_response, "modelUsage", nil)
-	v_provenance = Object()
-	if err := coreSet(v_provenance, "source", "elicited"); err != nil { return nil, err }
-	v_provider = coreGet(v_usage, "ai", "AI")
-	v_model = coreGet(v_usage, "model", nil)
-	if err := coreSet(v_provenance, "provider", v_provider); err != nil { return nil, err }
-	v_found_model = _core_is_not_none(v_model)
-	if coreTruthy(v_found_model) {
-		if err := coreSet(v_provenance, "model", v_model); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	v_context = Object()
-	if err := coreSet(v_context, "provenance", v_provenance); err != nil { return nil, err }
-	return v_context, nil
 }
 
 func _date_parts_in_zone_impl(args ...Value) (Value, error) {
@@ -62691,6 +62740,69 @@ func _model_call_settle_retry_impl(args ...Value) (Value, error) {
 	}
 	if _, err := _model_call_settle_impl(v_recorder, false, v_text); err != nil { return nil, err }
 	return nil, nil
+}
+
+func chat_session_create_state(args ...Value) (Value, error) {
+	axirCoverageMark("chat_session_create_state")
+	var v_model Value
+	var v_path Value
+	var v_max_steps Value
+	var v_pending Value
+	var v_responses Value
+	var v_state Value
+	var v_turns Value
+	var v_updates Value
+	if len(args) > 0 { v_model = args[0] }
+	_ = v_model
+	if len(args) > 1 { v_path = args[1] }
+	_ = v_path
+	if len(args) > 2 { v_max_steps = args[2] }
+	_ = v_max_steps
+	_ = v_pending
+	_ = v_responses
+	_ = v_state
+	_ = v_turns
+	_ = v_updates
+	v_state = Object()
+	v_pending = Object()
+	v_responses = Object()
+	v_updates = Object()
+	if err := coreSet(v_state, "model", v_model); err != nil { return nil, err }
+	if err := coreSet(v_state, "path", v_path); err != nil { return nil, err }
+	if err := coreSet(v_state, "max_steps", v_max_steps); err != nil { return nil, err }
+	if err := coreSet(v_state, "steps", 0); err != nil { return nil, err }
+	if err := coreSet(v_state, "version", 0); err != nil { return nil, err }
+	if err := coreSet(v_state, "pending", v_pending); err != nil { return nil, err }
+	if err := coreSet(v_state, "responses", v_responses); err != nil { return nil, err }
+	if err := coreSet(v_state, "updates", v_updates); err != nil { return nil, err }
+	if err := coreSet(v_state, "boundary", false); err != nil { return nil, err }
+	if err := coreSet(v_state, "terminal", false); err != nil { return nil, err }
+	v_turns = MutableArray()
+	if err := coreSet(v_state, "turns", v_turns); err != nil { return nil, err }
+	return v_state, nil
+}
+
+func _date_zone_offset_millis_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_date_zone_offset_millis_impl")
+	var v_zone Value
+	var v_millis Value
+	var v_local Value
+	var v_negated Value
+	var v_offset Value
+	var v_parts Value
+	if len(args) > 0 { v_zone = args[0] }
+	_ = v_zone
+	if len(args) > 1 { v_millis = args[1] }
+	_ = v_millis
+	_ = v_local
+	_ = v_negated
+	_ = v_offset
+	_ = v_parts
+	{ v, err := _date_parts_in_zone_impl(v_zone, v_millis); if err != nil { return nil, err }; v_parts = v }
+	{ v, err := _date_utc_ms_impl(v_parts); if err != nil { return nil, err }; v_local = v }
+	v_negated = _core_mul(v_millis, -1)
+	v_offset = _core_add(v_local, v_negated)
+	return v_offset, nil
 }
 
 func _filter_optimization_components(args ...Value) (Value, error) {
@@ -62832,69 +62944,6 @@ func _filter_optimization_components(args ...Value) (Value, error) {
 	// empty
 	}
 	return v_out, nil
-}
-
-func chat_session_create_state(args ...Value) (Value, error) {
-	axirCoverageMark("chat_session_create_state")
-	var v_model Value
-	var v_path Value
-	var v_max_steps Value
-	var v_pending Value
-	var v_responses Value
-	var v_state Value
-	var v_turns Value
-	var v_updates Value
-	if len(args) > 0 { v_model = args[0] }
-	_ = v_model
-	if len(args) > 1 { v_path = args[1] }
-	_ = v_path
-	if len(args) > 2 { v_max_steps = args[2] }
-	_ = v_max_steps
-	_ = v_pending
-	_ = v_responses
-	_ = v_state
-	_ = v_turns
-	_ = v_updates
-	v_state = Object()
-	v_pending = Object()
-	v_responses = Object()
-	v_updates = Object()
-	if err := coreSet(v_state, "model", v_model); err != nil { return nil, err }
-	if err := coreSet(v_state, "path", v_path); err != nil { return nil, err }
-	if err := coreSet(v_state, "max_steps", v_max_steps); err != nil { return nil, err }
-	if err := coreSet(v_state, "steps", 0); err != nil { return nil, err }
-	if err := coreSet(v_state, "version", 0); err != nil { return nil, err }
-	if err := coreSet(v_state, "pending", v_pending); err != nil { return nil, err }
-	if err := coreSet(v_state, "responses", v_responses); err != nil { return nil, err }
-	if err := coreSet(v_state, "updates", v_updates); err != nil { return nil, err }
-	if err := coreSet(v_state, "boundary", false); err != nil { return nil, err }
-	if err := coreSet(v_state, "terminal", false); err != nil { return nil, err }
-	v_turns = MutableArray()
-	if err := coreSet(v_state, "turns", v_turns); err != nil { return nil, err }
-	return v_state, nil
-}
-
-func _date_zone_offset_millis_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_date_zone_offset_millis_impl")
-	var v_zone Value
-	var v_millis Value
-	var v_local Value
-	var v_negated Value
-	var v_offset Value
-	var v_parts Value
-	if len(args) > 0 { v_zone = args[0] }
-	_ = v_zone
-	if len(args) > 1 { v_millis = args[1] }
-	_ = v_millis
-	_ = v_local
-	_ = v_negated
-	_ = v_offset
-	_ = v_parts
-	{ v, err := _date_parts_in_zone_impl(v_zone, v_millis); if err != nil { return nil, err }; v_parts = v }
-	{ v, err := _date_utc_ms_impl(v_parts); if err != nil { return nil, err }; v_local = v }
-	v_negated = _core_mul(v_millis, -1)
-	v_offset = _core_add(v_local, v_negated)
-	return v_offset, nil
 }
 
 func _model_call_take_impl(args ...Value) (Value, error) {
@@ -63416,47 +63465,6 @@ func _date_parse_range_impl(args ...Value) (Value, error) {
 	return v_range_millis, nil
 }
 
-func _build_optimizer_request(args ...Value) (Value, error) {
-	axirCoverageMark("_build_optimizer_request")
-	var v_program_kind Value
-	var v_components Value
-	var v_dataset Value
-	var v_options Value
-	var v_trace Value
-	var v_evaluator Value
-	var v_methods Value
-	var v_out Value
-	if len(args) > 0 { v_program_kind = args[0] }
-	_ = v_program_kind
-	if len(args) > 1 { v_components = args[1] }
-	_ = v_components
-	if len(args) > 2 { v_dataset = args[2] }
-	_ = v_dataset
-	if len(args) > 3 { v_options = args[3] }
-	_ = v_options
-	if len(args) > 4 { v_trace = args[4] }
-	_ = v_trace
-	_ = v_evaluator
-	_ = v_methods
-	_ = v_out
-	v_out = Object()
-	if err := coreSet(v_out, "contractVersion", "axir-optimize-contract-v1"); err != nil { return nil, err }
-	if err := coreSet(v_out, "programKind", v_program_kind); err != nil { return nil, err }
-	if err := coreSet(v_out, "components", v_components); err != nil { return nil, err }
-	if err := coreSet(v_out, "dataset", v_dataset); err != nil { return nil, err }
-	if err := coreSet(v_out, "options", v_options); err != nil { return nil, err }
-	if err := coreSet(v_out, "trace", v_trace); err != nil { return nil, err }
-	v_evaluator = Object()
-	v_methods = MutableArray()
-	v_methods = coreAppend(v_methods, "evaluate")
-	if err := coreSet(v_evaluator, "available", true); err != nil { return nil, err }
-	if err := coreSet(v_evaluator, "contractVersion", "axir-optimizer-evaluator-v1"); err != nil { return nil, err }
-	if err := coreSet(v_evaluator, "evidenceContractVersion", "axir-optimizer-evidence-v1"); err != nil { return nil, err }
-	if err := coreSet(v_evaluator, "methods", v_methods); err != nil { return nil, err }
-	if err := coreSet(v_out, "evaluator", v_evaluator); err != nil { return nil, err }
-	return v_out, nil
-}
-
 func chat_session_register_call(args ...Value) (Value, error) {
 	axirCoverageMark("chat_session_register_call")
 	var v_state Value
@@ -63507,6 +63515,71 @@ func chat_session_register_call(args ...Value) (Value, error) {
 	if err := coreSet(v_pending, v_id, v_record); err != nil { return nil, err }
 	if err := coreSet(v_state, "pending", v_pending); err != nil { return nil, err }
 	return true, nil
+}
+
+func _build_optimizer_request(args ...Value) (Value, error) {
+	axirCoverageMark("_build_optimizer_request")
+	var v_program_kind Value
+	var v_components Value
+	var v_dataset Value
+	var v_options Value
+	var v_trace Value
+	var v_evaluator Value
+	var v_methods Value
+	var v_out Value
+	if len(args) > 0 { v_program_kind = args[0] }
+	_ = v_program_kind
+	if len(args) > 1 { v_components = args[1] }
+	_ = v_components
+	if len(args) > 2 { v_dataset = args[2] }
+	_ = v_dataset
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	if len(args) > 4 { v_trace = args[4] }
+	_ = v_trace
+	_ = v_evaluator
+	_ = v_methods
+	_ = v_out
+	v_out = Object()
+	if err := coreSet(v_out, "contractVersion", "axir-optimize-contract-v1"); err != nil { return nil, err }
+	if err := coreSet(v_out, "programKind", v_program_kind); err != nil { return nil, err }
+	if err := coreSet(v_out, "components", v_components); err != nil { return nil, err }
+	if err := coreSet(v_out, "dataset", v_dataset); err != nil { return nil, err }
+	if err := coreSet(v_out, "options", v_options); err != nil { return nil, err }
+	if err := coreSet(v_out, "trace", v_trace); err != nil { return nil, err }
+	v_evaluator = Object()
+	v_methods = MutableArray()
+	v_methods = coreAppend(v_methods, "evaluate")
+	if err := coreSet(v_evaluator, "available", true); err != nil { return nil, err }
+	if err := coreSet(v_evaluator, "contractVersion", "axir-optimizer-evaluator-v1"); err != nil { return nil, err }
+	if err := coreSet(v_evaluator, "evidenceContractVersion", "axir-optimizer-evidence-v1"); err != nil { return nil, err }
+	if err := coreSet(v_evaluator, "methods", v_methods); err != nil { return nil, err }
+	if err := coreSet(v_out, "evaluator", v_evaluator); err != nil { return nil, err }
+	return v_out, nil
+}
+
+func chat_session_result(args ...Value) (Value, error) {
+	axirCoverageMark("chat_session_result")
+	var v_response Value
+	var v_id Value
+	var v_empty Value
+	if len(args) > 0 { v_response = args[0] }
+	_ = v_response
+	if len(args) > 1 { v_id = args[1] }
+	_ = v_id
+	_ = v_empty
+	v_empty = Object()
+	v_response = _core_map_merge(v_response, v_empty)
+	if err := coreSet(v_response, "__session_response_id", v_id); err != nil { return nil, err }
+	return v_response, nil
+}
+
+func _date_range_format_error_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_date_range_format_error_impl")
+	var v_error Value
+	_ = v_error
+	v_error = _core_runtime_error("Invalid range format. Provide a JSON object with \"start\" and \"end\", a two-item array, or an interval using start/end.")
+	return v_error, nil
 }
 
 func _prepare_optimizer_run(args ...Value) (Value, error) {
@@ -63593,30 +63666,6 @@ func _prepare_optimizer_run(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "options", v_request_options); err != nil { return nil, err }
 	if err := coreSet(v_out, "request", v_request); err != nil { return nil, err }
 	return v_out, nil
-}
-
-func chat_session_result(args ...Value) (Value, error) {
-	axirCoverageMark("chat_session_result")
-	var v_response Value
-	var v_id Value
-	var v_empty Value
-	if len(args) > 0 { v_response = args[0] }
-	_ = v_response
-	if len(args) > 1 { v_id = args[1] }
-	_ = v_id
-	_ = v_empty
-	v_empty = Object()
-	v_response = _core_map_merge(v_response, v_empty)
-	if err := coreSet(v_response, "__session_response_id", v_id); err != nil { return nil, err }
-	return v_response, nil
-}
-
-func _date_range_format_error_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_date_range_format_error_impl")
-	var v_error Value
-	_ = v_error
-	v_error = _core_runtime_error("Invalid range format. Provide a JSON object with \"start\" and \"end\", a two-item array, or an interval using start/end.")
-	return v_error, nil
 }
 
 func _stream_field_title_impl(args ...Value) (Value, error) {
@@ -63816,6 +63865,159 @@ func _stream_required_missing_error_impl(args ...Value) (Value, error) {
 	return v_error, nil
 }
 
+func _program_turn_recording_flush(args ...Value) (Value, error) {
+	axirCoverageMark("_program_turn_recording_flush")
+	var v_recording Value
+	var v_call Value
+	var v_calls Value
+	var v_emit_options Value
+	var v_empty_map Value
+	var v_identity Value
+	var v_record Value
+	var v_record_identity Value
+	var v_recorder Value
+	var v_recording_calls Value
+	if len(args) > 0 { v_recording = args[0] }
+	_ = v_recording
+	_ = v_call
+	_ = v_calls
+	_ = v_emit_options
+	_ = v_empty_map
+	_ = v_identity
+	_ = v_record
+	_ = v_record_identity
+	_ = v_recorder
+	_ = v_recording_calls
+	v_recorder = coreGet(v_recording, "recorder", nil)
+	v_recording_calls = coreTypeIs(v_recorder, "object")
+	if coreTruthy(v_recording_calls) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	{ v, err := _model_call_take_impl(v_recorder); if err != nil { return nil, err }; v_calls = v }
+	v_empty_map = Object()
+	v_identity = coreGet(v_recorder, "identity", v_empty_map)
+	v_emit_options = coreGet(v_recording, "emit_options", v_empty_map)
+	for _, v_call = range coreIter(v_calls) {
+		v_record = Object()
+		v_record_identity = _core_map_merge(v_identity, v_empty_map)
+		if err := coreSet(v_record, "identity", v_record_identity); err != nil { return nil, err }
+		v_record = _core_map_merge(v_record, v_call)
+		if _, err := _core_agent_turn_record_emit(v_emit_options, v_record); err != nil { return nil, err }
+	}
+	return nil, nil
+}
+
+func _stream_url_error_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_stream_url_error_impl")
+	var v_field Value
+	var v_value Value
+	var v_error Value
+	var v_is_string Value
+	var v_message Value
+	var v_none Value
+	var v_not_string Value
+	var v_shown Value
+	var v_title Value
+	var v_type_error Value
+	var v_type_message Value
+	var v_valid Value
+	if len(args) > 0 { v_field = args[0] }
+	_ = v_field
+	if len(args) > 1 { v_value = args[1] }
+	_ = v_value
+	_ = v_error
+	_ = v_is_string
+	_ = v_message
+	_ = v_none
+	_ = v_not_string
+	_ = v_shown
+	_ = v_title
+	_ = v_type_error
+	_ = v_type_message
+	_ = v_valid
+	{ v, err := _stream_field_title_impl(v_field); if err != nil { return nil, err }; v_title = v }
+	v_is_string = coreTypeIs(v_value, "string")
+	v_not_string = _core_not(v_is_string)
+	if coreTruthy(v_not_string) {
+		{ v, err := _stream_js_string_impl(v_value); if err != nil { return nil, err }; v_shown = v }
+		v_type_message = _core_string_format("Invalid URL for '{}': URL must be a string. Use a valid URL format (e.g., https://example.com). You provided: {}.", v_title, v_shown)
+		v_type_error = _core_validation_error(v_type_message)
+		return v_type_error, nil
+	} else {
+	// empty
+	}
+	v_valid = _core_url_valid(v_value)
+	if coreTruthy(v_valid) {
+		v_none = _core_none()
+		return v_none, nil
+	} else {
+	// empty
+	}
+	v_message = _core_string_format("Invalid URL for '{}': Invalid URL format. Expected a valid URL like https://example.com. Use a valid URL format (e.g., https://example.com). You provided: {}.", v_title, v_value)
+	v_error = _core_validation_error(v_message)
+	return v_error, nil
+}
+
+func chat_session_step_limit_error(args ...Value) (Value, error) {
+	axirCoverageMark("chat_session_step_limit_error")
+	var v_state Value
+	var v_count Value
+	var v_empty_pending Value
+	var v_error Value
+	var v_ids Value
+	var v_is_running Value
+	var v_message Value
+	var v_no_ids Value
+	var v_pending Value
+	var v_pending_id Value
+	var v_pending_ids Value
+	var v_record Value
+	var v_running Value
+	var v_status Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	_ = v_count
+	_ = v_empty_pending
+	_ = v_error
+	_ = v_ids
+	_ = v_is_running
+	_ = v_message
+	_ = v_no_ids
+	_ = v_pending
+	_ = v_pending_id
+	_ = v_pending_ids
+	_ = v_record
+	_ = v_running
+	_ = v_status
+	v_running = MutableArray()
+	v_empty_pending = Object()
+	v_pending = coreGet(v_state, "pending", v_empty_pending)
+	v_pending_ids = _core_map_keys(v_pending)
+	for _, v_pending_id = range coreIter(v_pending_ids) {
+		v_record = coreGet(v_pending, v_pending_id, nil)
+		v_status = coreGet(v_record, "status", nil)
+		v_is_running = _core_eq(v_status, "running")
+		if coreTruthy(v_is_running) {
+			v_running = coreAppend(v_running, v_pending_id)
+		} else {
+		// empty
+		}
+	}
+	v_count = _core_len(v_running)
+	v_ids = _core_string_join(", ", v_running)
+	v_no_ids = _core_eq(v_ids, "")
+	if coreTruthy(v_no_ids) {
+		v_ids = "none"
+	} else {
+	// empty
+	}
+	v_message = _core_string_format("Chat session failed: Maximum steps reached with unincorporated tool results ({}); unresolved calls: {}", v_count, v_ids)
+	v_error = _core_runtime_error(v_message)
+	return v_error, nil
+}
+
 func _normalize_optimizer_engine_response(args ...Value) (Value, error) {
 	axirCoverageMark("_normalize_optimizer_engine_response")
 	var v_response Value
@@ -63987,159 +64189,6 @@ func _normalize_optimizer_engine_response(args ...Value) (Value, error) {
 	{ v, err := _optimization_changed_components(v_components, v_map); if err != nil { return nil, err }; v_changed = v }
 	if err := coreSet(v_validated, "changedComponents", v_changed); err != nil { return nil, err }
 	return v_validated, nil
-}
-
-func _program_turn_recording_flush(args ...Value) (Value, error) {
-	axirCoverageMark("_program_turn_recording_flush")
-	var v_recording Value
-	var v_call Value
-	var v_calls Value
-	var v_emit_options Value
-	var v_empty_map Value
-	var v_identity Value
-	var v_record Value
-	var v_record_identity Value
-	var v_recorder Value
-	var v_recording_calls Value
-	if len(args) > 0 { v_recording = args[0] }
-	_ = v_recording
-	_ = v_call
-	_ = v_calls
-	_ = v_emit_options
-	_ = v_empty_map
-	_ = v_identity
-	_ = v_record
-	_ = v_record_identity
-	_ = v_recorder
-	_ = v_recording_calls
-	v_recorder = coreGet(v_recording, "recorder", nil)
-	v_recording_calls = coreTypeIs(v_recorder, "object")
-	if coreTruthy(v_recording_calls) {
-	// empty
-	} else {
-		return nil, nil
-	}
-	{ v, err := _model_call_take_impl(v_recorder); if err != nil { return nil, err }; v_calls = v }
-	v_empty_map = Object()
-	v_identity = coreGet(v_recorder, "identity", v_empty_map)
-	v_emit_options = coreGet(v_recording, "emit_options", v_empty_map)
-	for _, v_call = range coreIter(v_calls) {
-		v_record = Object()
-		v_record_identity = _core_map_merge(v_identity, v_empty_map)
-		if err := coreSet(v_record, "identity", v_record_identity); err != nil { return nil, err }
-		v_record = _core_map_merge(v_record, v_call)
-		if _, err := _core_agent_turn_record_emit(v_emit_options, v_record); err != nil { return nil, err }
-	}
-	return nil, nil
-}
-
-func _stream_url_error_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_stream_url_error_impl")
-	var v_field Value
-	var v_value Value
-	var v_error Value
-	var v_is_string Value
-	var v_message Value
-	var v_none Value
-	var v_not_string Value
-	var v_shown Value
-	var v_title Value
-	var v_type_error Value
-	var v_type_message Value
-	var v_valid Value
-	if len(args) > 0 { v_field = args[0] }
-	_ = v_field
-	if len(args) > 1 { v_value = args[1] }
-	_ = v_value
-	_ = v_error
-	_ = v_is_string
-	_ = v_message
-	_ = v_none
-	_ = v_not_string
-	_ = v_shown
-	_ = v_title
-	_ = v_type_error
-	_ = v_type_message
-	_ = v_valid
-	{ v, err := _stream_field_title_impl(v_field); if err != nil { return nil, err }; v_title = v }
-	v_is_string = coreTypeIs(v_value, "string")
-	v_not_string = _core_not(v_is_string)
-	if coreTruthy(v_not_string) {
-		{ v, err := _stream_js_string_impl(v_value); if err != nil { return nil, err }; v_shown = v }
-		v_type_message = _core_string_format("Invalid URL for '{}': URL must be a string. Use a valid URL format (e.g., https://example.com). You provided: {}.", v_title, v_shown)
-		v_type_error = _core_validation_error(v_type_message)
-		return v_type_error, nil
-	} else {
-	// empty
-	}
-	v_valid = _core_url_valid(v_value)
-	if coreTruthy(v_valid) {
-		v_none = _core_none()
-		return v_none, nil
-	} else {
-	// empty
-	}
-	v_message = _core_string_format("Invalid URL for '{}': Invalid URL format. Expected a valid URL like https://example.com. Use a valid URL format (e.g., https://example.com). You provided: {}.", v_title, v_value)
-	v_error = _core_validation_error(v_message)
-	return v_error, nil
-}
-
-func chat_session_step_limit_error(args ...Value) (Value, error) {
-	axirCoverageMark("chat_session_step_limit_error")
-	var v_state Value
-	var v_count Value
-	var v_empty_pending Value
-	var v_error Value
-	var v_ids Value
-	var v_is_running Value
-	var v_message Value
-	var v_no_ids Value
-	var v_pending Value
-	var v_pending_id Value
-	var v_pending_ids Value
-	var v_record Value
-	var v_running Value
-	var v_status Value
-	if len(args) > 0 { v_state = args[0] }
-	_ = v_state
-	_ = v_count
-	_ = v_empty_pending
-	_ = v_error
-	_ = v_ids
-	_ = v_is_running
-	_ = v_message
-	_ = v_no_ids
-	_ = v_pending
-	_ = v_pending_id
-	_ = v_pending_ids
-	_ = v_record
-	_ = v_running
-	_ = v_status
-	v_running = MutableArray()
-	v_empty_pending = Object()
-	v_pending = coreGet(v_state, "pending", v_empty_pending)
-	v_pending_ids = _core_map_keys(v_pending)
-	for _, v_pending_id = range coreIter(v_pending_ids) {
-		v_record = coreGet(v_pending, v_pending_id, nil)
-		v_status = coreGet(v_record, "status", nil)
-		v_is_running = _core_eq(v_status, "running")
-		if coreTruthy(v_is_running) {
-			v_running = coreAppend(v_running, v_pending_id)
-		} else {
-		// empty
-		}
-	}
-	v_count = _core_len(v_running)
-	v_ids = _core_string_join(", ", v_running)
-	v_no_ids = _core_eq(v_ids, "")
-	if coreTruthy(v_no_ids) {
-		v_ids = "none"
-	} else {
-	// empty
-	}
-	v_message = _core_string_format("Chat session failed: Maximum steps reached with unincorporated tool results ({}); unresolved calls: {}", v_count, v_ids)
-	v_error = _core_runtime_error(v_message)
-	return v_error, nil
 }
 
 func _gen_reply_contract(args ...Value) (Value, error) {
@@ -64903,141 +64952,6 @@ func chat_session_has_continuation_work(args ...Value) (Value, error) {
 	return v_work, nil
 }
 
-func _build_optimizer_evidence_batch(args ...Value) (Value, error) {
-	axirCoverageMark("_build_optimizer_evidence_batch")
-	var v_eval_result Value
-	var v_components Value
-	var v_avg Value
-	var v_candidate_map Value
-	var v_component Value
-	var v_count Value
-	var v_empty_list Value
-	var v_empty_map Value
-	var v_entry Value
-	var v_error Value
-	var v_has_error Value
-	var v_id Value
-	var v_items Value
-	var v_out Value
-	var v_output Value
-	var v_outputs Value
-	var v_prediction Value
-	var v_prediction_error Value
-	var v_reflective Value
-	var v_row Value
-	var v_row_error Value
-	var v_rows Value
-	var v_scalar Value
-	var v_score_vectors Value
-	var v_scores Value
-	var v_sum Value
-	var v_trace Value
-	var v_trajectories Value
-	var v_trajectory Value
-	var v_vector Value
-	if len(args) > 0 { v_eval_result = args[0] }
-	_ = v_eval_result
-	if len(args) > 1 { v_components = args[1] }
-	_ = v_components
-	_ = v_avg
-	_ = v_candidate_map
-	_ = v_component
-	_ = v_count
-	_ = v_empty_list
-	_ = v_empty_map
-	_ = v_entry
-	_ = v_error
-	_ = v_has_error
-	_ = v_id
-	_ = v_items
-	_ = v_out
-	_ = v_output
-	_ = v_outputs
-	_ = v_prediction
-	_ = v_prediction_error
-	_ = v_reflective
-	_ = v_row
-	_ = v_row_error
-	_ = v_rows
-	_ = v_scalar
-	_ = v_score_vectors
-	_ = v_scores
-	_ = v_sum
-	_ = v_trace
-	_ = v_trajectories
-	_ = v_trajectory
-	_ = v_vector
-	v_empty_list = MutableArray()
-	v_empty_map = Object()
-	v_rows = coreGet(v_eval_result, "rows", v_empty_list)
-	v_outputs = MutableArray()
-	v_scores = MutableArray()
-	v_score_vectors = MutableArray()
-	v_trajectories = MutableArray()
-	for _, v_row = range coreIter(v_rows) {
-		v_prediction = coreGet(v_row, "prediction", v_empty_map)
-		v_output = coreGet(v_prediction, "output", v_prediction)
-		v_outputs = coreAppend(v_outputs, v_output)
-		v_scalar = coreGet(v_row, "scalar", 0)
-		v_scores = coreAppend(v_scores, v_scalar)
-		v_vector = coreGet(v_row, "scores", v_empty_map)
-		v_score_vectors = coreAppend(v_score_vectors, v_vector)
-		v_trajectory = Object()
-		v_trace = coreGet(v_row, "trace", nil)
-		if err := coreSet(v_trajectory, "trace", v_trace); err != nil { return nil, err }
-		if err := coreSet(v_trajectory, "output", v_output); err != nil { return nil, err }
-		v_row_error = coreGet(v_row, "error", nil)
-		v_prediction_error = coreGet(v_prediction, "error", v_row_error)
-		v_has_error = _core_is_not_none(v_prediction_error)
-		if coreTruthy(v_has_error) {
-			if err := coreSet(v_trajectory, "error", v_prediction_error); err != nil { return nil, err }
-		} else {
-		// empty
-		}
-		v_trajectories = coreAppend(v_trajectories, v_trajectory)
-	}
-	v_reflective = Object()
-	for _, v_component = range coreIter(v_components) {
-		v_id = coreGet(v_component, "id", "")
-		v_items = MutableArray()
-		for _, v_row = range coreIter(v_rows) {
-			v_entry = Object()
-			v_prediction = coreGet(v_row, "prediction", v_empty_map)
-			v_output = coreGet(v_prediction, "output", v_prediction)
-			v_scalar = coreGet(v_row, "scalar", 0)
-			v_trace = coreGet(v_row, "trace", nil)
-			if err := coreSet(v_entry, "score", v_scalar); err != nil { return nil, err }
-			if err := coreSet(v_entry, "output", v_output); err != nil { return nil, err }
-			if err := coreSet(v_entry, "trace", v_trace); err != nil { return nil, err }
-			v_error = coreGet(v_row, "error", nil)
-			v_has_error = _core_is_not_none(v_error)
-			if coreTruthy(v_has_error) {
-				if err := coreSet(v_entry, "error", v_error); err != nil { return nil, err }
-			} else {
-			// empty
-			}
-			v_items = coreAppend(v_items, v_entry)
-		}
-		if err := coreSet(v_reflective, v_id, v_items); err != nil { return nil, err }
-	}
-	v_out = Object()
-	if err := coreSet(v_out, "contractVersion", "axir-optimizer-evidence-v1"); err != nil { return nil, err }
-	v_candidate_map = coreGet(v_eval_result, "candidateMap", v_empty_map)
-	if err := coreSet(v_out, "candidateMap", v_candidate_map); err != nil { return nil, err }
-	if err := coreSet(v_out, "outputs", v_outputs); err != nil { return nil, err }
-	if err := coreSet(v_out, "scores", v_scores); err != nil { return nil, err }
-	if err := coreSet(v_out, "scoreVectors", v_score_vectors); err != nil { return nil, err }
-	if err := coreSet(v_out, "trajectories", v_trajectories); err != nil { return nil, err }
-	v_avg = coreGet(v_eval_result, "avg", 0)
-	v_sum = coreGet(v_eval_result, "sum", 0)
-	v_count = coreGet(v_eval_result, "count", 0)
-	if err := coreSet(v_out, "avg", v_avg); err != nil { return nil, err }
-	if err := coreSet(v_out, "sum", v_sum); err != nil { return nil, err }
-	if err := coreSet(v_out, "count", v_count); err != nil { return nil, err }
-	if err := coreSet(v_out, "reflectiveDataset", v_reflective); err != nil { return nil, err }
-	return v_out, nil
-}
-
 func _date_delimiter_split_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_date_delimiter_split_impl")
 	var v_text Value
@@ -65227,6 +65141,141 @@ func chat_session_normalize_call(args ...Value) (Value, error) {
 	if err := coreSet(v_call, "name", v_name); err != nil { return nil, err }
 	if err := coreSet(v_call, "params", v_params); err != nil { return nil, err }
 	return v_call, nil
+}
+
+func _build_optimizer_evidence_batch(args ...Value) (Value, error) {
+	axirCoverageMark("_build_optimizer_evidence_batch")
+	var v_eval_result Value
+	var v_components Value
+	var v_avg Value
+	var v_candidate_map Value
+	var v_component Value
+	var v_count Value
+	var v_empty_list Value
+	var v_empty_map Value
+	var v_entry Value
+	var v_error Value
+	var v_has_error Value
+	var v_id Value
+	var v_items Value
+	var v_out Value
+	var v_output Value
+	var v_outputs Value
+	var v_prediction Value
+	var v_prediction_error Value
+	var v_reflective Value
+	var v_row Value
+	var v_row_error Value
+	var v_rows Value
+	var v_scalar Value
+	var v_score_vectors Value
+	var v_scores Value
+	var v_sum Value
+	var v_trace Value
+	var v_trajectories Value
+	var v_trajectory Value
+	var v_vector Value
+	if len(args) > 0 { v_eval_result = args[0] }
+	_ = v_eval_result
+	if len(args) > 1 { v_components = args[1] }
+	_ = v_components
+	_ = v_avg
+	_ = v_candidate_map
+	_ = v_component
+	_ = v_count
+	_ = v_empty_list
+	_ = v_empty_map
+	_ = v_entry
+	_ = v_error
+	_ = v_has_error
+	_ = v_id
+	_ = v_items
+	_ = v_out
+	_ = v_output
+	_ = v_outputs
+	_ = v_prediction
+	_ = v_prediction_error
+	_ = v_reflective
+	_ = v_row
+	_ = v_row_error
+	_ = v_rows
+	_ = v_scalar
+	_ = v_score_vectors
+	_ = v_scores
+	_ = v_sum
+	_ = v_trace
+	_ = v_trajectories
+	_ = v_trajectory
+	_ = v_vector
+	v_empty_list = MutableArray()
+	v_empty_map = Object()
+	v_rows = coreGet(v_eval_result, "rows", v_empty_list)
+	v_outputs = MutableArray()
+	v_scores = MutableArray()
+	v_score_vectors = MutableArray()
+	v_trajectories = MutableArray()
+	for _, v_row = range coreIter(v_rows) {
+		v_prediction = coreGet(v_row, "prediction", v_empty_map)
+		v_output = coreGet(v_prediction, "output", v_prediction)
+		v_outputs = coreAppend(v_outputs, v_output)
+		v_scalar = coreGet(v_row, "scalar", 0)
+		v_scores = coreAppend(v_scores, v_scalar)
+		v_vector = coreGet(v_row, "scores", v_empty_map)
+		v_score_vectors = coreAppend(v_score_vectors, v_vector)
+		v_trajectory = Object()
+		v_trace = coreGet(v_row, "trace", nil)
+		if err := coreSet(v_trajectory, "trace", v_trace); err != nil { return nil, err }
+		if err := coreSet(v_trajectory, "output", v_output); err != nil { return nil, err }
+		v_row_error = coreGet(v_row, "error", nil)
+		v_prediction_error = coreGet(v_prediction, "error", v_row_error)
+		v_has_error = _core_is_not_none(v_prediction_error)
+		if coreTruthy(v_has_error) {
+			if err := coreSet(v_trajectory, "error", v_prediction_error); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_trajectories = coreAppend(v_trajectories, v_trajectory)
+	}
+	v_reflective = Object()
+	for _, v_component = range coreIter(v_components) {
+		v_id = coreGet(v_component, "id", "")
+		v_items = MutableArray()
+		for _, v_row = range coreIter(v_rows) {
+			v_entry = Object()
+			v_prediction = coreGet(v_row, "prediction", v_empty_map)
+			v_output = coreGet(v_prediction, "output", v_prediction)
+			v_scalar = coreGet(v_row, "scalar", 0)
+			v_trace = coreGet(v_row, "trace", nil)
+			if err := coreSet(v_entry, "score", v_scalar); err != nil { return nil, err }
+			if err := coreSet(v_entry, "output", v_output); err != nil { return nil, err }
+			if err := coreSet(v_entry, "trace", v_trace); err != nil { return nil, err }
+			v_error = coreGet(v_row, "error", nil)
+			v_has_error = _core_is_not_none(v_error)
+			if coreTruthy(v_has_error) {
+				if err := coreSet(v_entry, "error", v_error); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			v_items = coreAppend(v_items, v_entry)
+		}
+		if err := coreSet(v_reflective, v_id, v_items); err != nil { return nil, err }
+	}
+	v_out = Object()
+	if err := coreSet(v_out, "contractVersion", "axir-optimizer-evidence-v1"); err != nil { return nil, err }
+	v_candidate_map = coreGet(v_eval_result, "candidateMap", v_empty_map)
+	if err := coreSet(v_out, "candidateMap", v_candidate_map); err != nil { return nil, err }
+	if err := coreSet(v_out, "outputs", v_outputs); err != nil { return nil, err }
+	if err := coreSet(v_out, "scores", v_scores); err != nil { return nil, err }
+	if err := coreSet(v_out, "scoreVectors", v_score_vectors); err != nil { return nil, err }
+	if err := coreSet(v_out, "trajectories", v_trajectories); err != nil { return nil, err }
+	v_avg = coreGet(v_eval_result, "avg", 0)
+	v_sum = coreGet(v_eval_result, "sum", 0)
+	v_count = coreGet(v_eval_result, "count", 0)
+	if err := coreSet(v_out, "avg", v_avg); err != nil { return nil, err }
+	if err := coreSet(v_out, "sum", v_sum); err != nil { return nil, err }
+	if err := coreSet(v_out, "count", v_count); err != nil { return nil, err }
+	if err := coreSet(v_out, "reflectiveDataset", v_reflective); err != nil { return nil, err }
+	return v_out, nil
 }
 
 func chat_session_defer_final_call(args ...Value) (Value, error) {
@@ -65630,41 +65679,6 @@ func chat_session_complete_response(args ...Value) (Value, error) {
 	return true, nil
 }
 
-func _ace_estimate_token_count(args ...Value) (Value, error) {
-	axirCoverageMark("_ace_estimate_token_count")
-	var v_text Value
-	var v_done Value
-	var v_len Value
-	var v_remaining Value
-	var v_remaining_next Value
-	var v_tokens Value
-	var v_tokens_next Value
-	if len(args) > 0 { v_text = args[0] }
-	_ = v_text
-	_ = v_done
-	_ = v_len
-	_ = v_remaining
-	_ = v_remaining_next
-	_ = v_tokens
-	_ = v_tokens_next
-	v_len = _core_len(v_text)
-	v_tokens = 0
-	v_remaining = v_len
-	for {
-		v_done = _core_lte(v_remaining, 0)
-		if coreTruthy(v_done) {
-			break
-		} else {
-		// empty
-		}
-		v_tokens_next = _core_add(v_tokens, 1)
-		v_tokens = v_tokens_next
-		v_remaining_next = _core_add(v_remaining, -4)
-		v_remaining = v_remaining_next
-	}
-	return v_tokens, nil
-}
-
 func _date_range_keyword_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_date_range_keyword_impl")
 	var v_units Value
@@ -65768,6 +65782,41 @@ func _date_range_keyword_impl(args ...Value) (Value, error) {
 		}
 	}
 	return 0, nil
+}
+
+func _ace_estimate_token_count(args ...Value) (Value, error) {
+	axirCoverageMark("_ace_estimate_token_count")
+	var v_text Value
+	var v_done Value
+	var v_len Value
+	var v_remaining Value
+	var v_remaining_next Value
+	var v_tokens Value
+	var v_tokens_next Value
+	if len(args) > 0 { v_text = args[0] }
+	_ = v_text
+	_ = v_done
+	_ = v_len
+	_ = v_remaining
+	_ = v_remaining_next
+	_ = v_tokens
+	_ = v_tokens_next
+	v_len = _core_len(v_text)
+	v_tokens = 0
+	v_remaining = v_len
+	for {
+		v_done = _core_lte(v_remaining, 0)
+		if coreTruthy(v_done) {
+			break
+		} else {
+		// empty
+		}
+		v_tokens_next = _core_add(v_tokens, 1)
+		v_tokens = v_tokens_next
+		v_remaining_next = _core_add(v_remaining, -4)
+		v_remaining = v_remaining_next
+	}
+	return v_tokens, nil
 }
 
 func _ace_recompute_playbook_stats(args ...Value) (Value, error) {
@@ -66023,42 +66072,6 @@ func _date_strip_code_fence_impl(args ...Value) (Value, error) {
 	return v_stripped, nil
 }
 
-func _ace_empty_playbook(args ...Value) (Value, error) {
-	axirCoverageMark("_ace_empty_playbook")
-	var v_description Value
-	var v_now Value
-	var v_has_description Value
-	var v_out Value
-	var v_sections Value
-	var v_stats Value
-	if len(args) > 0 { v_description = args[0] }
-	_ = v_description
-	if len(args) > 1 { v_now = args[1] }
-	_ = v_now
-	_ = v_has_description
-	_ = v_out
-	_ = v_sections
-	_ = v_stats
-	v_out = Object()
-	if err := coreSet(v_out, "version", 1); err != nil { return nil, err }
-	v_sections = Object()
-	if err := coreSet(v_out, "sections", v_sections); err != nil { return nil, err }
-	v_stats = Object()
-	if err := coreSet(v_stats, "bulletCount", 0); err != nil { return nil, err }
-	if err := coreSet(v_stats, "helpfulCount", 0); err != nil { return nil, err }
-	if err := coreSet(v_stats, "harmfulCount", 0); err != nil { return nil, err }
-	if err := coreSet(v_stats, "tokenEstimate", 0); err != nil { return nil, err }
-	if err := coreSet(v_out, "stats", v_stats); err != nil { return nil, err }
-	if err := coreSet(v_out, "updatedAt", v_now); err != nil { return nil, err }
-	v_has_description = _core_truthy(v_description)
-	if coreTruthy(v_has_description) {
-		if err := coreSet(v_out, "description", v_description); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	return v_out, nil
-}
-
 func chat_session_native_update(args ...Value) (Value, error) {
 	axirCoverageMark("chat_session_native_update")
 	var v_state Value
@@ -66162,133 +66175,40 @@ func _forward_impl(args ...Value) (Value, error) {
 	return v_output, nil
 }
 
-func _ace_render_playbook(args ...Value) (Value, error) {
-	axirCoverageMark("_ace_render_playbook")
-	var v_playbook Value
-	var v_block Value
-	var v_block_empty Value
-	var v_block_with_body Value
-	var v_body Value
-	var v_bullet Value
-	var v_bullet_count Value
-	var v_bullet_lines Value
-	var v_bullets Value
-	var v_combined Value
-	var v_content Value
+func _ace_empty_playbook(args ...Value) (Value, error) {
+	axirCoverageMark("_ace_empty_playbook")
 	var v_description Value
-	var v_empty_list Value
-	var v_empty_map Value
-	var v_empty_playbook Value
-	var v_has_body Value
-	var v_has_bullets Value
+	var v_now Value
 	var v_has_description Value
-	var v_header Value
-	var v_header_with_description Value
-	var v_id Value
-	var v_joined_sections Value
-	var v_line Value
-	var v_next_bullet_count Value
-	var v_no_bullets Value
-	var v_no_description Value
-	var v_result Value
-	var v_section_blocks Value
-	var v_section_bullets Value
-	var v_section_count Value
-	var v_section_name Value
-	var v_section_names Value
+	var v_out Value
 	var v_sections Value
-	var v_trimmed_description Value
-	if len(args) > 0 { v_playbook = args[0] }
-	_ = v_playbook
-	_ = v_block
-	_ = v_block_empty
-	_ = v_block_with_body
-	_ = v_body
-	_ = v_bullet
-	_ = v_bullet_count
-	_ = v_bullet_lines
-	_ = v_bullets
-	_ = v_combined
-	_ = v_content
+	var v_stats Value
+	if len(args) > 0 { v_description = args[0] }
 	_ = v_description
-	_ = v_empty_list
-	_ = v_empty_map
-	_ = v_empty_playbook
-	_ = v_has_body
-	_ = v_has_bullets
+	if len(args) > 1 { v_now = args[1] }
+	_ = v_now
 	_ = v_has_description
-	_ = v_header
-	_ = v_header_with_description
-	_ = v_id
-	_ = v_joined_sections
-	_ = v_line
-	_ = v_next_bullet_count
-	_ = v_no_bullets
-	_ = v_no_description
-	_ = v_result
-	_ = v_section_blocks
-	_ = v_section_bullets
-	_ = v_section_count
-	_ = v_section_name
-	_ = v_section_names
+	_ = v_out
 	_ = v_sections
-	_ = v_trimmed_description
-	v_empty_map = Object()
-	v_empty_list = MutableArray()
-	v_description = coreGet(v_playbook, "description", nil)
+	_ = v_stats
+	v_out = Object()
+	if err := coreSet(v_out, "version", 1); err != nil { return nil, err }
+	v_sections = Object()
+	if err := coreSet(v_out, "sections", v_sections); err != nil { return nil, err }
+	v_stats = Object()
+	if err := coreSet(v_stats, "bulletCount", 0); err != nil { return nil, err }
+	if err := coreSet(v_stats, "helpfulCount", 0); err != nil { return nil, err }
+	if err := coreSet(v_stats, "harmfulCount", 0); err != nil { return nil, err }
+	if err := coreSet(v_stats, "tokenEstimate", 0); err != nil { return nil, err }
+	if err := coreSet(v_out, "stats", v_stats); err != nil { return nil, err }
+	if err := coreSet(v_out, "updatedAt", v_now); err != nil { return nil, err }
 	v_has_description = _core_truthy(v_description)
-	v_sections = coreGet(v_playbook, "sections", v_empty_map)
-	v_section_names = _core_map_keys(v_sections)
-	v_bullet_count = 0
-	for _, v_section_name = range coreIter(v_section_names) {
-		v_section_bullets = coreGet(v_sections, v_section_name, v_empty_list)
-		v_section_count = _core_len(v_section_bullets)
-		v_next_bullet_count = _core_add(v_bullet_count, v_section_count)
-		v_bullet_count = v_next_bullet_count
-	}
-	v_has_bullets = _core_gt(v_bullet_count, 0)
-	v_no_bullets = _core_not(v_has_bullets)
-	v_no_description = _core_not(v_has_description)
-	v_empty_playbook = _core_and(v_no_bullets, v_no_description)
-	if coreTruthy(v_empty_playbook) {
-		return "", nil
-	} else {
-	// empty
-	}
-	v_header = "## Context Playbook\n"
 	if coreTruthy(v_has_description) {
-		v_trimmed_description = coreStringTrim(v_description)
-		v_header_with_description = _core_string_format("## Context Playbook\n{}\n", v_trimmed_description)
-		v_header = v_header_with_description
+		if err := coreSet(v_out, "description", v_description); err != nil { return nil, err }
 	} else {
 	// empty
 	}
-	v_section_blocks = MutableArray()
-	for _, v_section_name = range coreIter(v_section_names) {
-		v_bullets = coreGet(v_sections, v_section_name, nil)
-		v_bullet_lines = MutableArray()
-		for _, v_bullet = range coreIter(v_bullets) {
-			v_id = coreGet(v_bullet, "id", "")
-			v_content = coreGet(v_bullet, "content", "")
-			v_line = _core_string_format("- [{}] {}", v_id, v_content)
-			v_bullet_lines = coreAppend(v_bullet_lines, v_line)
-		}
-		v_body = _core_string_join("\n", v_bullet_lines)
-		v_has_body = _core_ne(v_body, "")
-		v_block = ""
-		if coreTruthy(v_has_body) {
-			v_block_with_body = _core_string_format("### {}\n{}", v_section_name, v_body)
-			v_block = v_block_with_body
-		} else {
-			v_block_empty = _core_string_format("### {}\n_(empty)_", v_section_name)
-			v_block = v_block_empty
-		}
-		v_section_blocks = coreAppend(v_section_blocks, v_block)
-	}
-	v_joined_sections = _core_string_join("\n\n", v_section_blocks)
-	v_combined = _core_string_format("{}\n{}", v_header, v_joined_sections)
-	v_result = coreStringTrim(v_combined)
-	return v_result, nil
+	return v_out, nil
 }
 
 func _stream_field_value_impl(args ...Value) (Value, error) {
@@ -66762,6 +66682,135 @@ func _date_string_mode_impl(args ...Value) (Value, error) {
 	// empty
 	}
 	return "codepoint", nil
+}
+
+func _ace_render_playbook(args ...Value) (Value, error) {
+	axirCoverageMark("_ace_render_playbook")
+	var v_playbook Value
+	var v_block Value
+	var v_block_empty Value
+	var v_block_with_body Value
+	var v_body Value
+	var v_bullet Value
+	var v_bullet_count Value
+	var v_bullet_lines Value
+	var v_bullets Value
+	var v_combined Value
+	var v_content Value
+	var v_description Value
+	var v_empty_list Value
+	var v_empty_map Value
+	var v_empty_playbook Value
+	var v_has_body Value
+	var v_has_bullets Value
+	var v_has_description Value
+	var v_header Value
+	var v_header_with_description Value
+	var v_id Value
+	var v_joined_sections Value
+	var v_line Value
+	var v_next_bullet_count Value
+	var v_no_bullets Value
+	var v_no_description Value
+	var v_result Value
+	var v_section_blocks Value
+	var v_section_bullets Value
+	var v_section_count Value
+	var v_section_name Value
+	var v_section_names Value
+	var v_sections Value
+	var v_trimmed_description Value
+	if len(args) > 0 { v_playbook = args[0] }
+	_ = v_playbook
+	_ = v_block
+	_ = v_block_empty
+	_ = v_block_with_body
+	_ = v_body
+	_ = v_bullet
+	_ = v_bullet_count
+	_ = v_bullet_lines
+	_ = v_bullets
+	_ = v_combined
+	_ = v_content
+	_ = v_description
+	_ = v_empty_list
+	_ = v_empty_map
+	_ = v_empty_playbook
+	_ = v_has_body
+	_ = v_has_bullets
+	_ = v_has_description
+	_ = v_header
+	_ = v_header_with_description
+	_ = v_id
+	_ = v_joined_sections
+	_ = v_line
+	_ = v_next_bullet_count
+	_ = v_no_bullets
+	_ = v_no_description
+	_ = v_result
+	_ = v_section_blocks
+	_ = v_section_bullets
+	_ = v_section_count
+	_ = v_section_name
+	_ = v_section_names
+	_ = v_sections
+	_ = v_trimmed_description
+	v_empty_map = Object()
+	v_empty_list = MutableArray()
+	v_description = coreGet(v_playbook, "description", nil)
+	v_has_description = _core_truthy(v_description)
+	v_sections = coreGet(v_playbook, "sections", v_empty_map)
+	v_section_names = _core_map_keys(v_sections)
+	v_bullet_count = 0
+	for _, v_section_name = range coreIter(v_section_names) {
+		v_section_bullets = coreGet(v_sections, v_section_name, v_empty_list)
+		v_section_count = _core_len(v_section_bullets)
+		v_next_bullet_count = _core_add(v_bullet_count, v_section_count)
+		v_bullet_count = v_next_bullet_count
+	}
+	v_has_bullets = _core_gt(v_bullet_count, 0)
+	v_no_bullets = _core_not(v_has_bullets)
+	v_no_description = _core_not(v_has_description)
+	v_empty_playbook = _core_and(v_no_bullets, v_no_description)
+	if coreTruthy(v_empty_playbook) {
+		return "", nil
+	} else {
+	// empty
+	}
+	v_header = "## Context Playbook\n"
+	if coreTruthy(v_has_description) {
+		v_trimmed_description = coreStringTrim(v_description)
+		v_header_with_description = _core_string_format("## Context Playbook\n{}\n", v_trimmed_description)
+		v_header = v_header_with_description
+	} else {
+	// empty
+	}
+	v_section_blocks = MutableArray()
+	for _, v_section_name = range coreIter(v_section_names) {
+		v_bullets = coreGet(v_sections, v_section_name, nil)
+		v_bullet_lines = MutableArray()
+		for _, v_bullet = range coreIter(v_bullets) {
+			v_id = coreGet(v_bullet, "id", "")
+			v_content = coreGet(v_bullet, "content", "")
+			v_line = _core_string_format("- [{}] {}", v_id, v_content)
+			v_bullet_lines = coreAppend(v_bullet_lines, v_line)
+		}
+		v_body = _core_string_join("\n", v_bullet_lines)
+		v_has_body = _core_ne(v_body, "")
+		v_block = ""
+		if coreTruthy(v_has_body) {
+			v_block_with_body = _core_string_format("### {}\n{}", v_section_name, v_body)
+			v_block = v_block_with_body
+		} else {
+			v_block_empty = _core_string_format("### {}\n_(empty)_", v_section_name)
+			v_block = v_block_empty
+		}
+		v_section_blocks = coreAppend(v_section_blocks, v_block)
+	}
+	v_joined_sections = _core_string_join("\n\n", v_section_blocks)
+	v_combined = _core_string_format("{}\n{}", v_header, v_joined_sections)
+	v_result = coreStringTrim(v_combined)
+	return v_result, nil
 }
 
 func _forward_run_impl(args ...Value) (Value, error) {
@@ -68082,6 +68131,59 @@ func _date_js_trim_impl(args ...Value) (Value, error) {
 	return v_trimmed, nil
 }
 
+func _date_trim_bounds_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_date_trim_bounds_impl")
+	var v_units Value
+	var v_start Value
+	var v_end Value
+	var v_before Value
+	var v_bounds Value
+	var v_empty Value
+	var v_first Value
+	var v_kept Value
+	var v_last Value
+	var v_space Value
+	var v_unit Value
+	if len(args) > 0 { v_units = args[0] }
+	_ = v_units
+	if len(args) > 1 { v_start = args[1] }
+	_ = v_start
+	if len(args) > 2 { v_end = args[2] }
+	_ = v_end
+	_ = v_before
+	_ = v_bounds
+	_ = v_empty
+	_ = v_first
+	_ = v_kept
+	_ = v_last
+	_ = v_space
+	_ = v_unit
+	{ v, err := _date_skip_space_impl(v_units, v_start, v_end); if err != nil { return nil, err }; v_first = v }
+	v_last = v_end
+	for {
+		v_empty = _core_lte(v_last, v_first)
+		if coreTruthy(v_empty) {
+			break
+		} else {
+		// empty
+		}
+		v_before = _core_add(v_last, -1)
+		v_unit = coreGet(v_units, v_before, 0)
+		{ v, err := _date_space_impl(v_unit); if err != nil { return nil, err }; v_space = v }
+		v_kept = _core_not(v_space)
+		if coreTruthy(v_kept) {
+			break
+		} else {
+		// empty
+		}
+		v_last = v_before
+	}
+	v_bounds = Object()
+	if err := coreSet(v_bounds, "start", v_first); err != nil { return nil, err }
+	if err := coreSet(v_bounds, "end", v_last); err != nil { return nil, err }
+	return v_bounds, nil
+}
+
 func _ace_dedupe_playbook(args ...Value) (Value, error) {
 	axirCoverageMark("_ace_dedupe_playbook")
 	var v_playbook Value
@@ -68163,59 +68265,6 @@ func _ace_dedupe_playbook(args ...Value) (Value, error) {
 	if err := coreSet(v_playbook, "sections", v_sections); err != nil { return nil, err }
 	{ v, err := _ace_recompute_playbook_stats(v_playbook); if err != nil { return nil, err }; v_recomputed = v }
 	return v_recomputed, nil
-}
-
-func _date_trim_bounds_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_date_trim_bounds_impl")
-	var v_units Value
-	var v_start Value
-	var v_end Value
-	var v_before Value
-	var v_bounds Value
-	var v_empty Value
-	var v_first Value
-	var v_kept Value
-	var v_last Value
-	var v_space Value
-	var v_unit Value
-	if len(args) > 0 { v_units = args[0] }
-	_ = v_units
-	if len(args) > 1 { v_start = args[1] }
-	_ = v_start
-	if len(args) > 2 { v_end = args[2] }
-	_ = v_end
-	_ = v_before
-	_ = v_bounds
-	_ = v_empty
-	_ = v_first
-	_ = v_kept
-	_ = v_last
-	_ = v_space
-	_ = v_unit
-	{ v, err := _date_skip_space_impl(v_units, v_start, v_end); if err != nil { return nil, err }; v_first = v }
-	v_last = v_end
-	for {
-		v_empty = _core_lte(v_last, v_first)
-		if coreTruthy(v_empty) {
-			break
-		} else {
-		// empty
-		}
-		v_before = _core_add(v_last, -1)
-		v_unit = coreGet(v_units, v_before, 0)
-		{ v, err := _date_space_impl(v_unit); if err != nil { return nil, err }; v_space = v }
-		v_kept = _core_not(v_space)
-		if coreTruthy(v_kept) {
-			break
-		} else {
-		// empty
-		}
-		v_last = v_before
-	}
-	v_bounds = Object()
-	if err := coreSet(v_bounds, "start", v_first); err != nil { return nil, err }
-	if err := coreSet(v_bounds, "end", v_last); err != nil { return nil, err }
-	return v_bounds, nil
 }
 
 func _date_skip_space_impl(args ...Value) (Value, error) {
@@ -68376,6 +68425,75 @@ func chat_session_boundary_action(args ...Value) (Value, error) {
 		if err := coreSet(v_action, "type", "validate"); err != nil { return nil, err }
 	}
 	return v_action, nil
+}
+
+func _date_space_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_date_space_impl")
+	var v_unit Value
+	var v_blank Value
+	var v_byte_order Value
+	var v_control Value
+	var v_en_high Value
+	var v_en_low Value
+	var v_ideographic Value
+	var v_line_separator Value
+	var v_math_space Value
+	var v_narrow Value
+	var v_no_break Value
+	var v_ogham Value
+	var v_paragraph_separator Value
+	var v_space Value
+	var v_tab_high Value
+	var v_tab_low Value
+	var v_typographic Value
+	if len(args) > 0 { v_unit = args[0] }
+	_ = v_unit
+	_ = v_blank
+	_ = v_byte_order
+	_ = v_control
+	_ = v_en_high
+	_ = v_en_low
+	_ = v_ideographic
+	_ = v_line_separator
+	_ = v_math_space
+	_ = v_narrow
+	_ = v_no_break
+	_ = v_ogham
+	_ = v_paragraph_separator
+	_ = v_space
+	_ = v_tab_high
+	_ = v_tab_low
+	_ = v_typographic
+	v_tab_low = _core_gte(v_unit, 9)
+	v_tab_high = _core_lte(v_unit, 13)
+	v_control = _core_and(v_tab_low, v_tab_high)
+	if coreTruthy(v_control) {
+		return true, nil
+	} else {
+	// empty
+	}
+	v_space = _core_eq(v_unit, 32)
+	v_no_break = _core_eq(v_unit, 160)
+	v_ogham = _core_eq(v_unit, 5760)
+	v_en_low = _core_gte(v_unit, 8192)
+	v_en_high = _core_lte(v_unit, 8202)
+	v_typographic = _core_and(v_en_low, v_en_high)
+	v_line_separator = _core_eq(v_unit, 8232)
+	v_paragraph_separator = _core_eq(v_unit, 8233)
+	v_narrow = _core_eq(v_unit, 8239)
+	v_math_space = _core_eq(v_unit, 8287)
+	v_ideographic = _core_eq(v_unit, 12288)
+	v_byte_order = _core_eq(v_unit, 65279)
+	v_blank = _core_or(v_space, v_no_break)
+	v_blank = _core_or(v_blank, v_ogham)
+	v_blank = _core_or(v_blank, v_typographic)
+	v_blank = _core_or(v_blank, v_line_separator)
+	v_blank = _core_or(v_blank, v_paragraph_separator)
+	v_blank = _core_or(v_blank, v_narrow)
+	v_blank = _core_or(v_blank, v_math_space)
+	v_blank = _core_or(v_blank, v_ideographic)
+	v_blank = _core_or(v_blank, v_byte_order)
+	return v_blank, nil
 }
 
 func _ace_prune_section_for_addition(args ...Value) (Value, error) {
@@ -68539,75 +68657,6 @@ func _ace_prune_section_for_addition(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "pruned", v_null_pruned); err != nil { return nil, err }
 	if err := coreSet(v_out, "section", v_section); err != nil { return nil, err }
 	return v_out, nil
-}
-
-func _date_space_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_date_space_impl")
-	var v_unit Value
-	var v_blank Value
-	var v_byte_order Value
-	var v_control Value
-	var v_en_high Value
-	var v_en_low Value
-	var v_ideographic Value
-	var v_line_separator Value
-	var v_math_space Value
-	var v_narrow Value
-	var v_no_break Value
-	var v_ogham Value
-	var v_paragraph_separator Value
-	var v_space Value
-	var v_tab_high Value
-	var v_tab_low Value
-	var v_typographic Value
-	if len(args) > 0 { v_unit = args[0] }
-	_ = v_unit
-	_ = v_blank
-	_ = v_byte_order
-	_ = v_control
-	_ = v_en_high
-	_ = v_en_low
-	_ = v_ideographic
-	_ = v_line_separator
-	_ = v_math_space
-	_ = v_narrow
-	_ = v_no_break
-	_ = v_ogham
-	_ = v_paragraph_separator
-	_ = v_space
-	_ = v_tab_high
-	_ = v_tab_low
-	_ = v_typographic
-	v_tab_low = _core_gte(v_unit, 9)
-	v_tab_high = _core_lte(v_unit, 13)
-	v_control = _core_and(v_tab_low, v_tab_high)
-	if coreTruthy(v_control) {
-		return true, nil
-	} else {
-	// empty
-	}
-	v_space = _core_eq(v_unit, 32)
-	v_no_break = _core_eq(v_unit, 160)
-	v_ogham = _core_eq(v_unit, 5760)
-	v_en_low = _core_gte(v_unit, 8192)
-	v_en_high = _core_lte(v_unit, 8202)
-	v_typographic = _core_and(v_en_low, v_en_high)
-	v_line_separator = _core_eq(v_unit, 8232)
-	v_paragraph_separator = _core_eq(v_unit, 8233)
-	v_narrow = _core_eq(v_unit, 8239)
-	v_math_space = _core_eq(v_unit, 8287)
-	v_ideographic = _core_eq(v_unit, 12288)
-	v_byte_order = _core_eq(v_unit, 65279)
-	v_blank = _core_or(v_space, v_no_break)
-	v_blank = _core_or(v_blank, v_ogham)
-	v_blank = _core_or(v_blank, v_typographic)
-	v_blank = _core_or(v_blank, v_line_separator)
-	v_blank = _core_or(v_blank, v_paragraph_separator)
-	v_blank = _core_or(v_blank, v_narrow)
-	v_blank = _core_or(v_blank, v_math_space)
-	v_blank = _core_or(v_blank, v_ideographic)
-	v_blank = _core_or(v_blank, v_byte_order)
-	return v_blank, nil
 }
 
 func _stream_text_state_impl(args ...Value) (Value, error) {
@@ -68830,361 +68879,6 @@ func chat_session_queue_update(args ...Value) (Value, error) {
 	if err := coreSet(v_state, "updates", v_updates); err != nil { return nil, err }
 	if err := coreSet(v_state, "needs_continuation", true); err != nil { return nil, err }
 	return true, nil
-}
-
-func _ace_apply_curator_operations(args ...Value) (Value, error) {
-	axirCoverageMark("_ace_apply_curator_operations")
-	var v_playbook Value
-	var v_operations Value
-	var v_options Value
-	var v_now Value
-	var v_allow_dynamic Value
-	var v_at_capacity Value
-	var v_at_capacity_raw Value
-	var v_auto_removed Value
-	var v_bullet Value
-	var v_bullet_id Value
-	var v_bullet_id_prefix Value
-	var v_bullet_id_update Value
-	var v_bullet_match Value
-	var v_bullet_metadata Value
-	var v_bullet_remove_match Value
-	var v_candidate_bullet_id Value
-	var v_content Value
-	var v_content_is_string Value
-	var v_did_remove Value
-	var v_empty_list Value
-	var v_empty_map Value
-	var v_enable_auto_prune Value
-	var v_existing_metadata Value
-	var v_has_bullet_id Value
-	var v_has_content Value
-	var v_has_max Value
-	var v_has_metadata Value
-	var v_has_metadata_update Value
-	var v_has_pruned Value
-	var v_has_section_name Value
-	var v_is_add Value
-	var v_is_remove Value
-	var v_is_update Value
-	var v_kept Value
-	var v_max_section_size Value
-	var v_merged_metadata Value
-	var v_missing_bullet_id Value
-	var v_missing_section Value
-	var v_new_section_list Value
-	var v_next_operation_index Value
-	var v_none_value Value
-	var v_op Value
-	var v_op_bullet_id Value
-	var v_op_content Value
-	var v_op_metadata Value
-	var v_op_metadata_update Value
-	var v_op_type Value
-	var v_operation_index Value
-	var v_opts Value
-	var v_opts_missing Value
-	var v_out Value
-	var v_proceed Value
-	var v_protected_ids Value
-	var v_prune_result Value
-	var v_pruned Value
-	var v_pruned_id Value
-	var v_pruned_metadata Value
-	var v_pruned_section Value
-	var v_raw_content Value
-	var v_recomputed Value
-	var v_removal Value
-	var v_removal_metadata Value
-	var v_remove_candidate_id Value
-	var v_remove_id Value
-	var v_removed_id Value
-	var v_section Value
-	var v_section_exists Value
-	var v_section_len Value
-	var v_section_name Value
-	var v_section_now_exists Value
-	var v_sections Value
-	var v_target_id Value
-	var v_updated_bullets Value
-	if len(args) > 0 { v_playbook = args[0] }
-	_ = v_playbook
-	if len(args) > 1 { v_operations = args[1] }
-	_ = v_operations
-	if len(args) > 2 { v_options = args[2] }
-	_ = v_options
-	if len(args) > 3 { v_now = args[3] }
-	_ = v_now
-	_ = v_allow_dynamic
-	_ = v_at_capacity
-	_ = v_at_capacity_raw
-	_ = v_auto_removed
-	_ = v_bullet
-	_ = v_bullet_id
-	_ = v_bullet_id_prefix
-	_ = v_bullet_id_update
-	_ = v_bullet_match
-	_ = v_bullet_metadata
-	_ = v_bullet_remove_match
-	_ = v_candidate_bullet_id
-	_ = v_content
-	_ = v_content_is_string
-	_ = v_did_remove
-	_ = v_empty_list
-	_ = v_empty_map
-	_ = v_enable_auto_prune
-	_ = v_existing_metadata
-	_ = v_has_bullet_id
-	_ = v_has_content
-	_ = v_has_max
-	_ = v_has_metadata
-	_ = v_has_metadata_update
-	_ = v_has_pruned
-	_ = v_has_section_name
-	_ = v_is_add
-	_ = v_is_remove
-	_ = v_is_update
-	_ = v_kept
-	_ = v_max_section_size
-	_ = v_merged_metadata
-	_ = v_missing_bullet_id
-	_ = v_missing_section
-	_ = v_new_section_list
-	_ = v_next_operation_index
-	_ = v_none_value
-	_ = v_op
-	_ = v_op_bullet_id
-	_ = v_op_content
-	_ = v_op_metadata
-	_ = v_op_metadata_update
-	_ = v_op_type
-	_ = v_operation_index
-	_ = v_opts
-	_ = v_opts_missing
-	_ = v_out
-	_ = v_proceed
-	_ = v_protected_ids
-	_ = v_prune_result
-	_ = v_pruned
-	_ = v_pruned_id
-	_ = v_pruned_metadata
-	_ = v_pruned_section
-	_ = v_raw_content
-	_ = v_recomputed
-	_ = v_removal
-	_ = v_removal_metadata
-	_ = v_remove_candidate_id
-	_ = v_remove_id
-	_ = v_removed_id
-	_ = v_section
-	_ = v_section_exists
-	_ = v_section_len
-	_ = v_section_name
-	_ = v_section_now_exists
-	_ = v_sections
-	_ = v_target_id
-	_ = v_updated_bullets
-	v_empty_map = Object()
-	v_empty_list = MutableArray()
-	v_opts = v_options
-	v_opts_missing = _core_is_none(v_options)
-	if coreTruthy(v_opts_missing) {
-		v_opts = v_empty_map
-	} else {
-	// empty
-	}
-	v_allow_dynamic = coreGet(v_opts, "allowDynamicSections", true)
-	v_enable_auto_prune = coreGet(v_opts, "enableAutoPrune", false)
-	v_has_max = _core_map_contains(v_opts, "maxSectionSize")
-	v_max_section_size = coreGet(v_opts, "maxSectionSize", 0)
-	v_protected_ids = coreGet(v_opts, "protectedBulletIds", v_empty_list)
-	v_updated_bullets = MutableArray()
-	v_auto_removed = MutableArray()
-	v_sections = coreGet(v_playbook, "sections", v_empty_map)
-	v_operation_index = 0
-	for _, v_op = range coreIter(v_operations) {
-		v_section_name = coreGet(v_op, "section", "")
-		v_has_section_name = _core_ne(v_section_name, "")
-		if coreTruthy(v_has_section_name) {
-			v_section_exists = _core_map_contains(v_sections, v_section_name)
-			v_missing_section = _core_not(v_section_exists)
-			if coreTruthy(v_missing_section) {
-				if coreTruthy(v_allow_dynamic) {
-					v_new_section_list = MutableArray()
-					if err := coreSet(v_sections, v_section_name, v_new_section_list); err != nil { return nil, err }
-				} else {
-				// empty
-				}
-			} else {
-			// empty
-			}
-			v_section_now_exists = _core_map_contains(v_sections, v_section_name)
-			if coreTruthy(v_section_now_exists) {
-				v_section = coreGet(v_sections, v_section_name, nil)
-				v_op_type = coreGet(v_op, "type", "")
-				v_is_add = _core_eq(v_op_type, "ADD")
-				if coreTruthy(v_is_add) {
-					v_raw_content = coreGet(v_op, "content", "")
-					v_content = coreStringTrim(v_raw_content)
-					v_has_content = _core_ne(v_content, "")
-					if coreTruthy(v_has_content) {
-						v_section_len = _core_len(v_section)
-						v_at_capacity_raw = _core_gte(v_section_len, v_max_section_size)
-						v_at_capacity = false
-						if coreTruthy(v_has_max) {
-							if coreTruthy(v_at_capacity_raw) {
-								v_at_capacity = true
-							} else {
-							// empty
-							}
-						} else {
-						// empty
-						}
-						v_proceed = true
-						if coreTruthy(v_at_capacity) {
-							if coreTruthy(v_enable_auto_prune) {
-								{ v, err := _ace_prune_section_for_addition(v_section, v_protected_ids); if err != nil { return nil, err }; v_prune_result = v }
-								v_pruned = coreGet(v_prune_result, "pruned", nil)
-								v_has_pruned = _core_is_not_none(v_pruned)
-								if coreTruthy(v_has_pruned) {
-									v_pruned_section = coreGet(v_prune_result, "section", nil)
-									v_section = v_pruned_section
-									if err := coreSet(v_sections, v_section_name, v_section); err != nil { return nil, err }
-									v_pruned_id = coreGet(v_pruned, "id", "")
-									v_updated_bullets = coreAppend(v_updated_bullets, v_pruned_id)
-									v_removal = Object()
-									if err := coreSet(v_removal, "type", "REMOVE"); err != nil { return nil, err }
-									if err := coreSet(v_removal, "section", v_section_name); err != nil { return nil, err }
-									if err := coreSet(v_removal, "bulletId", v_pruned_id); err != nil { return nil, err }
-									v_pruned_metadata = coreGet(v_pruned, "metadata", v_empty_map)
-									v_removal_metadata = _core_map_merge(v_empty_map, v_pruned_metadata)
-									if err := coreSet(v_removal_metadata, "autoPruned", true); err != nil { return nil, err }
-									if err := coreSet(v_removal_metadata, "removedAt", v_now); err != nil { return nil, err }
-									if err := coreSet(v_removal, "metadata", v_removal_metadata); err != nil { return nil, err }
-									v_auto_removed = coreAppend(v_auto_removed, v_removal)
-								} else {
-									v_proceed = false
-								}
-							} else {
-								v_proceed = false
-							}
-						} else {
-						// empty
-						}
-						if coreTruthy(v_proceed) {
-							v_op_bullet_id = coreGet(v_op, "bulletId", nil)
-							v_has_bullet_id = _core_is_not_none(v_op_bullet_id)
-							v_bullet_id = v_op_bullet_id
-							v_missing_bullet_id = _core_not(v_has_bullet_id)
-							if coreTruthy(v_missing_bullet_id) {
-								v_bullet_id_prefix = _core_string_format("{}-{}-{}", v_section_name, v_now, v_section_len)
-								v_bullet_id = _core_string_format("{}-{}", v_bullet_id_prefix, v_operation_index)
-							} else {
-							// empty
-							}
-							v_bullet = Object()
-							if err := coreSet(v_bullet, "id", v_bullet_id); err != nil { return nil, err }
-							if err := coreSet(v_bullet, "section", v_section_name); err != nil { return nil, err }
-							if err := coreSet(v_bullet, "content", v_content); err != nil { return nil, err }
-							if err := coreSet(v_bullet, "helpfulCount", 0); err != nil { return nil, err }
-							if err := coreSet(v_bullet, "harmfulCount", 0); err != nil { return nil, err }
-							if err := coreSet(v_bullet, "createdAt", v_now); err != nil { return nil, err }
-							if err := coreSet(v_bullet, "updatedAt", v_now); err != nil { return nil, err }
-							v_op_metadata = coreGet(v_op, "metadata", nil)
-							v_has_metadata = _core_is_not_none(v_op_metadata)
-							if coreTruthy(v_has_metadata) {
-								v_bullet_metadata = _core_map_merge(v_empty_map, v_op_metadata)
-								if err := coreSet(v_bullet, "metadata", v_bullet_metadata); err != nil { return nil, err }
-							} else {
-							// empty
-							}
-							v_section = coreAppend(v_section, v_bullet)
-							if err := coreSet(v_sections, v_section_name, v_section); err != nil { return nil, err }
-							v_updated_bullets = coreAppend(v_updated_bullets, v_bullet_id)
-						} else {
-						// empty
-						}
-					} else {
-					// empty
-					}
-				} else {
-				// empty
-				}
-				v_is_update = _core_eq(v_op_type, "UPDATE")
-				if coreTruthy(v_is_update) {
-					v_target_id = coreGet(v_op, "bulletId", nil)
-					for _, v_bullet = range coreIter(v_section) {
-						v_candidate_bullet_id = coreGet(v_bullet, "id", "")
-						v_bullet_match = _core_eq(v_candidate_bullet_id, v_target_id)
-						if coreTruthy(v_bullet_match) {
-							v_op_content = coreGet(v_op, "content", nil)
-							v_content_is_string = coreTypeIs(v_op_content, "string")
-							if coreTruthy(v_content_is_string) {
-								if err := coreSet(v_bullet, "content", v_op_content); err != nil { return nil, err }
-							} else {
-							// empty
-							}
-							if err := coreSet(v_bullet, "updatedAt", v_now); err != nil { return nil, err }
-							v_op_metadata_update = coreGet(v_op, "metadata", nil)
-							v_has_metadata_update = _core_is_not_none(v_op_metadata_update)
-							if coreTruthy(v_has_metadata_update) {
-								v_existing_metadata = coreGet(v_bullet, "metadata", v_empty_map)
-								v_merged_metadata = _core_map_merge(v_existing_metadata, v_op_metadata_update)
-								if err := coreSet(v_bullet, "metadata", v_merged_metadata); err != nil { return nil, err }
-							} else {
-							// empty
-							}
-							v_bullet_id_update = coreGet(v_bullet, "id", "")
-							v_updated_bullets = coreAppend(v_updated_bullets, v_bullet_id_update)
-						} else {
-						// empty
-						}
-					}
-				} else {
-				// empty
-				}
-				v_is_remove = _core_eq(v_op_type, "REMOVE")
-				if coreTruthy(v_is_remove) {
-					v_remove_id = coreGet(v_op, "bulletId", nil)
-					v_kept = MutableArray()
-					v_none_value = _core_none()
-					v_removed_id = v_none_value
-					for _, v_bullet = range coreIter(v_section) {
-						v_remove_candidate_id = coreGet(v_bullet, "id", "")
-						v_bullet_remove_match = _core_eq(v_remove_candidate_id, v_remove_id)
-						if coreTruthy(v_bullet_remove_match) {
-							v_removed_id = v_remove_candidate_id
-						} else {
-							v_kept = coreAppend(v_kept, v_bullet)
-						}
-					}
-					if err := coreSet(v_sections, v_section_name, v_kept); err != nil { return nil, err }
-					v_did_remove = _core_is_not_none(v_removed_id)
-					if coreTruthy(v_did_remove) {
-						v_updated_bullets = coreAppend(v_updated_bullets, v_removed_id)
-					} else {
-					// empty
-					}
-				} else {
-				// empty
-				}
-			} else {
-			// empty
-			}
-		} else {
-		// empty
-		}
-		v_next_operation_index = _core_add(v_operation_index, 1)
-		v_operation_index = v_next_operation_index
-	}
-	if err := coreSet(v_playbook, "sections", v_sections); err != nil { return nil, err }
-	{ v, err := _ace_recompute_playbook_stats(v_playbook); if err != nil { return nil, err }; v_recomputed = v }
-	if err := coreSet(v_recomputed, "updatedAt", v_now); err != nil { return nil, err }
-	v_out = Object()
-	if err := coreSet(v_out, "playbook", v_recomputed); err != nil { return nil, err }
-	if err := coreSet(v_out, "updatedBulletIds", v_updated_bullets); err != nil { return nil, err }
-	if err := coreSet(v_out, "autoRemoved", v_auto_removed); err != nil { return nil, err }
-	return v_out, nil
 }
 
 func _stream_text_extract_impl(args ...Value) (Value, error) {
@@ -69560,6 +69254,361 @@ func _date_ascii_matches_impl(args ...Value) (Value, error) {
 		v_index = _core_add(v_index, 1)
 	}
 	return true, nil
+}
+
+func _ace_apply_curator_operations(args ...Value) (Value, error) {
+	axirCoverageMark("_ace_apply_curator_operations")
+	var v_playbook Value
+	var v_operations Value
+	var v_options Value
+	var v_now Value
+	var v_allow_dynamic Value
+	var v_at_capacity Value
+	var v_at_capacity_raw Value
+	var v_auto_removed Value
+	var v_bullet Value
+	var v_bullet_id Value
+	var v_bullet_id_prefix Value
+	var v_bullet_id_update Value
+	var v_bullet_match Value
+	var v_bullet_metadata Value
+	var v_bullet_remove_match Value
+	var v_candidate_bullet_id Value
+	var v_content Value
+	var v_content_is_string Value
+	var v_did_remove Value
+	var v_empty_list Value
+	var v_empty_map Value
+	var v_enable_auto_prune Value
+	var v_existing_metadata Value
+	var v_has_bullet_id Value
+	var v_has_content Value
+	var v_has_max Value
+	var v_has_metadata Value
+	var v_has_metadata_update Value
+	var v_has_pruned Value
+	var v_has_section_name Value
+	var v_is_add Value
+	var v_is_remove Value
+	var v_is_update Value
+	var v_kept Value
+	var v_max_section_size Value
+	var v_merged_metadata Value
+	var v_missing_bullet_id Value
+	var v_missing_section Value
+	var v_new_section_list Value
+	var v_next_operation_index Value
+	var v_none_value Value
+	var v_op Value
+	var v_op_bullet_id Value
+	var v_op_content Value
+	var v_op_metadata Value
+	var v_op_metadata_update Value
+	var v_op_type Value
+	var v_operation_index Value
+	var v_opts Value
+	var v_opts_missing Value
+	var v_out Value
+	var v_proceed Value
+	var v_protected_ids Value
+	var v_prune_result Value
+	var v_pruned Value
+	var v_pruned_id Value
+	var v_pruned_metadata Value
+	var v_pruned_section Value
+	var v_raw_content Value
+	var v_recomputed Value
+	var v_removal Value
+	var v_removal_metadata Value
+	var v_remove_candidate_id Value
+	var v_remove_id Value
+	var v_removed_id Value
+	var v_section Value
+	var v_section_exists Value
+	var v_section_len Value
+	var v_section_name Value
+	var v_section_now_exists Value
+	var v_sections Value
+	var v_target_id Value
+	var v_updated_bullets Value
+	if len(args) > 0 { v_playbook = args[0] }
+	_ = v_playbook
+	if len(args) > 1 { v_operations = args[1] }
+	_ = v_operations
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	if len(args) > 3 { v_now = args[3] }
+	_ = v_now
+	_ = v_allow_dynamic
+	_ = v_at_capacity
+	_ = v_at_capacity_raw
+	_ = v_auto_removed
+	_ = v_bullet
+	_ = v_bullet_id
+	_ = v_bullet_id_prefix
+	_ = v_bullet_id_update
+	_ = v_bullet_match
+	_ = v_bullet_metadata
+	_ = v_bullet_remove_match
+	_ = v_candidate_bullet_id
+	_ = v_content
+	_ = v_content_is_string
+	_ = v_did_remove
+	_ = v_empty_list
+	_ = v_empty_map
+	_ = v_enable_auto_prune
+	_ = v_existing_metadata
+	_ = v_has_bullet_id
+	_ = v_has_content
+	_ = v_has_max
+	_ = v_has_metadata
+	_ = v_has_metadata_update
+	_ = v_has_pruned
+	_ = v_has_section_name
+	_ = v_is_add
+	_ = v_is_remove
+	_ = v_is_update
+	_ = v_kept
+	_ = v_max_section_size
+	_ = v_merged_metadata
+	_ = v_missing_bullet_id
+	_ = v_missing_section
+	_ = v_new_section_list
+	_ = v_next_operation_index
+	_ = v_none_value
+	_ = v_op
+	_ = v_op_bullet_id
+	_ = v_op_content
+	_ = v_op_metadata
+	_ = v_op_metadata_update
+	_ = v_op_type
+	_ = v_operation_index
+	_ = v_opts
+	_ = v_opts_missing
+	_ = v_out
+	_ = v_proceed
+	_ = v_protected_ids
+	_ = v_prune_result
+	_ = v_pruned
+	_ = v_pruned_id
+	_ = v_pruned_metadata
+	_ = v_pruned_section
+	_ = v_raw_content
+	_ = v_recomputed
+	_ = v_removal
+	_ = v_removal_metadata
+	_ = v_remove_candidate_id
+	_ = v_remove_id
+	_ = v_removed_id
+	_ = v_section
+	_ = v_section_exists
+	_ = v_section_len
+	_ = v_section_name
+	_ = v_section_now_exists
+	_ = v_sections
+	_ = v_target_id
+	_ = v_updated_bullets
+	v_empty_map = Object()
+	v_empty_list = MutableArray()
+	v_opts = v_options
+	v_opts_missing = _core_is_none(v_options)
+	if coreTruthy(v_opts_missing) {
+		v_opts = v_empty_map
+	} else {
+	// empty
+	}
+	v_allow_dynamic = coreGet(v_opts, "allowDynamicSections", true)
+	v_enable_auto_prune = coreGet(v_opts, "enableAutoPrune", false)
+	v_has_max = _core_map_contains(v_opts, "maxSectionSize")
+	v_max_section_size = coreGet(v_opts, "maxSectionSize", 0)
+	v_protected_ids = coreGet(v_opts, "protectedBulletIds", v_empty_list)
+	v_updated_bullets = MutableArray()
+	v_auto_removed = MutableArray()
+	v_sections = coreGet(v_playbook, "sections", v_empty_map)
+	v_operation_index = 0
+	for _, v_op = range coreIter(v_operations) {
+		v_section_name = coreGet(v_op, "section", "")
+		v_has_section_name = _core_ne(v_section_name, "")
+		if coreTruthy(v_has_section_name) {
+			v_section_exists = _core_map_contains(v_sections, v_section_name)
+			v_missing_section = _core_not(v_section_exists)
+			if coreTruthy(v_missing_section) {
+				if coreTruthy(v_allow_dynamic) {
+					v_new_section_list = MutableArray()
+					if err := coreSet(v_sections, v_section_name, v_new_section_list); err != nil { return nil, err }
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+			v_section_now_exists = _core_map_contains(v_sections, v_section_name)
+			if coreTruthy(v_section_now_exists) {
+				v_section = coreGet(v_sections, v_section_name, nil)
+				v_op_type = coreGet(v_op, "type", "")
+				v_is_add = _core_eq(v_op_type, "ADD")
+				if coreTruthy(v_is_add) {
+					v_raw_content = coreGet(v_op, "content", "")
+					v_content = coreStringTrim(v_raw_content)
+					v_has_content = _core_ne(v_content, "")
+					if coreTruthy(v_has_content) {
+						v_section_len = _core_len(v_section)
+						v_at_capacity_raw = _core_gte(v_section_len, v_max_section_size)
+						v_at_capacity = false
+						if coreTruthy(v_has_max) {
+							if coreTruthy(v_at_capacity_raw) {
+								v_at_capacity = true
+							} else {
+							// empty
+							}
+						} else {
+						// empty
+						}
+						v_proceed = true
+						if coreTruthy(v_at_capacity) {
+							if coreTruthy(v_enable_auto_prune) {
+								{ v, err := _ace_prune_section_for_addition(v_section, v_protected_ids); if err != nil { return nil, err }; v_prune_result = v }
+								v_pruned = coreGet(v_prune_result, "pruned", nil)
+								v_has_pruned = _core_is_not_none(v_pruned)
+								if coreTruthy(v_has_pruned) {
+									v_pruned_section = coreGet(v_prune_result, "section", nil)
+									v_section = v_pruned_section
+									if err := coreSet(v_sections, v_section_name, v_section); err != nil { return nil, err }
+									v_pruned_id = coreGet(v_pruned, "id", "")
+									v_updated_bullets = coreAppend(v_updated_bullets, v_pruned_id)
+									v_removal = Object()
+									if err := coreSet(v_removal, "type", "REMOVE"); err != nil { return nil, err }
+									if err := coreSet(v_removal, "section", v_section_name); err != nil { return nil, err }
+									if err := coreSet(v_removal, "bulletId", v_pruned_id); err != nil { return nil, err }
+									v_pruned_metadata = coreGet(v_pruned, "metadata", v_empty_map)
+									v_removal_metadata = _core_map_merge(v_empty_map, v_pruned_metadata)
+									if err := coreSet(v_removal_metadata, "autoPruned", true); err != nil { return nil, err }
+									if err := coreSet(v_removal_metadata, "removedAt", v_now); err != nil { return nil, err }
+									if err := coreSet(v_removal, "metadata", v_removal_metadata); err != nil { return nil, err }
+									v_auto_removed = coreAppend(v_auto_removed, v_removal)
+								} else {
+									v_proceed = false
+								}
+							} else {
+								v_proceed = false
+							}
+						} else {
+						// empty
+						}
+						if coreTruthy(v_proceed) {
+							v_op_bullet_id = coreGet(v_op, "bulletId", nil)
+							v_has_bullet_id = _core_is_not_none(v_op_bullet_id)
+							v_bullet_id = v_op_bullet_id
+							v_missing_bullet_id = _core_not(v_has_bullet_id)
+							if coreTruthy(v_missing_bullet_id) {
+								v_bullet_id_prefix = _core_string_format("{}-{}-{}", v_section_name, v_now, v_section_len)
+								v_bullet_id = _core_string_format("{}-{}", v_bullet_id_prefix, v_operation_index)
+							} else {
+							// empty
+							}
+							v_bullet = Object()
+							if err := coreSet(v_bullet, "id", v_bullet_id); err != nil { return nil, err }
+							if err := coreSet(v_bullet, "section", v_section_name); err != nil { return nil, err }
+							if err := coreSet(v_bullet, "content", v_content); err != nil { return nil, err }
+							if err := coreSet(v_bullet, "helpfulCount", 0); err != nil { return nil, err }
+							if err := coreSet(v_bullet, "harmfulCount", 0); err != nil { return nil, err }
+							if err := coreSet(v_bullet, "createdAt", v_now); err != nil { return nil, err }
+							if err := coreSet(v_bullet, "updatedAt", v_now); err != nil { return nil, err }
+							v_op_metadata = coreGet(v_op, "metadata", nil)
+							v_has_metadata = _core_is_not_none(v_op_metadata)
+							if coreTruthy(v_has_metadata) {
+								v_bullet_metadata = _core_map_merge(v_empty_map, v_op_metadata)
+								if err := coreSet(v_bullet, "metadata", v_bullet_metadata); err != nil { return nil, err }
+							} else {
+							// empty
+							}
+							v_section = coreAppend(v_section, v_bullet)
+							if err := coreSet(v_sections, v_section_name, v_section); err != nil { return nil, err }
+							v_updated_bullets = coreAppend(v_updated_bullets, v_bullet_id)
+						} else {
+						// empty
+						}
+					} else {
+					// empty
+					}
+				} else {
+				// empty
+				}
+				v_is_update = _core_eq(v_op_type, "UPDATE")
+				if coreTruthy(v_is_update) {
+					v_target_id = coreGet(v_op, "bulletId", nil)
+					for _, v_bullet = range coreIter(v_section) {
+						v_candidate_bullet_id = coreGet(v_bullet, "id", "")
+						v_bullet_match = _core_eq(v_candidate_bullet_id, v_target_id)
+						if coreTruthy(v_bullet_match) {
+							v_op_content = coreGet(v_op, "content", nil)
+							v_content_is_string = coreTypeIs(v_op_content, "string")
+							if coreTruthy(v_content_is_string) {
+								if err := coreSet(v_bullet, "content", v_op_content); err != nil { return nil, err }
+							} else {
+							// empty
+							}
+							if err := coreSet(v_bullet, "updatedAt", v_now); err != nil { return nil, err }
+							v_op_metadata_update = coreGet(v_op, "metadata", nil)
+							v_has_metadata_update = _core_is_not_none(v_op_metadata_update)
+							if coreTruthy(v_has_metadata_update) {
+								v_existing_metadata = coreGet(v_bullet, "metadata", v_empty_map)
+								v_merged_metadata = _core_map_merge(v_existing_metadata, v_op_metadata_update)
+								if err := coreSet(v_bullet, "metadata", v_merged_metadata); err != nil { return nil, err }
+							} else {
+							// empty
+							}
+							v_bullet_id_update = coreGet(v_bullet, "id", "")
+							v_updated_bullets = coreAppend(v_updated_bullets, v_bullet_id_update)
+						} else {
+						// empty
+						}
+					}
+				} else {
+				// empty
+				}
+				v_is_remove = _core_eq(v_op_type, "REMOVE")
+				if coreTruthy(v_is_remove) {
+					v_remove_id = coreGet(v_op, "bulletId", nil)
+					v_kept = MutableArray()
+					v_none_value = _core_none()
+					v_removed_id = v_none_value
+					for _, v_bullet = range coreIter(v_section) {
+						v_remove_candidate_id = coreGet(v_bullet, "id", "")
+						v_bullet_remove_match = _core_eq(v_remove_candidate_id, v_remove_id)
+						if coreTruthy(v_bullet_remove_match) {
+							v_removed_id = v_remove_candidate_id
+						} else {
+							v_kept = coreAppend(v_kept, v_bullet)
+						}
+					}
+					if err := coreSet(v_sections, v_section_name, v_kept); err != nil { return nil, err }
+					v_did_remove = _core_is_not_none(v_removed_id)
+					if coreTruthy(v_did_remove) {
+						v_updated_bullets = coreAppend(v_updated_bullets, v_removed_id)
+					} else {
+					// empty
+					}
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+		v_next_operation_index = _core_add(v_operation_index, 1)
+		v_operation_index = v_next_operation_index
+	}
+	if err := coreSet(v_playbook, "sections", v_sections); err != nil { return nil, err }
+	{ v, err := _ace_recompute_playbook_stats(v_playbook); if err != nil { return nil, err }; v_recomputed = v }
+	if err := coreSet(v_recomputed, "updatedAt", v_now); err != nil { return nil, err }
+	v_out = Object()
+	if err := coreSet(v_out, "playbook", v_recomputed); err != nil { return nil, err }
+	if err := coreSet(v_out, "updatedBulletIds", v_updated_bullets); err != nil { return nil, err }
+	if err := coreSet(v_out, "autoRemoved", v_auto_removed); err != nil { return nil, err }
+	return v_out, nil
 }
 
 func chat_session_record_unresolved(args ...Value) (Value, error) {
@@ -70296,6 +70345,31 @@ func _stream_text_required_check_impl(args ...Value) (Value, error) {
 	return nil, asError(v_error)
 }
 
+func chat_session_tool_argument_errors(args ...Value) (Value, error) {
+	axirCoverageMark("chat_session_tool_argument_errors")
+	var v_schema Value
+	var v_arguments Value
+	var v_empty Value
+	var v_errors Value
+	var v_no_schema Value
+	if len(args) > 0 { v_schema = args[0] }
+	_ = v_schema
+	if len(args) > 1 { v_arguments = args[1] }
+	_ = v_arguments
+	_ = v_empty
+	_ = v_errors
+	_ = v_no_schema
+	v_empty = MutableArray()
+	v_no_schema = _core_is_none(v_schema)
+	if coreTruthy(v_no_schema) {
+		return v_empty, nil
+	} else {
+	// empty
+	}
+	{ v, err := _chat_session_argument_errors(v_schema, v_schema, v_arguments, "", 0); if err != nil { return nil, err }; v_errors = v }
+	return v_errors, nil
+}
+
 func _ace_is_noop_acknowledgment(args ...Value) (Value, error) {
 	axirCoverageMark("_ace_is_noop_acknowledgment")
 	var v_content Value
@@ -70514,31 +70588,6 @@ func _ace_is_noop_acknowledgment(args ...Value) (Value, error) {
 	// empty
 	}
 	return v_is_noop, nil
-}
-
-func chat_session_tool_argument_errors(args ...Value) (Value, error) {
-	axirCoverageMark("chat_session_tool_argument_errors")
-	var v_schema Value
-	var v_arguments Value
-	var v_empty Value
-	var v_errors Value
-	var v_no_schema Value
-	if len(args) > 0 { v_schema = args[0] }
-	_ = v_schema
-	if len(args) > 1 { v_arguments = args[1] }
-	_ = v_arguments
-	_ = v_empty
-	_ = v_errors
-	_ = v_no_schema
-	v_empty = MutableArray()
-	v_no_schema = _core_is_none(v_schema)
-	if coreTruthy(v_no_schema) {
-		return v_empty, nil
-	} else {
-	// empty
-	}
-	{ v, err := _chat_session_argument_errors(v_schema, v_schema, v_arguments, "", 0); if err != nil { return nil, err }; v_errors = v }
-	return v_errors, nil
 }
 
 func _stream_text_missed_fields_impl(args ...Value) (Value, error) {
@@ -71133,314 +71182,6 @@ func _apply_field_processors(args ...Value) (Value, error) {
 	return v_processed, nil
 }
 
-func _ace_normalize_curator_operations(args ...Value) (Value, error) {
-	axirCoverageMark("_ace_normalize_curator_operations")
-	var v_operations Value
-	var v_already_seen Value
-	var v_bullet_id Value
-	var v_bullet_id_is_string Value
-	var v_bullet_id_key Value
-	var v_bullet_id_nonempty Value
-	var v_bullet_id_raw Value
-	var v_bullet_id_source Value
-	var v_bullet_id_trimmed Value
-	var v_content Value
-	var v_content_empty Value
-	var v_content_is_string Value
-	var v_content_raw Value
-	var v_content_trimmed Value
-	var v_empty_list Value
-	var v_empty_metadata Value
-	var v_entry Value
-	var v_fresh Value
-	var v_has_bullet_id Value
-	var v_has_bullet_id_field Value
-	var v_has_inner Value
-	var v_has_operations Value
-	var v_id_field Value
-	var v_inner Value
-	var v_is_add_type Value
-	var v_is_list Value
-	var v_is_noop Value
-	var v_is_object Value
-	var v_is_remove Value
-	var v_is_string Value
-	var v_is_update Value
-	var v_keep Value
-	var v_key Value
-	var v_key_a Value
-	var v_key_b Value
-	var v_lowered Value
-	var v_metadata_copy Value
-	var v_metadata_is_object Value
-	var v_metadata_raw Value
-	var v_missing Value
-	var v_none_value Value
-	var v_normalized Value
-	var v_normalized_entry Value
-	var v_normalized_from_object Value
-	var v_normalized_from_string Value
-	var v_not_remove Value
-	var v_parsed Value
-	var v_parsed_is_none Value
-	var v_section Value
-	var v_section_is_string Value
-	var v_section_nonempty Value
-	var v_section_raw Value
-	var v_section_trimmed Value
-	var v_seen Value
-	var v_type Value
-	var v_type_is_string Value
-	var v_type_lower Value
-	var v_type_raw Value
-	if len(args) > 0 { v_operations = args[0] }
-	_ = v_operations
-	_ = v_already_seen
-	_ = v_bullet_id
-	_ = v_bullet_id_is_string
-	_ = v_bullet_id_key
-	_ = v_bullet_id_nonempty
-	_ = v_bullet_id_raw
-	_ = v_bullet_id_source
-	_ = v_bullet_id_trimmed
-	_ = v_content
-	_ = v_content_empty
-	_ = v_content_is_string
-	_ = v_content_raw
-	_ = v_content_trimmed
-	_ = v_empty_list
-	_ = v_empty_metadata
-	_ = v_entry
-	_ = v_fresh
-	_ = v_has_bullet_id
-	_ = v_has_bullet_id_field
-	_ = v_has_inner
-	_ = v_has_operations
-	_ = v_id_field
-	_ = v_inner
-	_ = v_is_add_type
-	_ = v_is_list
-	_ = v_is_noop
-	_ = v_is_object
-	_ = v_is_remove
-	_ = v_is_string
-	_ = v_is_update
-	_ = v_keep
-	_ = v_key
-	_ = v_key_a
-	_ = v_key_b
-	_ = v_lowered
-	_ = v_metadata_copy
-	_ = v_metadata_is_object
-	_ = v_metadata_raw
-	_ = v_missing
-	_ = v_none_value
-	_ = v_normalized
-	_ = v_normalized_entry
-	_ = v_normalized_from_object
-	_ = v_normalized_from_string
-	_ = v_not_remove
-	_ = v_parsed
-	_ = v_parsed_is_none
-	_ = v_section
-	_ = v_section_is_string
-	_ = v_section_nonempty
-	_ = v_section_raw
-	_ = v_section_trimmed
-	_ = v_seen
-	_ = v_type
-	_ = v_type_is_string
-	_ = v_type_lower
-	_ = v_type_raw
-	v_empty_list = MutableArray()
-	v_has_operations = _core_is_not_none(v_operations)
-	v_missing = _core_not(v_has_operations)
-	if coreTruthy(v_missing) {
-		return v_empty_list, nil
-	} else {
-	// empty
-	}
-	v_is_list = coreTypeIs(v_operations, "list")
-	if coreTruthy(v_is_list) {
-		v_normalized = MutableArray()
-		v_seen = Object()
-		for _, v_entry = range coreIter(v_operations) {
-			v_is_object = coreTypeIs(v_entry, "object")
-			if coreTruthy(v_is_object) {
-				v_type_raw = coreGet(v_entry, "type", "ADD")
-				v_type_is_string = coreTypeIs(v_type_raw, "string")
-				v_type_lower = "add"
-				if coreTruthy(v_type_is_string) {
-					v_lowered = _core_string_lower(v_type_raw)
-					v_type_lower = v_lowered
-				} else {
-				// empty
-				}
-				v_is_update = _core_eq(v_type_lower, "update")
-				v_is_remove = _core_eq(v_type_lower, "remove")
-				v_type = "ADD"
-				if coreTruthy(v_is_update) {
-					v_type = "UPDATE"
-				} else {
-				// empty
-				}
-				if coreTruthy(v_is_remove) {
-					v_type = "REMOVE"
-				} else {
-				// empty
-				}
-				v_section_raw = coreGet(v_entry, "section", "Guidelines")
-				v_section_is_string = coreTypeIs(v_section_raw, "string")
-				v_section = "Guidelines"
-				if coreTruthy(v_section_is_string) {
-					v_section_trimmed = coreStringTrim(v_section_raw)
-					v_section_nonempty = _core_ne(v_section_trimmed, "")
-					if coreTruthy(v_section_nonempty) {
-						v_section = v_section_trimmed
-					} else {
-					// empty
-					}
-				} else {
-				// empty
-				}
-				v_content_raw = coreGet(v_entry, "content", "")
-				v_content_is_string = coreTypeIs(v_content_raw, "string")
-				v_content = ""
-				if coreTruthy(v_content_is_string) {
-					v_content_trimmed = coreStringTrim(v_content_raw)
-					v_content = v_content_trimmed
-				} else {
-				// empty
-				}
-				v_not_remove = _core_ne(v_type, "REMOVE")
-				v_content_empty = _core_eq(v_content, "")
-				v_keep = true
-				if coreTruthy(v_not_remove) {
-					if coreTruthy(v_content_empty) {
-						v_keep = false
-					} else {
-					// empty
-					}
-				} else {
-				// empty
-				}
-				v_is_add_type = _core_eq(v_type, "ADD")
-				if coreTruthy(v_is_add_type) {
-					{ v, err := _ace_is_noop_acknowledgment(v_content); if err != nil { return nil, err }; v_is_noop = v }
-					if coreTruthy(v_is_noop) {
-						v_keep = false
-					} else {
-					// empty
-					}
-				} else {
-				// empty
-				}
-				if coreTruthy(v_keep) {
-					v_bullet_id_raw = coreGet(v_entry, "bulletId", nil)
-					v_has_bullet_id_field = _core_is_not_none(v_bullet_id_raw)
-					v_bullet_id_source = v_bullet_id_raw
-					if coreTruthy(v_has_bullet_id_field) {
-					// empty
-					} else {
-						v_id_field = coreGet(v_entry, "id", nil)
-						v_bullet_id_source = v_id_field
-					}
-					v_bullet_id_is_string = coreTypeIs(v_bullet_id_source, "string")
-					v_none_value = _core_none()
-					v_bullet_id = v_none_value
-					if coreTruthy(v_bullet_id_is_string) {
-						v_bullet_id_trimmed = coreStringTrim(v_bullet_id_source)
-						v_bullet_id_nonempty = _core_ne(v_bullet_id_trimmed, "")
-						if coreTruthy(v_bullet_id_nonempty) {
-							v_bullet_id = v_bullet_id_trimmed
-						} else {
-						// empty
-						}
-					} else {
-					// empty
-					}
-					v_bullet_id_key = ""
-					v_has_bullet_id = _core_is_not_none(v_bullet_id)
-					if coreTruthy(v_has_bullet_id) {
-						v_bullet_id_key = v_bullet_id
-					} else {
-					// empty
-					}
-					v_key_a = _core_string_format("{}:{}", v_type, v_section)
-					v_key_b = _core_string_format("{}:{}", v_content, v_bullet_id_key)
-					v_key = _core_string_format("{}:{}", v_key_a, v_key_b)
-					v_already_seen = _core_map_contains(v_seen, v_key)
-					v_fresh = _core_not(v_already_seen)
-					if coreTruthy(v_fresh) {
-						if err := coreSet(v_seen, v_key, true); err != nil { return nil, err }
-						v_normalized_entry = Object()
-						if err := coreSet(v_normalized_entry, "type", v_type); err != nil { return nil, err }
-						if err := coreSet(v_normalized_entry, "section", v_section); err != nil { return nil, err }
-						if coreTruthy(v_not_remove) {
-							if err := coreSet(v_normalized_entry, "content", v_content); err != nil { return nil, err }
-						} else {
-						// empty
-						}
-						if coreTruthy(v_has_bullet_id) {
-							if err := coreSet(v_normalized_entry, "bulletId", v_bullet_id); err != nil { return nil, err }
-						} else {
-						// empty
-						}
-						v_metadata_raw = coreGet(v_entry, "metadata", nil)
-						v_metadata_is_object = coreTypeIs(v_metadata_raw, "object")
-						if coreTruthy(v_metadata_is_object) {
-							v_empty_metadata = Object()
-							v_metadata_copy = _core_map_merge(v_empty_metadata, v_metadata_raw)
-							if err := coreSet(v_normalized_entry, "metadata", v_metadata_copy); err != nil { return nil, err }
-						} else {
-						// empty
-						}
-						v_normalized = coreAppend(v_normalized, v_normalized_entry)
-					} else {
-					// empty
-					}
-				} else {
-				// empty
-				}
-			} else {
-			// empty
-			}
-		}
-		return v_normalized, nil
-	} else {
-	// empty
-	}
-	v_is_string = coreTypeIs(v_operations, "string")
-	if coreTruthy(v_is_string) {
-		{ v, err := _core_json_parse(v_operations); if err != nil { return nil, err }; v_parsed = v }
-		v_parsed_is_none = _core_is_none(v_parsed)
-		if coreTruthy(v_parsed_is_none) {
-			return v_empty_list, nil
-		} else {
-		// empty
-		}
-		{ v, err := _ace_normalize_curator_operations(v_parsed); if err != nil { return nil, err }; v_normalized_from_string = v }
-		return v_normalized_from_string, nil
-	} else {
-	// empty
-	}
-	v_is_object = coreTypeIs(v_operations, "object")
-	if coreTruthy(v_is_object) {
-		v_inner = coreGet(v_operations, "operations", nil)
-		v_has_inner = _core_is_not_none(v_inner)
-		if coreTruthy(v_has_inner) {
-			{ v, err := _ace_normalize_curator_operations(v_inner); if err != nil { return nil, err }; v_normalized_from_object = v }
-			return v_normalized_from_object, nil
-		} else {
-		// empty
-		}
-		return v_empty_list, nil
-	} else {
-	// empty
-	}
-	return v_empty_list, nil
-}
-
 func _date_offset_minutes_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_date_offset_minutes_impl")
 	var v_units Value
@@ -71849,6 +71590,314 @@ func _stream_text_final_impl(args ...Value) (Value, error) {
 	if _, err := _stream_text_missed_fields_impl(v_values, v_content, v_fields); err != nil { return nil, err }
 	if _, err := _stream_text_required_check_impl(v_values, v_fields); err != nil { return nil, err }
 	return nil, nil
+}
+
+func _ace_normalize_curator_operations(args ...Value) (Value, error) {
+	axirCoverageMark("_ace_normalize_curator_operations")
+	var v_operations Value
+	var v_already_seen Value
+	var v_bullet_id Value
+	var v_bullet_id_is_string Value
+	var v_bullet_id_key Value
+	var v_bullet_id_nonempty Value
+	var v_bullet_id_raw Value
+	var v_bullet_id_source Value
+	var v_bullet_id_trimmed Value
+	var v_content Value
+	var v_content_empty Value
+	var v_content_is_string Value
+	var v_content_raw Value
+	var v_content_trimmed Value
+	var v_empty_list Value
+	var v_empty_metadata Value
+	var v_entry Value
+	var v_fresh Value
+	var v_has_bullet_id Value
+	var v_has_bullet_id_field Value
+	var v_has_inner Value
+	var v_has_operations Value
+	var v_id_field Value
+	var v_inner Value
+	var v_is_add_type Value
+	var v_is_list Value
+	var v_is_noop Value
+	var v_is_object Value
+	var v_is_remove Value
+	var v_is_string Value
+	var v_is_update Value
+	var v_keep Value
+	var v_key Value
+	var v_key_a Value
+	var v_key_b Value
+	var v_lowered Value
+	var v_metadata_copy Value
+	var v_metadata_is_object Value
+	var v_metadata_raw Value
+	var v_missing Value
+	var v_none_value Value
+	var v_normalized Value
+	var v_normalized_entry Value
+	var v_normalized_from_object Value
+	var v_normalized_from_string Value
+	var v_not_remove Value
+	var v_parsed Value
+	var v_parsed_is_none Value
+	var v_section Value
+	var v_section_is_string Value
+	var v_section_nonempty Value
+	var v_section_raw Value
+	var v_section_trimmed Value
+	var v_seen Value
+	var v_type Value
+	var v_type_is_string Value
+	var v_type_lower Value
+	var v_type_raw Value
+	if len(args) > 0 { v_operations = args[0] }
+	_ = v_operations
+	_ = v_already_seen
+	_ = v_bullet_id
+	_ = v_bullet_id_is_string
+	_ = v_bullet_id_key
+	_ = v_bullet_id_nonempty
+	_ = v_bullet_id_raw
+	_ = v_bullet_id_source
+	_ = v_bullet_id_trimmed
+	_ = v_content
+	_ = v_content_empty
+	_ = v_content_is_string
+	_ = v_content_raw
+	_ = v_content_trimmed
+	_ = v_empty_list
+	_ = v_empty_metadata
+	_ = v_entry
+	_ = v_fresh
+	_ = v_has_bullet_id
+	_ = v_has_bullet_id_field
+	_ = v_has_inner
+	_ = v_has_operations
+	_ = v_id_field
+	_ = v_inner
+	_ = v_is_add_type
+	_ = v_is_list
+	_ = v_is_noop
+	_ = v_is_object
+	_ = v_is_remove
+	_ = v_is_string
+	_ = v_is_update
+	_ = v_keep
+	_ = v_key
+	_ = v_key_a
+	_ = v_key_b
+	_ = v_lowered
+	_ = v_metadata_copy
+	_ = v_metadata_is_object
+	_ = v_metadata_raw
+	_ = v_missing
+	_ = v_none_value
+	_ = v_normalized
+	_ = v_normalized_entry
+	_ = v_normalized_from_object
+	_ = v_normalized_from_string
+	_ = v_not_remove
+	_ = v_parsed
+	_ = v_parsed_is_none
+	_ = v_section
+	_ = v_section_is_string
+	_ = v_section_nonempty
+	_ = v_section_raw
+	_ = v_section_trimmed
+	_ = v_seen
+	_ = v_type
+	_ = v_type_is_string
+	_ = v_type_lower
+	_ = v_type_raw
+	v_empty_list = MutableArray()
+	v_has_operations = _core_is_not_none(v_operations)
+	v_missing = _core_not(v_has_operations)
+	if coreTruthy(v_missing) {
+		return v_empty_list, nil
+	} else {
+	// empty
+	}
+	v_is_list = coreTypeIs(v_operations, "list")
+	if coreTruthy(v_is_list) {
+		v_normalized = MutableArray()
+		v_seen = Object()
+		for _, v_entry = range coreIter(v_operations) {
+			v_is_object = coreTypeIs(v_entry, "object")
+			if coreTruthy(v_is_object) {
+				v_type_raw = coreGet(v_entry, "type", "ADD")
+				v_type_is_string = coreTypeIs(v_type_raw, "string")
+				v_type_lower = "add"
+				if coreTruthy(v_type_is_string) {
+					v_lowered = _core_string_lower(v_type_raw)
+					v_type_lower = v_lowered
+				} else {
+				// empty
+				}
+				v_is_update = _core_eq(v_type_lower, "update")
+				v_is_remove = _core_eq(v_type_lower, "remove")
+				v_type = "ADD"
+				if coreTruthy(v_is_update) {
+					v_type = "UPDATE"
+				} else {
+				// empty
+				}
+				if coreTruthy(v_is_remove) {
+					v_type = "REMOVE"
+				} else {
+				// empty
+				}
+				v_section_raw = coreGet(v_entry, "section", "Guidelines")
+				v_section_is_string = coreTypeIs(v_section_raw, "string")
+				v_section = "Guidelines"
+				if coreTruthy(v_section_is_string) {
+					v_section_trimmed = coreStringTrim(v_section_raw)
+					v_section_nonempty = _core_ne(v_section_trimmed, "")
+					if coreTruthy(v_section_nonempty) {
+						v_section = v_section_trimmed
+					} else {
+					// empty
+					}
+				} else {
+				// empty
+				}
+				v_content_raw = coreGet(v_entry, "content", "")
+				v_content_is_string = coreTypeIs(v_content_raw, "string")
+				v_content = ""
+				if coreTruthy(v_content_is_string) {
+					v_content_trimmed = coreStringTrim(v_content_raw)
+					v_content = v_content_trimmed
+				} else {
+				// empty
+				}
+				v_not_remove = _core_ne(v_type, "REMOVE")
+				v_content_empty = _core_eq(v_content, "")
+				v_keep = true
+				if coreTruthy(v_not_remove) {
+					if coreTruthy(v_content_empty) {
+						v_keep = false
+					} else {
+					// empty
+					}
+				} else {
+				// empty
+				}
+				v_is_add_type = _core_eq(v_type, "ADD")
+				if coreTruthy(v_is_add_type) {
+					{ v, err := _ace_is_noop_acknowledgment(v_content); if err != nil { return nil, err }; v_is_noop = v }
+					if coreTruthy(v_is_noop) {
+						v_keep = false
+					} else {
+					// empty
+					}
+				} else {
+				// empty
+				}
+				if coreTruthy(v_keep) {
+					v_bullet_id_raw = coreGet(v_entry, "bulletId", nil)
+					v_has_bullet_id_field = _core_is_not_none(v_bullet_id_raw)
+					v_bullet_id_source = v_bullet_id_raw
+					if coreTruthy(v_has_bullet_id_field) {
+					// empty
+					} else {
+						v_id_field = coreGet(v_entry, "id", nil)
+						v_bullet_id_source = v_id_field
+					}
+					v_bullet_id_is_string = coreTypeIs(v_bullet_id_source, "string")
+					v_none_value = _core_none()
+					v_bullet_id = v_none_value
+					if coreTruthy(v_bullet_id_is_string) {
+						v_bullet_id_trimmed = coreStringTrim(v_bullet_id_source)
+						v_bullet_id_nonempty = _core_ne(v_bullet_id_trimmed, "")
+						if coreTruthy(v_bullet_id_nonempty) {
+							v_bullet_id = v_bullet_id_trimmed
+						} else {
+						// empty
+						}
+					} else {
+					// empty
+					}
+					v_bullet_id_key = ""
+					v_has_bullet_id = _core_is_not_none(v_bullet_id)
+					if coreTruthy(v_has_bullet_id) {
+						v_bullet_id_key = v_bullet_id
+					} else {
+					// empty
+					}
+					v_key_a = _core_string_format("{}:{}", v_type, v_section)
+					v_key_b = _core_string_format("{}:{}", v_content, v_bullet_id_key)
+					v_key = _core_string_format("{}:{}", v_key_a, v_key_b)
+					v_already_seen = _core_map_contains(v_seen, v_key)
+					v_fresh = _core_not(v_already_seen)
+					if coreTruthy(v_fresh) {
+						if err := coreSet(v_seen, v_key, true); err != nil { return nil, err }
+						v_normalized_entry = Object()
+						if err := coreSet(v_normalized_entry, "type", v_type); err != nil { return nil, err }
+						if err := coreSet(v_normalized_entry, "section", v_section); err != nil { return nil, err }
+						if coreTruthy(v_not_remove) {
+							if err := coreSet(v_normalized_entry, "content", v_content); err != nil { return nil, err }
+						} else {
+						// empty
+						}
+						if coreTruthy(v_has_bullet_id) {
+							if err := coreSet(v_normalized_entry, "bulletId", v_bullet_id); err != nil { return nil, err }
+						} else {
+						// empty
+						}
+						v_metadata_raw = coreGet(v_entry, "metadata", nil)
+						v_metadata_is_object = coreTypeIs(v_metadata_raw, "object")
+						if coreTruthy(v_metadata_is_object) {
+							v_empty_metadata = Object()
+							v_metadata_copy = _core_map_merge(v_empty_metadata, v_metadata_raw)
+							if err := coreSet(v_normalized_entry, "metadata", v_metadata_copy); err != nil { return nil, err }
+						} else {
+						// empty
+						}
+						v_normalized = coreAppend(v_normalized, v_normalized_entry)
+					} else {
+					// empty
+					}
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+		}
+		return v_normalized, nil
+	} else {
+	// empty
+	}
+	v_is_string = coreTypeIs(v_operations, "string")
+	if coreTruthy(v_is_string) {
+		{ v, err := _core_json_parse(v_operations); if err != nil { return nil, err }; v_parsed = v }
+		v_parsed_is_none = _core_is_none(v_parsed)
+		if coreTruthy(v_parsed_is_none) {
+			return v_empty_list, nil
+		} else {
+		// empty
+		}
+		{ v, err := _ace_normalize_curator_operations(v_parsed); if err != nil { return nil, err }; v_normalized_from_string = v }
+		return v_normalized_from_string, nil
+	} else {
+	// empty
+	}
+	v_is_object = coreTypeIs(v_operations, "object")
+	if coreTruthy(v_is_object) {
+		v_inner = coreGet(v_operations, "operations", nil)
+		v_has_inner = _core_is_not_none(v_inner)
+		if coreTruthy(v_has_inner) {
+			{ v, err := _ace_normalize_curator_operations(v_inner); if err != nil { return nil, err }; v_normalized_from_object = v }
+			return v_normalized_from_object, nil
+		} else {
+		// empty
+		}
+		return v_empty_list, nil
+	} else {
+	// empty
+	}
+	return v_empty_list, nil
 }
 
 func _append_assertion_retry_messages(args ...Value) (Value, error) {
@@ -72324,76 +72373,6 @@ func _parse_json_string_value(args ...Value) (Value, error) {
 	return v_result, nil
 }
 
-func _ace_locate_bullet_section(args ...Value) (Value, error) {
-	axirCoverageMark("_ace_locate_bullet_section")
-	var v_playbook Value
-	var v_bullet_id Value
-	var v_already Value
-	var v_bullet Value
-	var v_bullets Value
-	var v_current_id Value
-	var v_empty_map Value
-	var v_found Value
-	var v_hit Value
-	var v_match Value
-	var v_none_value Value
-	var v_open Value
-	var v_section_name Value
-	var v_section_names Value
-	var v_sections Value
-	var v_still_open Value
-	if len(args) > 0 { v_playbook = args[0] }
-	_ = v_playbook
-	if len(args) > 1 { v_bullet_id = args[1] }
-	_ = v_bullet_id
-	_ = v_already
-	_ = v_bullet
-	_ = v_bullets
-	_ = v_current_id
-	_ = v_empty_map
-	_ = v_found
-	_ = v_hit
-	_ = v_match
-	_ = v_none_value
-	_ = v_open
-	_ = v_section_name
-	_ = v_section_names
-	_ = v_sections
-	_ = v_still_open
-	v_empty_map = Object()
-	v_sections = coreGet(v_playbook, "sections", v_empty_map)
-	v_section_names = _core_map_keys(v_sections)
-	v_none_value = _core_none()
-	v_found = v_none_value
-	for _, v_section_name = range coreIter(v_section_names) {
-		v_already = _core_is_not_none(v_found)
-		v_still_open = _core_not(v_already)
-		if coreTruthy(v_still_open) {
-			v_bullets = coreGet(v_sections, v_section_name, nil)
-			for _, v_bullet = range coreIter(v_bullets) {
-				v_open = _core_is_none(v_found)
-				if coreTruthy(v_open) {
-					v_current_id = coreGet(v_bullet, "id", "")
-					v_match = _core_eq(v_current_id, v_bullet_id)
-					if coreTruthy(v_match) {
-						v_hit = Object()
-						if err := coreSet(v_hit, "section", v_section_name); err != nil { return nil, err }
-						if err := coreSet(v_hit, "id", v_current_id); err != nil { return nil, err }
-						v_found = v_hit
-					} else {
-					// empty
-					}
-				} else {
-				// empty
-				}
-			}
-		} else {
-		// empty
-		}
-	}
-	return v_found, nil
-}
-
 func _date_js_json_string_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_date_js_json_string_impl")
 	var v_text Value
@@ -72763,6 +72742,76 @@ func _parse_json_string_for_field(args ...Value) (Value, error) {
 	// empty
 	}
 	return v_value, nil
+}
+
+func _ace_locate_bullet_section(args ...Value) (Value, error) {
+	axirCoverageMark("_ace_locate_bullet_section")
+	var v_playbook Value
+	var v_bullet_id Value
+	var v_already Value
+	var v_bullet Value
+	var v_bullets Value
+	var v_current_id Value
+	var v_empty_map Value
+	var v_found Value
+	var v_hit Value
+	var v_match Value
+	var v_none_value Value
+	var v_open Value
+	var v_section_name Value
+	var v_section_names Value
+	var v_sections Value
+	var v_still_open Value
+	if len(args) > 0 { v_playbook = args[0] }
+	_ = v_playbook
+	if len(args) > 1 { v_bullet_id = args[1] }
+	_ = v_bullet_id
+	_ = v_already
+	_ = v_bullet
+	_ = v_bullets
+	_ = v_current_id
+	_ = v_empty_map
+	_ = v_found
+	_ = v_hit
+	_ = v_match
+	_ = v_none_value
+	_ = v_open
+	_ = v_section_name
+	_ = v_section_names
+	_ = v_sections
+	_ = v_still_open
+	v_empty_map = Object()
+	v_sections = coreGet(v_playbook, "sections", v_empty_map)
+	v_section_names = _core_map_keys(v_sections)
+	v_none_value = _core_none()
+	v_found = v_none_value
+	for _, v_section_name = range coreIter(v_section_names) {
+		v_already = _core_is_not_none(v_found)
+		v_still_open = _core_not(v_already)
+		if coreTruthy(v_still_open) {
+			v_bullets = coreGet(v_sections, v_section_name, nil)
+			for _, v_bullet = range coreIter(v_bullets) {
+				v_open = _core_is_none(v_found)
+				if coreTruthy(v_open) {
+					v_current_id = coreGet(v_bullet, "id", "")
+					v_match = _core_eq(v_current_id, v_bullet_id)
+					if coreTruthy(v_match) {
+						v_hit = Object()
+						if err := coreSet(v_hit, "section", v_section_name); err != nil { return nil, err }
+						if err := coreSet(v_hit, "id", v_current_id); err != nil { return nil, err }
+						v_found = v_hit
+					} else {
+					// empty
+					}
+				} else {
+				// empty
+				}
+			}
+		} else {
+		// empty
+		}
+	}
+	return v_found, nil
 }
 
 func _ace_resolve_curator_operation_targets(args ...Value) (Value, error) {
@@ -73687,6 +73736,40 @@ func _date_floor_div_impl(args ...Value) (Value, error) {
 	return v_quotient, nil
 }
 
+func _tool_spec_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_tool_spec_impl")
+	var v_fn Value
+	var v_background Value
+	var v_description Value
+	var v_execution Value
+	var v_name Value
+	var v_parameters Value
+	var v_spec Value
+	if len(args) > 0 { v_fn = args[0] }
+	_ = v_fn
+	_ = v_background
+	_ = v_description
+	_ = v_execution
+	_ = v_name
+	_ = v_parameters
+	_ = v_spec
+	v_spec = Object()
+	v_name = coreGet(v_fn, "name", nil)
+	v_description = coreGet(v_fn, "description", nil)
+	v_parameters = coreGet(v_fn, "parameters", nil)
+	if err := coreSet(v_spec, "name", v_name); err != nil { return nil, err }
+	if err := coreSet(v_spec, "description", v_description); err != nil { return nil, err }
+	if err := coreSet(v_spec, "parameters", v_parameters); err != nil { return nil, err }
+	v_execution = coreGet(v_fn, "execution", "blocking")
+	v_background = _core_eq(v_execution, "background")
+	if coreTruthy(v_background) {
+		if err := coreSet(v_spec, "execution", v_execution); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return v_spec, nil
+}
+
 func _ace_normalize_reflection_bullet_tags(args ...Value) (Value, error) {
 	axirCoverageMark("_ace_normalize_reflection_bullet_tags")
 	var v_reflection Value
@@ -73751,40 +73834,6 @@ func _ace_normalize_reflection_bullet_tags(args ...Value) (Value, error) {
 		}
 	}
 	return v_normalized, nil
-}
-
-func _tool_spec_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_tool_spec_impl")
-	var v_fn Value
-	var v_background Value
-	var v_description Value
-	var v_execution Value
-	var v_name Value
-	var v_parameters Value
-	var v_spec Value
-	if len(args) > 0 { v_fn = args[0] }
-	_ = v_fn
-	_ = v_background
-	_ = v_description
-	_ = v_execution
-	_ = v_name
-	_ = v_parameters
-	_ = v_spec
-	v_spec = Object()
-	v_name = coreGet(v_fn, "name", nil)
-	v_description = coreGet(v_fn, "description", nil)
-	v_parameters = coreGet(v_fn, "parameters", nil)
-	if err := coreSet(v_spec, "name", v_name); err != nil { return nil, err }
-	if err := coreSet(v_spec, "description", v_description); err != nil { return nil, err }
-	if err := coreSet(v_spec, "parameters", v_parameters); err != nil { return nil, err }
-	v_execution = coreGet(v_fn, "execution", "blocking")
-	v_background = _core_eq(v_execution, "background")
-	if coreTruthy(v_background) {
-		if err := coreSet(v_spec, "execution", v_execution); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	return v_spec, nil
 }
 
 func _date_days_from_civil_impl(args ...Value) (Value, error) {
@@ -74064,6 +74113,20 @@ func _stream_json_context_impl(args ...Value) (Value, error) {
 	return v_marker, nil
 }
 
+func _response_function_calls_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_response_function_calls_impl")
+	var v_response Value
+	var v_calls Value
+	var v_empty Value
+	if len(args) > 0 { v_response = args[0] }
+	_ = v_response
+	_ = v_calls
+	_ = v_empty
+	v_empty = MutableArray()
+	v_calls = coreGet(v_response, "function_calls", v_empty)
+	return v_calls, nil
+}
+
 func _ace_dequeue_section_candidate(args ...Value) (Value, error) {
 	axirCoverageMark("_ace_dequeue_section_candidate")
 	var v_section_queues Value
@@ -74199,20 +74262,6 @@ func _ace_dequeue_section_candidate(args ...Value) (Value, error) {
 	// empty
 	}
 	return v_picked, nil
-}
-
-func _response_function_calls_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_response_function_calls_impl")
-	var v_response Value
-	var v_calls Value
-	var v_empty Value
-	if len(args) > 0 { v_response = args[0] }
-	_ = v_response
-	_ = v_calls
-	_ = v_empty
-	v_empty = MutableArray()
-	v_calls = coreGet(v_response, "function_calls", v_empty)
-	return v_calls, nil
 }
 
 func _date_civil_from_days_impl(args ...Value) (Value, error) {
@@ -75815,23 +75864,6 @@ func _date_iso_impl(args ...Value) (Value, error) {
 	return v_iso, nil
 }
 
-func _optimization_component_tunable(args ...Value) (Value, error) {
-	axirCoverageMark("_optimization_component_tunable")
-	var v_component Value
-	var v_alias Value
-	var v_is_alias Value
-	var v_tunable Value
-	if len(args) > 0 { v_component = args[0] }
-	_ = v_component
-	_ = v_alias
-	_ = v_is_alias
-	_ = v_tunable
-	v_alias = coreGet(v_component, "alias_of", nil)
-	v_is_alias = _core_is_not_none(v_alias)
-	v_tunable = _core_not(v_is_alias)
-	return v_tunable, nil
-}
-
 func _parse_output_fields_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_parse_output_fields_impl")
 	var v_content Value
@@ -75858,36 +75890,21 @@ func _parse_output_fields_impl(args ...Value) (Value, error) {
 	return v_output, nil
 }
 
-func _optimization_actor_stage_instruction(args ...Value) (Value, error) {
-	axirCoverageMark("_optimization_actor_stage_instruction")
+func _optimization_component_tunable(args ...Value) (Value, error) {
+	axirCoverageMark("_optimization_component_tunable")
 	var v_component Value
-	var v_distiller Value
-	var v_executor Value
-	var v_id Value
-	var v_match Value
-	var v_own_root Value
-	var v_root Value
-	var v_stage Value
+	var v_alias Value
+	var v_is_alias Value
 	var v_tunable Value
 	if len(args) > 0 { v_component = args[0] }
 	_ = v_component
-	_ = v_distiller
-	_ = v_executor
-	_ = v_id
-	_ = v_match
-	_ = v_own_root
-	_ = v_root
-	_ = v_stage
+	_ = v_alias
+	_ = v_is_alias
 	_ = v_tunable
-	v_id = coreGet(v_component, "id", "")
-	v_distiller = _core_eq(v_id, "ctx.root::instruction")
-	v_executor = _core_eq(v_id, "task.root::instruction")
-	v_stage = _core_or(v_distiller, v_executor)
-	v_root = _core_eq(v_id, "root::instruction")
-	{ v, err := _optimization_component_tunable(v_component); if err != nil { return nil, err }; v_tunable = v }
-	v_own_root = _core_and(v_root, v_tunable)
-	v_match = _core_or(v_stage, v_own_root)
-	return v_match, nil
+	v_alias = coreGet(v_component, "alias_of", nil)
+	v_is_alias = _core_is_not_none(v_alias)
+	v_tunable = _core_not(v_is_alias)
+	return v_tunable, nil
 }
 
 func _signature_has_complex_fields(args ...Value) (Value, error) {
@@ -75968,6 +75985,38 @@ func _signature_has_complex_fields(args ...Value) (Value, error) {
 		}
 	}
 	return false, nil
+}
+
+func _optimization_actor_stage_instruction(args ...Value) (Value, error) {
+	axirCoverageMark("_optimization_actor_stage_instruction")
+	var v_component Value
+	var v_distiller Value
+	var v_executor Value
+	var v_id Value
+	var v_match Value
+	var v_own_root Value
+	var v_root Value
+	var v_stage Value
+	var v_tunable Value
+	if len(args) > 0 { v_component = args[0] }
+	_ = v_component
+	_ = v_distiller
+	_ = v_executor
+	_ = v_id
+	_ = v_match
+	_ = v_own_root
+	_ = v_root
+	_ = v_stage
+	_ = v_tunable
+	v_id = coreGet(v_component, "id", "")
+	v_distiller = _core_eq(v_id, "ctx.root::instruction")
+	v_executor = _core_eq(v_id, "task.root::instruction")
+	v_stage = _core_or(v_distiller, v_executor)
+	v_root = _core_eq(v_id, "root::instruction")
+	{ v, err := _optimization_component_tunable(v_component); if err != nil { return nil, err }; v_tunable = v }
+	v_own_root = _core_and(v_root, v_tunable)
+	v_match = _core_or(v_stage, v_own_root)
+	return v_match, nil
 }
 
 func _caller_function_call_impl(args ...Value) (Value, error) {
@@ -79860,6 +79909,7 @@ func _caching_function_option_impl(args ...Value) (Value, error) {
 	var v_gen Value
 	var v_options Value
 	var v_base_options Value
+	var v_bypass Value
 	var v_cache_fn Value
 	var v_call_options Value
 	var v_control Value
@@ -79872,6 +79922,7 @@ func _caching_function_option_impl(args ...Value) (Value, error) {
 	if len(args) > 1 { v_options = args[1] }
 	_ = v_options
 	_ = v_base_options
+	_ = v_bypass
 	_ = v_cache_fn
 	_ = v_call_options
 	_ = v_control
@@ -79883,6 +79934,12 @@ func _caching_function_option_impl(args ...Value) (Value, error) {
 	v_call_options = _core_map_merge(v_empty, v_options)
 	v_base_options = coreGet(v_gen, "options", v_empty)
 	v_run_options = _core_map_merge(v_base_options, v_call_options)
+	v_bypass = coreGet(v_run_options, "_ax_bypass_result_cache", false)
+	if coreTruthy(v_bypass) {
+		return nil, nil
+	} else {
+	// empty
+	}
 	v_control = coreGet(v_run_options, "control", nil)
 	v_controlled = _core_is_not_none(v_control)
 	if coreTruthy(v_controlled) {
@@ -79895,6 +79952,65 @@ func _caching_function_option_impl(args ...Value) (Value, error) {
 	return v_cache_fn, nil
 }
 
+func _gen_cache_revision(args ...Value) (Value, error) {
+	axirCoverageMark("_gen_cache_revision")
+	var v_gen Value
+	var v_configured Value
+	var v_demos Value
+	var v_description Value
+	var v_entry Value
+	var v_examples Value
+	var v_instruction Value
+	var v_name Value
+	var v_options Value
+	var v_revision Value
+	var v_signature Value
+	var v_signature_text Value
+	var v_tool Value
+	var v_tool_revisions Value
+	var v_tools Value
+	if len(args) > 0 { v_gen = args[0] }
+	_ = v_gen
+	_ = v_configured
+	_ = v_demos
+	_ = v_description
+	_ = v_entry
+	_ = v_examples
+	_ = v_instruction
+	_ = v_name
+	_ = v_options
+	_ = v_revision
+	_ = v_signature
+	_ = v_signature_text
+	_ = v_tool
+	_ = v_tool_revisions
+	_ = v_tools
+	v_revision = Object()
+	v_signature = coreGet(v_gen, "signature", nil)
+	{ v, err := signature_to_string(v_signature); if err != nil { return nil, err }; v_signature_text = v }
+	v_options = coreGet(v_gen, "options", nil)
+	v_configured = coreGet(v_options, "instruction", "")
+	v_instruction = coreGet(v_gen, "instruction", v_configured)
+	v_examples = coreGet(v_gen, "examples", nil)
+	v_demos = coreGet(v_gen, "demos", nil)
+	v_tool_revisions = MutableArray()
+	v_tools = coreGet(v_gen, "functions", v_tool_revisions)
+	for _, v_tool = range coreIter(v_tools) {
+		v_name = coreGet(v_tool, "name", nil)
+		v_description = coreGet(v_tool, "description", nil)
+		v_entry = MutableArray()
+		v_entry = coreAppend(v_entry, v_name)
+		v_entry = coreAppend(v_entry, v_description)
+		v_tool_revisions = coreAppend(v_tool_revisions, v_entry)
+	}
+	if err := coreSet(v_revision, "signature", v_signature_text); err != nil { return nil, err }
+	if err := coreSet(v_revision, "instruction", v_instruction); err != nil { return nil, err }
+	if err := coreSet(v_revision, "examples", v_examples); err != nil { return nil, err }
+	if err := coreSet(v_revision, "demos", v_demos); err != nil { return nil, err }
+	if err := coreSet(v_revision, "tools", v_tool_revisions); err != nil { return nil, err }
+	return v_revision, nil
+}
+
 func _cache_key_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_cache_key_impl")
 	var v_gen Value
@@ -79902,12 +80018,7 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	var v_options Value
 	var v_call Value
 	var v_decisions Value
-	var v_demos Value
-	var v_description Value
-	var v_description_line Value
-	var v_examples Value
 	var v_field Value
-	var v_full_signature Value
 	var v_identity Value
 	var v_identity_json Value
 	var v_input_fields Value
@@ -79918,7 +80029,6 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	var v_input_value Value
 	var v_inputs Value
 	var v_inputs_json Value
-	var v_instruction Value
 	var v_key Value
 	var v_keys Value
 	var v_lines Value
@@ -79927,6 +80037,8 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	var v_output_line Value
 	var v_output_name Value
 	var v_output_optional Value
+	var v_revision Value
+	var v_revision_text Value
 	var v_scope Value
 	var v_scoped Value
 	var v_service Value
@@ -79941,12 +80053,7 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	_ = v_options
 	_ = v_call
 	_ = v_decisions
-	_ = v_demos
-	_ = v_description
-	_ = v_description_line
-	_ = v_examples
 	_ = v_field
-	_ = v_full_signature
 	_ = v_identity
 	_ = v_identity_json
 	_ = v_input_fields
@@ -79957,7 +80064,6 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	_ = v_input_value
 	_ = v_inputs
 	_ = v_inputs_json
-	_ = v_instruction
 	_ = v_key
 	_ = v_keys
 	_ = v_lines
@@ -79966,6 +80072,8 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	_ = v_output_line
 	_ = v_output_name
 	_ = v_output_optional
+	_ = v_revision
+	_ = v_revision_text
 	_ = v_scope
 	_ = v_scoped
 	_ = v_service
@@ -79973,7 +80081,6 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	_ = v_text
 	_ = v_v
 	v_signature = coreGet(v_gen, "signature", nil)
-	v_description = coreGet(v_signature, "description", "")
 	v_lines = MutableArray()
 	v_scope = coreGet(v_options, "_ax_flow_scope", "")
 	v_scoped = _core_truthy(v_scope)
@@ -79982,8 +80089,9 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	v_description_line = _core_string_format("description {}", v_description)
-	v_lines = coreAppend(v_lines, v_description_line)
+	{ v, err := _gen_cache_revision(v_gen); if err != nil { return nil, err }; v_revision = v }
+	v_revision_text = _core_json_stable_stringify(v_revision)
+	v_lines = coreAppend(v_lines, v_revision_text)
 	v_inputs = MutableArray()
 	v_input_fields = coreGet(v_signature, "input_fields", nil)
 	for _, v_field = range coreIter(v_input_fields) {
@@ -80005,16 +80113,8 @@ func _cache_key_impl(args ...Value) (Value, error) {
 	}
 	{ v, err := _evidence_has_fields_impl(v_output_fields); if err != nil { return nil, err }; v_decisions = v }
 	if coreTruthy(v_decisions) {
-		{ v, err := signature_to_string(v_signature); if err != nil { return nil, err }; v_full_signature = v }
-		v_lines = coreAppend(v_lines, v_full_signature)
 		v_identity = Object()
-		v_instruction = coreGet(v_gen, "instruction", nil)
-		v_examples = coreGet(v_gen, "examples", nil)
-		v_demos = coreGet(v_gen, "demos", nil)
 		v_service = coreGet(v_options, "_evidence_cache_identity", nil)
-		if err := coreSet(v_identity, "instruction", v_instruction); err != nil { return nil, err }
-		if err := coreSet(v_identity, "examples", v_examples); err != nil { return nil, err }
-		if err := coreSet(v_identity, "demos", v_demos); err != nil { return nil, err }
 		if err := coreSet(v_identity, "service", v_service); err != nil { return nil, err }
 		v_call = Object()
 		v_keys = MutableArray()
@@ -80200,31 +80300,6 @@ func _cache_store_impl(args ...Value) (Value, error) {
 	return nil, nil
 }
 
-func _cache_store_streamed_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_cache_store_streamed_impl")
-	var v_cache_fn Value
-	var v_key Value
-	var v_output Value
-	var v_output_count Value
-	var v_yielded Value
-	if len(args) > 0 { v_cache_fn = args[0] }
-	_ = v_cache_fn
-	if len(args) > 1 { v_key = args[1] }
-	_ = v_key
-	if len(args) > 2 { v_output = args[2] }
-	_ = v_output
-	_ = v_output_count
-	_ = v_yielded
-	v_output_count = _core_len(v_output)
-	v_yielded = _core_gt(v_output_count, 0)
-	if coreTruthy(v_yielded) {
-		if _, err := _cache_store_impl(v_cache_fn, v_key, v_output); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	return nil, nil
-}
-
 func _stream_restart_retry_version_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_stream_restart_retry_version_impl")
 	var v_ctx Value
@@ -80336,6 +80411,31 @@ func _stream_restart_retry_version_impl(args ...Value) (Value, error) {
 	return nil, nil
 }
 
+func _cache_store_streamed_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_cache_store_streamed_impl")
+	var v_cache_fn Value
+	var v_key Value
+	var v_output Value
+	var v_output_count Value
+	var v_yielded Value
+	if len(args) > 0 { v_cache_fn = args[0] }
+	_ = v_cache_fn
+	if len(args) > 1 { v_key = args[1] }
+	_ = v_key
+	if len(args) > 2 { v_output = args[2] }
+	_ = v_output
+	_ = v_output_count
+	_ = v_yielded
+	v_output_count = _core_len(v_output)
+	v_yielded = _core_gt(v_output_count, 0)
+	if coreTruthy(v_yielded) {
+		if _, err := _cache_store_impl(v_cache_fn, v_key, v_output); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
 func _cache_lookup_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_cache_lookup_impl")
 	var v_gen Value
@@ -80399,23 +80499,6 @@ func _cache_lookup_impl(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	return v_lookup, nil
-}
-
-func _cache_lookup_option_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_cache_lookup_option_impl")
-	var v_options Value
-	var v_call_options Value
-	var v_empty Value
-	var v_lookup Value
-	if len(args) > 0 { v_options = args[0] }
-	_ = v_options
-	_ = v_call_options
-	_ = v_empty
-	_ = v_lookup
-	v_empty = Object()
-	v_call_options = _core_map_merge(v_empty, v_options)
-	v_lookup = coreGet(v_call_options, "_ax_cache_lookup", nil)
 	return v_lookup, nil
 }
 
@@ -80506,6 +80589,23 @@ func _stream_retry_covers_values_impl(args ...Value) (Value, error) {
 	return true, nil
 }
 
+func _cache_lookup_option_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_cache_lookup_option_impl")
+	var v_options Value
+	var v_call_options Value
+	var v_empty Value
+	var v_lookup Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	_ = v_call_options
+	_ = v_empty
+	_ = v_lookup
+	v_empty = Object()
+	v_call_options = _core_map_merge(v_empty, v_options)
+	v_lookup = coreGet(v_call_options, "_ax_cache_lookup", nil)
+	return v_lookup, nil
+}
+
 func _apply_control_updates_impl(args ...Value) (Value, error) {
 	axirCoverageMark("_apply_control_updates_impl")
 	var v_gen Value
@@ -80562,42 +80662,6 @@ func _apply_control_updates_impl(args ...Value) (Value, error) {
 	// empty
 	}
 	return v_messages, nil
-}
-
-func _structured_output_render_options_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_structured_output_render_options_impl")
-	var v_selection Value
-	var v_extra_functions Value
-	var v_function_rung Value
-	var v_output_function Value
-	var v_render_options Value
-	var v_rung Value
-	var v_structured Value
-	if len(args) > 0 { v_selection = args[0] }
-	_ = v_selection
-	_ = v_extra_functions
-	_ = v_function_rung
-	_ = v_output_function
-	_ = v_render_options
-	_ = v_rung
-	_ = v_structured
-	v_render_options = Object()
-	v_rung = coreGet(v_selection, "rung", nil)
-	v_structured = _core_is_not_none(v_rung)
-	if err := coreSet(v_render_options, "structured_output", v_structured); err != nil { return nil, err }
-	v_extra_functions = MutableArray()
-	v_function_rung = _core_eq(v_rung, "function")
-	if coreTruthy(v_function_rung) {
-		if err := coreSet(v_render_options, "structured_output_function_name", "__axOutput"); err != nil { return nil, err }
-		v_output_function = Object()
-		if err := coreSet(v_output_function, "name", "__axOutput"); err != nil { return nil, err }
-		if err := coreSet(v_output_function, "description", "Emit the complete structured program output using the declared argument shape."); err != nil { return nil, err }
-		v_extra_functions = coreAppend(v_extra_functions, v_output_function)
-	} else {
-	// empty
-	}
-	if err := coreSet(v_render_options, "extra_functions", v_extra_functions); err != nil { return nil, err }
-	return v_render_options, nil
 }
 
 func _stream_finish_retry_replay_impl(args ...Value) (Value, error) {
@@ -80779,6 +80843,42 @@ func _stream_emit_deltas_impl(args ...Value) (Value, error) {
 		}
 	}
 	return nil, nil
+}
+
+func _structured_output_render_options_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_structured_output_render_options_impl")
+	var v_selection Value
+	var v_extra_functions Value
+	var v_function_rung Value
+	var v_output_function Value
+	var v_render_options Value
+	var v_rung Value
+	var v_structured Value
+	if len(args) > 0 { v_selection = args[0] }
+	_ = v_selection
+	_ = v_extra_functions
+	_ = v_function_rung
+	_ = v_output_function
+	_ = v_render_options
+	_ = v_rung
+	_ = v_structured
+	v_render_options = Object()
+	v_rung = coreGet(v_selection, "rung", nil)
+	v_structured = _core_is_not_none(v_rung)
+	if err := coreSet(v_render_options, "structured_output", v_structured); err != nil { return nil, err }
+	v_extra_functions = MutableArray()
+	v_function_rung = _core_eq(v_rung, "function")
+	if coreTruthy(v_function_rung) {
+		if err := coreSet(v_render_options, "structured_output_function_name", "__axOutput"); err != nil { return nil, err }
+		v_output_function = Object()
+		if err := coreSet(v_output_function, "name", "__axOutput"); err != nil { return nil, err }
+		if err := coreSet(v_output_function, "description", "Emit the complete structured program output using the declared argument shape."); err != nil { return nil, err }
+		v_extra_functions = coreAppend(v_extra_functions, v_output_function)
+	} else {
+	// empty
+	}
+	if err := coreSet(v_render_options, "extra_functions", v_extra_functions); err != nil { return nil, err }
+	return v_render_options, nil
 }
 
 func _completion_function_call_problems(args ...Value) (Value, error) {
@@ -86288,6 +86388,20 @@ func _agent_policy_vocabulary_registry(args ...Value) (Value, error) {
 	return v_registry, nil
 }
 
+func _agent_context_policy_registry(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_context_policy_registry")
+	var v_context Value
+	var v_empty_map Value
+	var v_registry Value
+	_ = v_context
+	_ = v_empty_map
+	_ = v_registry
+	{ v, err := _agent_policy_vocabulary_registry(); if err != nil { return nil, err }; v_registry = v }
+	v_empty_map = Object()
+	v_context = coreGet(v_registry, "context_policy", v_empty_map)
+	return v_context, nil
+}
+
 func _build_agent_eval_prediction(args ...Value) (Value, error) {
 	axirCoverageMark("_build_agent_eval_prediction")
 	var v_output Value
@@ -86322,20 +86436,6 @@ func _build_agent_eval_prediction(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "toolErrors", v_empty_list); err != nil { return nil, err }
 	if err := coreSet(v_out, "turnCount", 0); err != nil { return nil, err }
 	return v_out, nil
-}
-
-func _agent_context_policy_registry(args ...Value) (Value, error) {
-	axirCoverageMark("_agent_context_policy_registry")
-	var v_context Value
-	var v_empty_map Value
-	var v_registry Value
-	_ = v_context
-	_ = v_empty_map
-	_ = v_registry
-	{ v, err := _agent_policy_vocabulary_registry(); if err != nil { return nil, err }; v_registry = v }
-	v_empty_map = Object()
-	v_context = coreGet(v_registry, "context_policy", v_empty_map)
-	return v_context, nil
 }
 
 func _agent_context_policy_migration_error(args ...Value) (Value, error) {
@@ -88618,6 +88718,100 @@ func _agent_eval_function_calls(args ...Value) (Value, error) {
 	return v_calls, nil
 }
 
+func _select_agent_executor_model(args ...Value) (Value, error) {
+	axirCoverageMark("_select_agent_executor_model")
+	var v_policy Value
+	var v_actor_model_state Value
+	var v_above Value
+	var v_entry Value
+	var v_error_trigger Value
+	var v_errors Value
+	var v_has_above Value
+	var v_is_list Value
+	var v_matched Value
+	var v_matched_is_list Value
+	var v_model Value
+	var v_namespace Value
+	var v_namespace_match Value
+	var v_namespaces Value
+	var v_namespaces_is_list Value
+	var v_none Value
+	var v_selected Value
+	var v_trigger Value
+	if len(args) > 0 { v_policy = args[0] }
+	_ = v_policy
+	if len(args) > 1 { v_actor_model_state = args[1] }
+	_ = v_actor_model_state
+	_ = v_above
+	_ = v_entry
+	_ = v_error_trigger
+	_ = v_errors
+	_ = v_has_above
+	_ = v_is_list
+	_ = v_matched
+	_ = v_matched_is_list
+	_ = v_model
+	_ = v_namespace
+	_ = v_namespace_match
+	_ = v_namespaces
+	_ = v_namespaces_is_list
+	_ = v_none
+	_ = v_selected
+	_ = v_trigger
+	v_none = _core_none()
+	v_is_list = coreTypeIs(v_policy, "list")
+	if coreTruthy(v_is_list) {
+	// empty
+	} else {
+		return v_none, nil
+	}
+	v_errors = coreGet(v_actor_model_state, "consecutiveErrorTurns", 0)
+	v_matched = coreGet(v_actor_model_state, "matchedNamespaces", nil)
+	v_matched_is_list = coreTypeIs(v_matched, "list")
+	if coreTruthy(v_matched_is_list) {
+	// empty
+	} else {
+		v_matched = MutableArray()
+	}
+	v_selected = _core_none()
+	for _, v_entry = range coreIter(v_policy) {
+		v_model = coreGet(v_entry, "model", "")
+		v_above = coreGet(v_entry, "aboveErrorTurns", nil)
+		v_namespaces = coreGet(v_entry, "namespaces", nil)
+		v_trigger = false
+		v_has_above = _core_is_not_none(v_above)
+		if coreTruthy(v_has_above) {
+			v_error_trigger = _core_gte(v_errors, v_above)
+			if coreTruthy(v_error_trigger) {
+				v_trigger = true
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+		v_namespaces_is_list = coreTypeIs(v_namespaces, "list")
+		if coreTruthy(v_namespaces_is_list) {
+			for _, v_namespace = range coreIter(v_namespaces) {
+				v_namespace_match = _core_contains(v_matched, v_namespace)
+				if coreTruthy(v_namespace_match) {
+					v_trigger = true
+				} else {
+				// empty
+				}
+			}
+		} else {
+		// empty
+		}
+		if coreTruthy(v_trigger) {
+			v_selected = v_model
+		} else {
+		// empty
+		}
+	}
+	return v_selected, nil
+}
+
 func _agent_eval_run(args ...Value) (Value, error) {
 	axirCoverageMark("_agent_eval_run")
 	var v_state Value
@@ -88758,100 +88952,6 @@ func _agent_eval_run(args ...Value) (Value, error) {
 	if err := coreSet(v_run, "turnCount", v_turn_count); err != nil { return nil, err }
 	if err := coreSet(v_run, "failureSignals", v_signals); err != nil { return nil, err }
 	return v_run, nil
-}
-
-func _select_agent_executor_model(args ...Value) (Value, error) {
-	axirCoverageMark("_select_agent_executor_model")
-	var v_policy Value
-	var v_actor_model_state Value
-	var v_above Value
-	var v_entry Value
-	var v_error_trigger Value
-	var v_errors Value
-	var v_has_above Value
-	var v_is_list Value
-	var v_matched Value
-	var v_matched_is_list Value
-	var v_model Value
-	var v_namespace Value
-	var v_namespace_match Value
-	var v_namespaces Value
-	var v_namespaces_is_list Value
-	var v_none Value
-	var v_selected Value
-	var v_trigger Value
-	if len(args) > 0 { v_policy = args[0] }
-	_ = v_policy
-	if len(args) > 1 { v_actor_model_state = args[1] }
-	_ = v_actor_model_state
-	_ = v_above
-	_ = v_entry
-	_ = v_error_trigger
-	_ = v_errors
-	_ = v_has_above
-	_ = v_is_list
-	_ = v_matched
-	_ = v_matched_is_list
-	_ = v_model
-	_ = v_namespace
-	_ = v_namespace_match
-	_ = v_namespaces
-	_ = v_namespaces_is_list
-	_ = v_none
-	_ = v_selected
-	_ = v_trigger
-	v_none = _core_none()
-	v_is_list = coreTypeIs(v_policy, "list")
-	if coreTruthy(v_is_list) {
-	// empty
-	} else {
-		return v_none, nil
-	}
-	v_errors = coreGet(v_actor_model_state, "consecutiveErrorTurns", 0)
-	v_matched = coreGet(v_actor_model_state, "matchedNamespaces", nil)
-	v_matched_is_list = coreTypeIs(v_matched, "list")
-	if coreTruthy(v_matched_is_list) {
-	// empty
-	} else {
-		v_matched = MutableArray()
-	}
-	v_selected = _core_none()
-	for _, v_entry = range coreIter(v_policy) {
-		v_model = coreGet(v_entry, "model", "")
-		v_above = coreGet(v_entry, "aboveErrorTurns", nil)
-		v_namespaces = coreGet(v_entry, "namespaces", nil)
-		v_trigger = false
-		v_has_above = _core_is_not_none(v_above)
-		if coreTruthy(v_has_above) {
-			v_error_trigger = _core_gte(v_errors, v_above)
-			if coreTruthy(v_error_trigger) {
-				v_trigger = true
-			} else {
-			// empty
-			}
-		} else {
-		// empty
-		}
-		v_namespaces_is_list = coreTypeIs(v_namespaces, "list")
-		if coreTruthy(v_namespaces_is_list) {
-			for _, v_namespace = range coreIter(v_namespaces) {
-				v_namespace_match = _core_contains(v_matched, v_namespace)
-				if coreTruthy(v_namespace_match) {
-					v_trigger = true
-				} else {
-				// empty
-				}
-			}
-		} else {
-		// empty
-		}
-		if coreTruthy(v_trigger) {
-			v_selected = v_model
-		} else {
-		// empty
-		}
-	}
-	return v_selected, nil
 }
 
 func _agent_compute_effective_chat_budget(args ...Value) (Value, error) {
@@ -119026,14 +119126,98 @@ func _flow_plan(args ...Value) (Value, error) {
 	return v_plan, nil
 }
 
+func _flow_step_revisions(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_step_revisions")
+	var v_steps Value
+	var v_branches Value
+	var v_child_steps Value
+	var v_children Value
+	var v_has_steps Value
+	var v_name Value
+	var v_nested_branches Value
+	var v_nested_steps Value
+	var v_options Value
+	var v_program Value
+	var v_revision Value
+	var v_row Value
+	var v_rows Value
+	var v_step Value
+	if len(args) > 0 { v_steps = args[0] }
+	_ = v_steps
+	_ = v_branches
+	_ = v_child_steps
+	_ = v_children
+	_ = v_has_steps
+	_ = v_name
+	_ = v_nested_branches
+	_ = v_nested_steps
+	_ = v_options
+	_ = v_program
+	_ = v_revision
+	_ = v_row
+	_ = v_rows
+	_ = v_step
+	v_rows = MutableArray()
+	v_has_steps = coreTypeIs(v_steps, "list")
+	if coreTruthy(v_has_steps) {
+	// empty
+	} else {
+		return v_rows, nil
+	}
+	for _, v_step = range coreIter(v_steps) {
+		v_name = coreGet(v_step, "name", nil)
+		v_program = coreGet(v_step, "program", nil)
+		{ v, err := _core_flow_program_revision(v_program); if err != nil { return nil, err }; v_revision = v }
+		v_options = coreGet(v_step, "options", nil)
+		v_child_steps = coreGet(v_step, "steps", nil)
+		v_children = coreGet(v_options, "steps", v_child_steps)
+		v_branches = coreGet(v_options, "branches", nil)
+		{ v, err := _flow_step_revisions(v_children); if err != nil { return nil, err }; v_nested_steps = v }
+		{ v, err := _flow_step_revisions(v_branches); if err != nil { return nil, err }; v_nested_branches = v }
+		v_row = MutableArray()
+		v_row = coreAppend(v_row, v_name)
+		v_row = coreAppend(v_row, v_revision)
+		v_row = coreAppend(v_row, v_nested_steps)
+		v_row = coreAppend(v_row, v_nested_branches)
+		v_rows = coreAppend(v_rows, v_row)
+	}
+	return v_rows, nil
+}
+
+func _flow_cache_revision(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_cache_revision")
+	var v_flow Value
+	var v_plan Value
+	var v_returns Value
+	var v_revision Value
+	var v_revisions Value
+	var v_steps Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	_ = v_plan
+	_ = v_returns
+	_ = v_revision
+	_ = v_revisions
+	_ = v_steps
+	{ v, err := _flow_plan(v_flow); if err != nil { return nil, err }; v_plan = v }
+	v_steps = coreGet(v_flow, "steps", nil)
+	{ v, err := _flow_step_revisions(v_steps); if err != nil { return nil, err }; v_revisions = v }
+	v_returns = coreGet(v_flow, "returns", nil)
+	v_revision = Object()
+	if err := coreSet(v_revision, "plan", v_plan); err != nil { return nil, err }
+	if err := coreSet(v_revision, "nodes", v_revisions); err != nil { return nil, err }
+	if err := coreSet(v_revision, "returns", v_returns); err != nil { return nil, err }
+	return v_revision, nil
+}
+
 func _flow_cache_key(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_cache_key")
 	var v_flow Value
 	var v_values Value
 	var v_key Value
 	var v_parts Value
-	var v_plan Value
-	var v_plan_text Value
+	var v_revision Value
+	var v_revision_text Value
 	var v_text Value
 	var v_values_text Value
 	if len(args) > 0 { v_flow = args[0] }
@@ -119042,16 +119226,16 @@ func _flow_cache_key(args ...Value) (Value, error) {
 	_ = v_values
 	_ = v_key
 	_ = v_parts
-	_ = v_plan
-	_ = v_plan_text
+	_ = v_revision
+	_ = v_revision_text
 	_ = v_text
 	_ = v_values_text
-	{ v, err := _flow_plan(v_flow); if err != nil { return nil, err }; v_plan = v }
-	v_plan_text = _core_json_stable_stringify(v_plan)
+	{ v, err := _flow_cache_revision(v_flow); if err != nil { return nil, err }; v_revision = v }
+	v_revision_text = _core_json_stable_stringify(v_revision)
 	v_values_text = _core_json_stable_stringify(v_values)
 	v_parts = MutableArray()
 	v_parts = coreAppend(v_parts, "axflow")
-	v_parts = coreAppend(v_parts, v_plan_text)
+	v_parts = coreAppend(v_parts, v_revision_text)
 	v_parts = coreAppend(v_parts, v_values_text)
 	v_text = _core_string_join("\n", v_parts)
 	v_key = _core_crypto_sha256_hex(v_text)
@@ -119063,6 +119247,7 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	var v_flow Value
 	var v_values Value
 	var v_options Value
+	var v_bypass Value
 	var v_cache_fn Value
 	var v_cached Value
 	var v_controlled Value
@@ -119093,6 +119278,7 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	_ = v_values
 	if len(args) > 2 { v_options = args[2] }
 	_ = v_options
+	_ = v_bypass
 	_ = v_cache_fn
 	_ = v_cached
 	_ = v_controlled
@@ -119130,6 +119316,12 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	if err := coreSet(v_lookup, "fn", v_none); err != nil { return nil, err }
 	if err := coreSet(v_lookup, "key", ""); err != nil { return nil, err }
 	if err := coreSet(v_lookup, "hit", false); err != nil { return nil, err }
+	v_bypass = coreGet(v_opts, "_ax_bypass_result_cache", false)
+	if coreTruthy(v_bypass) {
+		return v_lookup, nil
+	} else {
+	// empty
+	}
 	v_controller = coreGet(v_opts, "control", nil)
 	v_controlled = _core_is_not_none(v_controller)
 	if coreTruthy(v_controlled) {
@@ -119831,11 +120023,8 @@ func _flow_execute_program_node(args ...Value) (Value, error) {
 	var v_state Value
 	var v_options Value
 	var v_out Value
+	var v_owned Value
 	var v_prepared Value
-	var v_program Value
-	var v_result Value
-	var v_runtime_options Value
-	var v_selected Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
 	if len(args) > 1 { v_step = args[1] }
@@ -119847,12 +120036,44 @@ func _flow_execute_program_node(args ...Value) (Value, error) {
 	if len(args) > 4 { v_options = args[4] }
 	_ = v_options
 	_ = v_out
+	_ = v_owned
 	_ = v_prepared
+	{ v, err := _flow_prepare_program_node(v_flow, v_step, v_client, v_state, v_options); if err != nil { return nil, err }; v_prepared = v }
+	v_owned = coreGet(v_flow, "_ax_owned_node", false)
+	if coreTruthy(v_owned) {
+		{ v, err := _flow_forward_prepared_node(v_flow, v_prepared, v_client, v_state); if err != nil { return nil, err }; v_out = v }
+		return v_out, nil
+	} else {
+	// empty
+	}
+	{ v, err := _core_flow_run_prepared_node(v_flow, v_prepared, v_client, v_state); if err != nil { return nil, err }; v_out = v }
+	return v_out, nil
+}
+
+func _flow_forward_prepared_node(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_forward_prepared_node")
+	var v_flow Value
+	var v_prepared Value
+	var v_client Value
+	var v_state Value
+	var v_out Value
+	var v_program Value
+	var v_result Value
+	var v_runtime_options Value
+	var v_selected Value
+	if len(args) > 0 { v_flow = args[0] }
+	_ = v_flow
+	if len(args) > 1 { v_prepared = args[1] }
+	_ = v_prepared
+	if len(args) > 2 { v_client = args[2] }
+	_ = v_client
+	if len(args) > 3 { v_state = args[3] }
+	_ = v_state
+	_ = v_out
 	_ = v_program
 	_ = v_result
 	_ = v_runtime_options
 	_ = v_selected
-	{ v, err := _flow_prepare_program_node(v_flow, v_step, v_client, v_state, v_options); if err != nil { return nil, err }; v_prepared = v }
 	v_program = coreGet(v_prepared, "program", nil)
 	v_runtime_options = coreGet(v_prepared, "options", nil)
 	v_selected = coreGet(v_prepared, "client", v_client)
@@ -120509,6 +120730,7 @@ func flow_execute_owned_worker(args ...Value) (Value, error) {
 	if err := coreSet(v_flow, "traces", v_traces); err != nil { return nil, err }
 	if err := coreSet(v_flow, "chat_log", v_chat_log); err != nil { return nil, err }
 	if err := coreSet(v_flow, "usage", v_usage); err != nil { return nil, err }
+	if err := coreSet(v_flow, "_ax_owned_node", true); err != nil { return nil, err }
 	v_report = Object()
 	{
 		__flow, __err := func() (coreFlow, error) {
@@ -121226,7 +121448,7 @@ func _flow_evaluate_optimization(args ...Value) (Value, error) {
 	v_phase = coreGet(v_opts, "phase", "train")
 	v_max_calls_snake = coreGet(v_opts, "max_metric_calls", 2147483647)
 	v_max_calls = coreGet(v_opts, "maxMetricCalls", v_max_calls_snake)
-	v_forward_options = coreGet(v_opts, "forward_options", v_empty_map)
+	{ v, err := _optimization_forward_options(v_opts); if err != nil { return nil, err }; v_forward_options = v }
 	{ v, err := _flow_snapshot_components(v_flow); if err != nil { return nil, err }; v_original = v }
 	v_rows = MutableArray()
 	v_calls = 0
@@ -135264,10 +135486,7 @@ func (a *AxAgent) EvaluateOptimizationTask(client AIClient, task map[string]Valu
 	// A runtime on the evolve or optimize call runs each task, as it runs a
 	// forward call (the agent may hold only a runtime descriptor), unless
 	// forward_options names one.
-	forwardOptions := Object()
-	for key, value := range asMap(coreGet(opts, "forward_options", Object())) {
-		forwardOptions[key] = value
-	}
+	forwardOptions := asMap(mustCore(_optimization_forward_options(opts)))
 	if runtime := coreGet(opts, "runtime", nil); runtime != nil && coreGet(forwardOptions, "runtime", nil) == nil {
 		coreSet(forwardOptions, "runtime", runtime)
 	}
@@ -135601,7 +135820,7 @@ func (g *AxGen) EvaluateOptimization(client AIClient, dataset Value, candidateMa
 		if isMap {
 			input = coreGet(task, "input", task)
 		}
-		output, err := g.forward(context.Background(), client, asMap(input), asMap(coreGet(opts, "forward_options", Object())))
+		output, err := g.forward(context.Background(), client, asMap(input), asMap(mustCore(_optimization_forward_options(opts))))
 		if err == nil {
 			prediction = Object("completionType", "final", "output", output, "finalOutput", output, "functionCalls", g.FunctionCallTraces, "actionLog", g.ChatLog, "usage", Object(), "trace", Object("traces", g.Traces))
 		} else {
@@ -142116,6 +142335,8 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	cache, cachingFunction := newConformanceCache(fixture)
 	cacheIn := display(coreGet(fixture, "cache_in", "call"))
 	flow := conformanceBuildFlow(fixture)
+	node, _ := coreGet(coreGet(flow.State, "steps", nil), 0, nil).(map[string]Value)
+	gen, _ := coreGet(node, "program", nil).(*AxGen)
 	client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
 	defer SetCachingFunction(snapshotGlobalCachingFunction())
 	if cacheIn == "global" {
@@ -142124,6 +142345,15 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	outputs, deltasPerCall, requests, callErrors := Array(), Array(), Array(), Array()
 	for _, raw := range asSlice(coreGet(fixture, "calls", Array())) {
 		call := asMap(raw)
+		if v, ok := call["instruction"]; ok {
+			gen.Instruction = display(v)
+		}
+		if v, ok := call["examples"]; ok {
+			gen.Examples = v
+		}
+		if v, ok := call["demos"]; ok {
+			gen.Demos = v
+		}
 		before := len(client.Requests)
 		callOptions := Object()
 		if cacheIn == "call" {
@@ -142135,7 +142365,13 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 		input := conformanceCallInput(call)
 		var output, deltas Value
 		var err error
-		if display(coreGet(call, "kind", "forward")) == "streaming_forward" {
+		switch display(coreGet(call, "kind", "forward")) {
+		case "evaluate":
+			result := flow.EvaluateOptimization(client, Array(Object("input", input)), nil,
+				Object("forward_options", callOptions, "phase", call["phase"]))
+			row := coreGet(coreGet(result, "rows", nil), 0, nil)
+			output = coreGet(coreGet(row, "prediction", nil), "output", nil)
+		case "streaming_forward":
 			envelopes := Array()
 			for delta, deltaErr := range flow.StreamingForward(context.Background(), client, input, callOptions) {
 				if deltaErr != nil {
@@ -142148,7 +142384,7 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 				output = coreGet(envelopes[len(envelopes)-1], "delta", nil)
 			}
 			deltas = envelopes
-		} else {
+		default:
 			output, err = flow.Forward(context.Background(), client, input, callOptions)
 		}
 		var callError Value
@@ -142161,6 +142397,9 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 		requests = append(requests, len(client.Requests)-before)
 	}
 	assertConformanceCacheSequence(fixture, "flow cache sequence", outputs, deltasPerCall, requests, callErrors, len(client.Requests), cache)
+	if want, ok := fixture["expected_node_chat_log"]; ok {
+		assertEqual(Array(coreIter(gen.ChatLog)...), want, "retained node chat log")
+	}
 }
 
 func runConformanceStream(fixture map[string]Value) {

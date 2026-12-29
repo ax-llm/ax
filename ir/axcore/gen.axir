@@ -3435,6 +3435,8 @@ module @ax.gen version "0.1" {
       %call_options = core.call intrinsic.map.merge(%empty, %options)
       %base_options = core.get %gen["options"] default %empty
       %run_options = core.call intrinsic.map.merge(%base_options, %call_options)
+      %bypass = core.get %run_options["_ax_bypass_result_cache"] default false
+      core.if %bypass { core.return null }
       %control = core.get %run_options["control"]
       %controlled = core.call intrinsic.is_not_none(%control)
       core.if %controlled {
@@ -3443,6 +3445,40 @@ module @ax.gen version "0.1" {
       }
       %cache_fn = core.call intrinsic.axgen.caching_function(%gen, %call_options)
       core.return %cache_fn
+    }
+  }
+
+  op ax.gen.semantic @gen_cache_revision {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/generate.ts#_flowRevision"
+    type signature = "(json) -> json"
+    body @entry(%gen: json) {
+      %revision = core.map
+      %signature = core.get %gen["signature"]
+      %signature_text = core.call @signature_to_string(%signature)
+      %options = core.get %gen["options"]
+      %configured = core.get %options["instruction"] default ""
+      %instruction = core.get %gen["instruction"] default %configured
+      %examples = core.get %gen["examples"]
+      %demos = core.get %gen["demos"]
+      %tool_revisions = core.list
+      %tools = core.get %gen["functions"] default %tool_revisions
+      core.for %tool in %tools {
+        %name = core.get %tool["name"]
+        %description = core.get %tool["description"]
+        %entry = core.list
+        core.append %entry, %name
+        core.append %entry, %description
+        core.append %tool_revisions, %entry
+      }
+      core.set %revision["signature"] = %signature_text
+      core.set %revision["instruction"] = %instruction
+      core.set %revision["examples"] = %examples
+      core.set %revision["demos"] = %demos
+      core.set %revision["tools"] = %tool_revisions
+      core.return %revision
     }
   }
 
@@ -3458,13 +3494,13 @@ module @ax.gen version "0.1" {
       // text its own way, so keys are deterministic but not shared across
       // languages.
       %signature = core.get %gen["signature"]
-      %description = core.get %signature["description"] default ""
       %lines = core.list
       %scope = core.get %options["_ax_flow_scope"] default ""
       %scoped = core.call intrinsic.truthy(%scope)
       core.if %scoped { core.append %lines, %scope }
-      %description_line = core.call intrinsic.string.format("description {}", %description)
-      core.append %lines, %description_line
+      %revision = core.call @gen_cache_revision(%gen)
+      %revision_text = core.call intrinsic.json.stable_stringify(%revision)
+      core.append %lines, %revision_text
       %inputs = core.list
       %input_fields = core.get %signature["input_fields"]
       core.for %field in %input_fields {
@@ -3486,16 +3522,8 @@ module @ax.gen version "0.1" {
       }
       %decisions = core.call @evidence_has_fields_impl(%output_fields)
       core.if %decisions {
-        %full_signature = core.call @signature_to_string(%signature)
-        core.append %lines, %full_signature
         %identity = core.map
-        %instruction = core.get %gen["instruction"]
-        %examples = core.get %gen["examples"]
-        %demos = core.get %gen["demos"]
         %service = core.get %options["_evidence_cache_identity"]
-        core.set %identity["instruction"] = %instruction
-        core.set %identity["examples"] = %examples
-        core.set %identity["demos"] = %demos
         core.set %identity["service"] = %service
         %call = core.map
         %keys = core.list

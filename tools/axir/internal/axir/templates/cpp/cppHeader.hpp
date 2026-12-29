@@ -515,6 +515,8 @@ struct Core {
   static Value program_components(Value program);
   static Value program_apply_components(Value program, Value component_map);
   static Value flow_generator_options(Value program);
+  static Value flow_program_revision(Value program);
+  static Value flow_run_prepared_node(Value flow, Value prepared, Value client, Value state);
   static Value program_signature(Value program);
   static Value ai_complete_once(Value client, Value request, Value options);
   // The run control updates a run's request boundary holds for its path:
@@ -1457,6 +1459,8 @@ class AxGen : public AxProgram {
   AxGen& set_cancellation(AxCancellationToken token);
 
  private:
+  friend struct Core;
+  std::function<std::shared_ptr<AxProgram>()> flow_fork_factory() const;
   Value state_;
   AxMemory memory_;
   std::shared_ptr<const AxRuntimeHooks> runtime_hooks_;

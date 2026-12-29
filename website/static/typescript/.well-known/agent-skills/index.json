@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:50a97258ed5e49627e56e85330af3a442575e84085e9e8f4facd612350463e3a"
+      "digest": "sha256:801c63e61e08a92a78c33f2e83e9ecd20b8a20e5186ed26adcee54126048ee7a"
     },
     {
       "name": "ax-ai",
@@ -55,7 +55,7 @@
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxFlow workflow code using @ax-llm/ax. Use when the user asks about flow(), AxFlow, workflow orchestration, parallel execution, DAG workflows, conditional routing, map/reduce patterns, or multi-node AI pipelines.",
       "url": "ax-flow/skill.tar.gz",
-      "digest": "sha256:3af35aa590f13325cd3ca2ea79dc1ed0f031cebc9046470a8a2c18d63656c65f"
+      "digest": "sha256:87fe8efec4646cd138a0c69aa3b03e218ec20d3242d230dfb3288695f79ff30c"
     },
     {
       "name": "ax-agent",
@@ -118,7 +118,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxGEPA optimization code using @ax-llm/ax. Use when the user asks about AxGEPA, GEPA, Pareto optimization, multi-objective prompt tuning, reflective prompt evolution, validationExamples, maxMetricCalls, or optimizing a generator, flow, or agent tree.",
       "url": "ax-gepa/SKILL.md",
-      "digest": "sha256:08af030974886726a4b973b4175e4c43f3c3b3acb89353138da166fff5958880"
+      "digest": "sha256:2bf284d1ed111d57486e2c0f590a53c31aa183665e076d3d1560a8a794e571a9"
     },
     {
       "name": "ax-refine",

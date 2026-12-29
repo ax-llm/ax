@@ -18,9 +18,10 @@ owned workers are unavailable. Null selects the existing serial loop and records
 
 Each worker owns its client, executable program, conversation, pending calls,
 control path, and cancellation scope. Workers send lifecycle events and completed
-reports to the owning dispatcher. Only that dispatcher installs completed
-programs into the flow; Core merges results, histories, traces, and usage in plan
-order. A failure retains successful state in `completed_state`, cancels active
+reports to the owning dispatcher. The dispatcher can install completed custom
+programs. Built-in generators and nested flows keep their registered definitions.
+Core merges results, histories, traces, and usage in plan order. A failure
+retains successful state in `completed_state`, cancels active
 siblings, and identifies unresolved nodes and calls. Late deliveries cannot
 change the finished flow. Neither failures nor disconnections replay work.
 
@@ -48,6 +49,22 @@ optional factory returns a `Send` closure that constructs the program on its
 worker. The program itself and the existing client trait require no `Send` or
 `Sync` bound. Without a factory, the whole dependency group follows the traced
 serial fallback. Existing `execute` calls with `AxGen` remain compatible.
+
+## Generator state and result caching
+
+A flow invokes each AxGen with its current signature, instructions, examples,
+demos, and tools. The invocation owns its conversation and traces. The
+generator the caller passed to the flow stays available for later configuration
+changes. This also applies when a node runs on the caller's thread.
+
+Result cache keys include the generator's current prompt configuration. A flow
+key also includes the revisions of its child programs, including nested flows.
+Changing an instruction, example, or demonstration therefore invalidates both
+the flow result and the affected generator's result.
+
+GEPA and bootstrap use fresh results from the built-in evaluators. They bypass
+result-cache reads and writes throughout the evaluation, including calls in
+nested flows and agent stages. Provider prompt caching continues to work.
 
 ### Selecting a measured execution plan
 

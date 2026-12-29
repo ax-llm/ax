@@ -530,8 +530,9 @@ for (const entry of log) {
 Pass `cachingFunction` in `forward()` options, or set
 `axGlobals.cachingFunction`; the flow's factory options take none. The flow
 uses a cache namespace per flow instance and routing policy. Reuse the same
-flow instance to benefit from cache hits. A key includes the signature and inputs, and
-a stored output comes back without running any node. The flow ignores errors
+flow instance to benefit from cache hits. A key includes the signature, inputs,
+and each node’s current instructions, examples, and demos. A stored output comes
+back without running any node. The flow ignores errors
 from its own cache reads and writes. The same function reaches AxGen nodes
 through the forward options, so each node caches its own output too, and a
 node's read error fails the run as AxGen `forward` does. A run with a
@@ -835,8 +836,9 @@ Python, Go, Java, C++, and Rust dispatch independent Core-planned nodes through
 owned client and program workers. Built-in providers, routers, and balancers
 provide the capability automatically; unsupported custom implementations run the
 group serially and emit a `flow_parallel_fallback` trace. Each node owns its
-conversation, pending calls, and control path; successful results merge in plan
-order. Native tests and provider-backed `flows/astra_parallel` examples cover
+conversation, pending calls, and control path. Successful results merge in plan
+order. An AxGen invocation also keeps its conversation separate when the flow
+runs it serially. Native tests and provider-backed `flows/astra_parallel` examples cover
 coordinated overlap. Full session acceptance remains tracked in the AxIR backlog.
 
 ### Inspect candidate selection

@@ -5411,11 +5411,20 @@ impl AxGen {
         Ok(core_value_to_json(&_gen_reply_contract(&[state])?))
     }
 
+    fn fork_for_flow(&self) -> Self {
+        let mut fork = self.clone();
+        fork.memory.clear();
+        fork.chat_log.clear();
+        fork.function_call_traces.clear();
+        fork.traces.clear();
+        fork
+    }
+
     pub fn owned_worker_factory(&self) -> Option<Box<dyn FnOnce() -> AxGen + Send>> {
         if self.execution_context.is_some() {return None;}
         let signature=self.signature.clone();
         let options=self.options.clone();
-        let function_call_traces=self.function_call_traces.clone();
+        let function_call_traces=Vec::new();
         let tools=self.tools.clone();
         let base_tools=self.base_tools.clone();
         let assertions=self.assertions.clone();
@@ -5423,9 +5432,9 @@ impl AxGen {
         let demos=self.demos.clone();
         let field_processors=self.field_processors.clone();
         let stop_functions=self.stop_functions.clone();
-        let memory=self.memory.clone();
-        let traces=self.traces.clone();
-        let chat_log=self.chat_log.clone();
+        let memory=Vec::new();
+        let traces=Vec::new();
+        let chat_log=Vec::new();
         let result_picker=self.result_picker.clone();
         let function_result_formatter=self.function_result_formatter.clone();
         let runtime_hooks=self.runtime_hooks.clone();
@@ -6297,7 +6306,7 @@ impl AxGen {
                 .unwrap_or_default()
             {
                 let input = task.get("input").cloned().unwrap_or_else(|| task.clone());
-                let forward_options = opts.get("forward_options").cloned().unwrap_or_else(|| json!({}));
+                let forward_options = core_value_to_json(&_optimization_forward_options(&[core_value_from_json(&opts)])?);
                 let (prediction, error) = match self.forward_with_options(client, input, forward_options) {
                     Ok(output) => (
                         json!({
@@ -7772,7 +7781,7 @@ impl AxAgent {
         thrown_as_prediction: bool,
     ) -> AxResult<Value> {
         let input = task.get("input").cloned().unwrap_or_else(|| task.clone());
-        let forward_options = options.get("forward_options").cloned().unwrap_or_else(|| json!({}));
+        let forward_options = core_value_to_json(&_optimization_forward_options(&[core_value_from_json(&options)])?);
         // As TS evaluates each task from a fresh state, the prediction carries
         // only this run's share of the agent's logs.
         let marks = _agent_eval_marks(&[self.state.clone()])?;
@@ -8455,8 +8464,14 @@ impl AxFlow {
 
     /// Add a nested flow or a custom executable program using the existing dependency options.
     pub fn execute_program<P: AxExecutableProgram + 'static>(self, name: &str, program: P, options: &Value) -> Self {
+        let builtin = &program as &dyn std::any::Any;
+        if let Some(gen) = builtin.downcast_ref::<AxGen>() {
+            return self.execute_with_options(name, gen.clone(), options);
+        }
+        let flow_state = builtin.downcast_ref::<AxFlow>().map(|flow| flow.state.clone());
         let options=if options.is_null(){json!({})}else{options.clone()};
-        let step=_flow_step(&[CoreValue::from("execute"),CoreValue::from(name),ExecutableProgramHost::new(Box::new(program)),core_value_from_json(&options)]);
+        let host = ExecutableProgramHost::new(Box::new(program), flow_state);
+        let step=_flow_step(&[CoreValue::from("execute"),CoreValue::from(name),host,core_value_from_json(&options)]);
         if let Ok(step)=step {let _=_flow_add_step(&[self.state.clone(),step]);}
         self
     }
@@ -19756,6 +19771,12 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
     let caching_function = fixture_caching_function(fixture, &reads, &writes);
     let cache_in = fixture.get("cache_in").and_then(Value::as_str).unwrap_or("call");
     let mut program = AxFlow { state: conformance_build_flow_state(fixture)?, execution_context: None, runtime_hooks: AxRuntimeHooks::default() };
+    let step = core_get(&core_get(&program.state, &CoreValue::from("steps"), CoreValue::Null),
+        &CoreValue::Num(0.0), CoreValue::Null);
+    let gen = match core_get(&step, &CoreValue::from("program"), CoreValue::Null) {
+        CoreValue::Host(host) => host.stage_gen_rc(),
+        _ => None,
+    };
     let mut client = FixtureClient::scripted(
         fixture.get("responses").and_then(Value::as_array).cloned().unwrap_or_default(),
         fixture.get("features").cloned().unwrap_or_else(router_default_features),
@@ -19766,6 +19787,12 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         set_caching_function(Some(caching_function.clone()));
     }
     for call in fixture.get("calls").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(gen) = &gen {
+            let mut gen = gen.borrow_mut();
+            if let Some(text) = call.get("instruction").and_then(Value::as_str) { gen.set_instruction(text); }
+            if let Some(examples) = call.get("examples").and_then(Value::as_array) { gen.set_examples(examples.clone()); }
+            if let Some(demos) = call.get("demos").and_then(Value::as_array) { gen.set_demos(demos.clone()); }
+        }
         let before = client.requests.len();
         let mut options = AxForwardOptions::from(json!({}));
         if call.get("control").and_then(Value::as_bool).unwrap_or(false) {
@@ -19779,7 +19806,14 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
             input => input,
         };
         let call_function = (cache_in == "call").then(|| caching_function.clone());
-        if call.get("kind").and_then(Value::as_str) == Some("streaming_forward") {
+        let kind = call.get("kind").and_then(Value::as_str);
+        if kind == Some("evaluate") {
+            let result = with_caching_function_binding(call_function, || {
+                program.evaluate_optimization(&mut client, &json!([{"input": input}]), &Value::Null,
+                    &json!({"phase": call["phase"]}))
+            }).map(|result| result["rows"][0]["prediction"]["output"].clone());
+            calls.record(result, Value::Null, client.requests.len() - before);
+        } else if kind == Some("streaming_forward") {
             let result = match call_function {
                 Some(call_function) => program.streaming_forward_with_caching_function(&mut client, input, options, call_function),
                 None => program.streaming_forward(&mut client, input, options),
@@ -19803,6 +19837,10 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
     set_caching_function(previous_global);
     let reads = reads.lock().unwrap().len();
     let writes = writes.lock().unwrap().clone();
+    if let Some(expected) = fixture.get("expected_node_chat_log") {
+        let gen = gen.ok_or_else(|| AxError::runtime("expected a retained generator"))?;
+        expect_json_equal("retained node chat log", &json!(gen.borrow().chat_log), expected)?;
+    }
     expect_cache_sequence(fixture, "flow cache sequence", calls, client.requests.len(), reads, writes)
 }
 
@@ -27464,14 +27502,19 @@ fn core_scoped_client() -> AxResult<RawScopedClient> {
     }
 }
 
-struct ExecutableProgramHost { program: RefCell<Box<dyn AxExecutableProgram>> }
+struct ExecutableProgramHost {
+    program: RefCell<Box<dyn AxExecutableProgram>>,
+    flow_state: Option<CoreValue>,
+}
 impl ExecutableProgramHost {
-    fn new(program:Box<dyn AxExecutableProgram>)->CoreValue {CoreValue::Host(Rc::new(Self{program:RefCell::new(program)}))}
+    fn new(program: Box<dyn AxExecutableProgram>, flow_state: Option<CoreValue>) -> CoreValue {
+        CoreValue::Host(Rc::new(Self { program: RefCell::new(program), flow_state }))
+    }
 }
 impl CoreHost for ExecutableProgramHost {
     fn host_type(&self)->&'static str {self.program.borrow().program_kind()}
     fn owned_worker_factory(&self)->Option<OwnedCoreFactory>{
-        let create=self.program.borrow().owned_worker_factory()?;Some(Box::new(move ||Self::new(create())))
+        let create=self.program.borrow().owned_worker_factory()?;Some(Box::new(move ||Self::new(create(), None)))
     }
     fn call_method(&self,name:&str,args:&[CoreValue])->AxResult<CoreValue>{
         match name {
@@ -27479,6 +27522,10 @@ impl CoreHost for ExecutableProgramHost {
                 let mut client=core_scoped_client()?;
                 let result=self.program.borrow_mut().forward(&mut client,core_value_to_json(&core_arg(args,1)),core_value_to_json(&core_arg(args,2)).into())?;
                 Ok(core_value_from_json(&result))
+            },
+            "cache_revision" => match &self.flow_state {
+                Some(state) => _flow_cache_revision(&[state.clone()]),
+                None => Ok(CoreValue::Null),
             },
             "get_chat_log"=>Ok(core_value_from_json(&json!(self.program.borrow().get_chat_log()))),
             "get_traces"=>Ok(core_value_from_json(&json!(self.program.borrow().get_traces()))),
@@ -27611,6 +27658,7 @@ impl CoreHost for FlowHost {
                 }
                 result
             }
+            "cache_revision" => _flow_cache_revision(&[self.flow.borrow().state.clone()]),
             "get_chat_log" => Ok(core_get(
                 &self.flow.borrow().state,
                 &CoreValue::from("chat_log"),
@@ -27845,6 +27893,35 @@ fn core_program_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         Some(result) => result,
         None => Ok(CoreValue::new_list()),
     }
+}
+
+fn core_flow_program_revision(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let program = core_arg(args, 0);
+    if let CoreValue::Host(host) = &program {
+        if let Some(gen) = host.stage_gen_rc() {
+            return _gen_cache_revision(&[core_gen_state(&gen.borrow())?]);
+        }
+        if host.host_type() == "AxFlow" {
+            if let Some(revision) = core_host_try(&program, "cache_revision", &[]) {
+                return revision;
+            }
+        }
+    }
+    // Callbacks can appear in flow steps and have no program signature.
+    let signature = core_host_try(&program, "signature_text", &[]).and_then(Result::ok);
+    Ok(signature.unwrap_or(CoreValue::Null))
+}
+
+fn core_flow_run_prepared_node(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let program = core_get(&args[1], &CoreValue::from("program"), CoreValue::Null);
+    if let CoreValue::Host(host) = program {
+        if let Some(gen) = host.stage_gen_rc() {
+            let prepared = core_map_merge(&[CoreValue::new_map(), args[1].clone()])?;
+            core_set(&prepared, CoreValue::from("program"), GenHost::new(gen.borrow().fork_for_flow()))?;
+            return _flow_forward_prepared_node(&[args[0].clone(), prepared, args[2].clone(), args[3].clone()]);
+        }
+    }
+    _flow_forward_prepared_node(args)
 }
 
 fn core_flow_generator_options(args: &[CoreValue]) -> AxResult<CoreValue> {
@@ -29499,8 +29576,13 @@ fn core_flow_dispatch_group(args:&[CoreValue])->AxResult<CoreValue>{
                 let program=program_factory();let mut client=client_factory();let step=core_value_from_json(&step);core_set(&step,CoreValue::from("program"),program.clone())?;
                 let mut callback=|method:&str,request:Value,options:Value|owned_worker_client_call(client.as_mut(),method,request,options);
                 let report=with_caching_function_binding(caching_function,||session::with_control(AxForwardOptions::from(options).with_control(control),|options|with_core_client(&mut callback,||flow_execute_owned_worker(&[flow_factory(),step,core_value_from_json(&plan),CoreValue::Null,core_value_from_json(&state),core_value_from_json(&options)]))))?;
-                let restore=owned_core_factory(&program);let mut report=core_value_to_json(&report);
-                if restore.is_none()&&report.get("error").is_none(){report["error"]=json!("Worker cannot transfer completed program state");}
+                let built_in = matches!(&program, CoreValue::Host(host) if
+                    host.stage_gen_rc().is_some() || host.host_type() == "AxFlow");
+                let restore = if built_in { None } else { owned_core_factory(&program) };
+                let mut report = core_value_to_json(&report);
+                if !built_in && restore.is_none() && report.get("error").is_none() {
+                    report["error"] = json!("Worker cannot transfer completed program state");
+                }
                 Ok((report,restore))
             }));
             let (report,restore)=match result{Ok(Ok(value))=>value,Ok(Err(error))=>(json!({"error":error.to_string()}),None),Err(_)=>(json!({"error":"Flow worker panicked"}),None)};

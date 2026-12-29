@@ -35,6 +35,7 @@ from .ai import (
 
 from .session import _core_run_control_aborted
 from .gen import (
+    _optimization_forward_options,
     AxGen,
     _StreamingConsumerStopped,
     _core_agent_turn_record_emit,
@@ -2319,7 +2320,7 @@ class AxAgent:
         # A runtime on the evolve or optimize call runs each task, as it runs a
         # forward call (the agent may hold only a runtime descriptor), unless
         # forward_options names one.
-        forward_options = dict(opts.get("forward_options") or {})
+        forward_options = _optimization_forward_options(opts)
         if opts.get("runtime") is not None and forward_options.get("runtime") is None:
             forward_options["runtime"] = opts["runtime"]
         # As TS evaluates each task from a fresh state, the prediction carries
@@ -4583,6 +4584,14 @@ def _agent_policy_vocabulary_registry() -> Any:
     return registry
 
 
+def _agent_context_policy_registry() -> Any:
+    _core_coverage_mark("_agent_context_policy_registry")
+    registry = _agent_policy_vocabulary_registry()
+    empty_map = {}
+    context = _core_get(registry, "context_policy", empty_map)
+    return context
+
+
 def _build_agent_eval_prediction(output: Any, action_log: Any, usage: Any, trace: Any) -> Any:
     _core_coverage_mark("_build_agent_eval_prediction")
     out = {}
@@ -4599,14 +4608,6 @@ def _build_agent_eval_prediction(output: Any, action_log: Any, usage: Any, trace
     out["toolErrors"] = empty_list
     out["turnCount"] = 0
     return out
-
-
-def _agent_context_policy_registry() -> Any:
-    _core_coverage_mark("_agent_context_policy_registry")
-    registry = _agent_policy_vocabulary_registry()
-    empty_map = {}
-    context = _core_get(registry, "context_policy", empty_map)
-    return context
 
 
 def _agent_context_policy_migration_error(key: str) -> str:
@@ -5666,6 +5667,53 @@ def _agent_eval_function_calls(traces: Any) -> Any:
     return calls
 
 
+def _select_agent_executor_model(policy: Any, actor_model_state: Any) -> Any:
+    _core_coverage_mark("_select_agent_executor_model")
+    none = _core_none()
+    is_list = _core_type_is(policy, "list")
+    if is_list:
+        pass
+    else:
+        return none
+    errors = _core_get(actor_model_state, "consecutiveErrorTurns", 0)
+    matched = _core_get(actor_model_state, "matchedNamespaces", None)
+    matched_is_list = _core_type_is(matched, "list")
+    if matched_is_list:
+        pass
+    else:
+        matched = []
+    selected = _core_none()
+    for entry in policy:
+        model = _core_get(entry, "model", "")
+        above = _core_get(entry, "aboveErrorTurns", None)
+        namespaces = _core_get(entry, "namespaces", None)
+        trigger = False
+        has_above = _core_is_not_none(above)
+        if has_above:
+            error_trigger = _core_gte(errors, above)
+            if error_trigger:
+                trigger = True
+            else:
+                pass
+        else:
+            pass
+        namespaces_is_list = _core_type_is(namespaces, "list")
+        if namespaces_is_list:
+            for namespace in namespaces:
+                namespace_match = _core_contains(matched, namespace)
+                if namespace_match:
+                    trigger = True
+                else:
+                    pass
+        else:
+            pass
+        if trigger:
+            selected = model
+        else:
+            pass
+    return selected
+
+
 def _agent_eval_run(state: Any, marks: Any) -> Any:
     _core_coverage_mark("_agent_eval_run")
     empty_list = []
@@ -5733,53 +5781,6 @@ def _agent_eval_run(state: Any, marks: Any) -> Any:
     run["turnCount"] = turn_count
     run["failureSignals"] = signals
     return run
-
-
-def _select_agent_executor_model(policy: Any, actor_model_state: Any) -> Any:
-    _core_coverage_mark("_select_agent_executor_model")
-    none = _core_none()
-    is_list = _core_type_is(policy, "list")
-    if is_list:
-        pass
-    else:
-        return none
-    errors = _core_get(actor_model_state, "consecutiveErrorTurns", 0)
-    matched = _core_get(actor_model_state, "matchedNamespaces", None)
-    matched_is_list = _core_type_is(matched, "list")
-    if matched_is_list:
-        pass
-    else:
-        matched = []
-    selected = _core_none()
-    for entry in policy:
-        model = _core_get(entry, "model", "")
-        above = _core_get(entry, "aboveErrorTurns", None)
-        namespaces = _core_get(entry, "namespaces", None)
-        trigger = False
-        has_above = _core_is_not_none(above)
-        if has_above:
-            error_trigger = _core_gte(errors, above)
-            if error_trigger:
-                trigger = True
-            else:
-                pass
-        else:
-            pass
-        namespaces_is_list = _core_type_is(namespaces, "list")
-        if namespaces_is_list:
-            for namespace in namespaces:
-                namespace_match = _core_contains(matched, namespace)
-                if namespace_match:
-                    trigger = True
-                else:
-                    pass
-        else:
-            pass
-        if trigger:
-            selected = model
-        else:
-            pass
-    return selected
 
 
 def _agent_compute_effective_chat_budget(base_budget: Any, fixed_overhead_chars: Any) -> number:

@@ -390,6 +390,8 @@ var coreIntrinsicCpp = map[CoreIntrinsic]string{
 	IntrinsicProgramComponents:         "Core::program_components",
 	IntrinsicProgramApplyComponents:    "Core::program_apply_components",
 	IntrinsicFlowGeneratorOptions:      "Core::flow_generator_options",
+	IntrinsicFlowProgramRevision:       "Core::flow_program_revision",
+	IntrinsicFlowRunPreparedNode:       "Core::flow_run_prepared_node",
 	IntrinsicProgramSignature:          "Core::program_signature",
 	IntrinsicAICompleteOnce:            "Core::ai_complete_once",
 	IntrinsicAIControlTakePending:      "Core::ai_control_take_pending",

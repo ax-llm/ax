@@ -117,7 +117,11 @@ final class Core {
           else if(reports[delivery.position()]==null){
             reports[delivery.position()]=delivery.report();remaining--;
             if(get(delivery.report(),"error",null)!=null){if(deadline==Long.MAX_VALUE)deadline=System.nanoTime()+100_000_000L;tokens.forEach(token->token.cancel("Flow sibling failed"));threads.forEach(Thread::interrupt);}
-            else{Task task=tasks.get(delivery.position());set(get(get(flowValue,"steps",List.of()),task.index(),null),"program",task.program());}
+            else {
+              Task task = tasks.get(delivery.position());
+              if (!(task.program() instanceof AxGen) && !(task.program() instanceof AxFlow))
+                set(get(get(flowValue, "steps", List.of()), task.index(), null), "program", task.program());
+            }
           }
         }
         if(System.nanoTime()>=deadline)closeDeliveries.run();
@@ -972,6 +976,21 @@ final class Core {
     if (program instanceof AxProgram axProgram) axProgram.applyOptimizedComponents(asMap(componentMap));
     return Map.of();
   }
+  static Object flowProgramRevision(Object program) {
+    if (program instanceof AxGen gen) return _gen_cache_revision(gen);
+    if (program instanceof AxFlow flow) return _flow_cache_revision(flow.state);
+    return programSignature(program);
+  }
+
+  static Object flowRunPreparedNode(Object flow, Object prepared, Object client, Object state) {
+    if (get(prepared, "program", null) instanceof AxGen gen) {
+      var node = new LinkedHashMap<>(asMap(prepared));
+      node.put("program", gen.forkForFlow());
+      prepared = node;
+    }
+    return _flow_forward_prepared_node(flow, prepared, client, state);
+  }
+
   static Object flowGeneratorOptions(Object program) {
     if (!(program instanceof AxGen gen) || !gen.functions.isEmpty() || gen.executionContext != null) return null;
     return gen.options;

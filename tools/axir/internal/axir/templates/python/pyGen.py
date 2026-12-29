@@ -248,10 +248,23 @@ def _ax_memory_response_meaningful(response) -> bool:
 
 
 class AxGen:
+    def _fork_for_flow(self):
+        # Keep configured hooks, tools and execution context on the caller's
+        # thread. Every invocation owns its conversation and reported state.
+        fork = copy.copy(self)
+        fork.options = dict(self.options)
+        fork.prompt_template = copy.copy(self.prompt_template)
+        memory = self.options.get("memory") or self.options.get("mem")
+        fork.memory = copy.deepcopy(memory) if memory is not None else AxMemory()
+        fork.chat_log = []
+        fork.function_call_traces = []
+        fork.traces = []
+        return fork
+
     def owned_worker_factory(self):
         if self.execution_context is not None: return None
         memo = {id(self.runtime_hooks):self.runtime_hooks}
-        try: snapshot = copy.deepcopy(self, dict(memo))
+        try: snapshot = copy.deepcopy(self._fork_for_flow(), dict(memo))
         except (TypeError, ValueError): return None
         return lambda: copy.deepcopy(snapshot, dict(memo))
 
@@ -526,7 +539,7 @@ class AxGen:
             for task in normalized.get("train", []) or []:
                 error = None
                 try:
-                    prediction = self.forward(client, task.get("input", task), opts.get("forward_options") or {})
+                    prediction = self.forward(client, task.get("input", task), _optimization_forward_options(opts))
                     prediction = {"completionType": "final", "output": prediction, "finalOutput": prediction, "functionCalls": self.get_function_call_traces(), "actionLog": self.get_chat_log(), "usage": {}, "trace": {"traces": self.get_traces()}}
                 except Exception as exc:
                     error = {"message": str(exc)}

@@ -1882,6 +1882,7 @@ def _run_flow_cache_sequence(fixture):
 
     cache_in = fixture.get("cache_in", "call")
     fl = _build_flow(fixture)
+    node = fl.state["steps"][0].get("program")
     client = ConformanceScriptedAI(fixture.get("responses") or [], [], [])
     previous_global = _snapshot_global_caching_function()
     if cache_in == "global":
@@ -1889,6 +1890,12 @@ def _run_flow_cache_sequence(fixture):
     outputs, deltas_per_call, requests, errors = [], [], [], []
     try:
         for call in fixture.get("calls") or []:
+            if "instruction" in call:
+                node.set_instruction(call["instruction"])
+            if "examples" in call:
+                node.set_examples(call["examples"])
+            if "demos" in call:
+                node.set_demos(call["demos"])
             before = len(client.requests)
             call_options = {}
             if cache_in == "call":
@@ -1900,7 +1907,13 @@ def _run_flow_cache_sequence(fixture):
                 call_input = dict(reversed(list(call_input.items())))
             errors.append(None)
             try:
-                if call.get("kind") == "streaming_forward":
+                if call.get("kind") == "evaluate":
+                    result = fl.evaluate_optimization(client, [{"input": call_input}], options={
+                        "forward_options": call_options, "phase": call["phase"],
+                    })
+                    outputs.append(result["rows"][0]["prediction"]["output"])
+                    deltas_per_call.append(None)
+                elif call.get("kind") == "streaming_forward":
                     deltas = list(fl.streaming_forward(client, call_input, call_options))
                     outputs.append(deltas[-1]["delta"] if deltas else None)
                     deltas_per_call.append(deltas)
@@ -1924,6 +1937,8 @@ def _run_flow_cache_sequence(fixture):
     if len(reads) != fixture.get("expected_cache_gets"):
         raise FixtureError(f"expected {fixture.get('expected_cache_gets')} cache reads, got {len(reads)}")
     _assert_equal(writes, fixture.get("expected_cache_sets"), "flow cache writes")
+    if "expected_node_chat_log" in fixture:
+        _assert_equal(node.get_chat_log(), fixture["expected_node_chat_log"], "retained node chat log")
 
 
 def _run_streaming_forward(fixture):

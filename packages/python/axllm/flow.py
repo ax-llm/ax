@@ -23,6 +23,7 @@ from .ai import (
     _strip_runtime_hooks,
 )
 from .gen import (
+    _gen_cache_revision,
     AxGen,
     ax,
     _core_axgen_cache_read,
@@ -90,6 +91,9 @@ from .ai import (
     merge_attributed_options,
     model_options_for_service,
     provider_validate_chat_request,
+)
+from .gen import (
+    _optimization_forward_options,
 )
 from .prompt import (
     render_prompt,
@@ -706,6 +710,21 @@ def _core_flow_generator_options(program):
     if not isinstance(program, AxGen) or program.functions or program.execution_context is not None:
         return None
     return program.options or {}
+
+
+def _core_flow_program_revision(program):
+    if isinstance(program, AxGen):
+        return _gen_cache_revision(program)
+    if isinstance(program, AxFlow):
+        return _flow_cache_revision(program.state)
+    return _core_program_signature(program)
+
+
+def _core_flow_run_prepared_node(flow, prepared, client, state):
+    program = prepared["program"]
+    if isinstance(program, AxGen):
+        prepared = {**prepared, "program": program._fork_for_flow()}
+    return _flow_forward_prepared_node(flow, prepared, client, state)
 
 
 def _core_program_signature(program):
@@ -1419,14 +1438,54 @@ def _flow_plan(flow: Any) -> Any:
     return plan
 
 
+def _flow_step_revisions(steps: list[Any]) -> list[Any]:
+    _core_coverage_mark("_flow_step_revisions")
+    rows = []
+    has_steps = _core_type_is(steps, "list")
+    if has_steps:
+        pass
+    else:
+        return rows
+    for step in steps:
+        name = _core_get(step, "name", None)
+        program = _core_get(step, "program", None)
+        revision = _core_flow_program_revision(program)
+        options = _core_get(step, "options", None)
+        child_steps = _core_get(step, "steps", None)
+        children = _core_get(options, "steps", child_steps)
+        branches = _core_get(options, "branches", None)
+        nested_steps = _flow_step_revisions(children)
+        nested_branches = _flow_step_revisions(branches)
+        row = []
+        row.append(name)
+        row.append(revision)
+        row.append(nested_steps)
+        row.append(nested_branches)
+        rows.append(row)
+    return rows
+
+
+def _flow_cache_revision(flow: Any) -> Any:
+    _core_coverage_mark("_flow_cache_revision")
+    plan = _flow_plan(flow)
+    steps = _core_get(flow, "steps", None)
+    revisions = _flow_step_revisions(steps)
+    returns = _core_get(flow, "returns", None)
+    revision = {}
+    revision["plan"] = plan
+    revision["nodes"] = revisions
+    revision["returns"] = returns
+    return revision
+
+
 def _flow_cache_key(flow: Any, values: Any) -> str:
     _core_coverage_mark("_flow_cache_key")
-    plan = _flow_plan(flow)
-    plan_text = _core_json_stable_stringify(plan)
+    revision = _flow_cache_revision(flow)
+    revision_text = _core_json_stable_stringify(revision)
     values_text = _core_json_stable_stringify(values)
     parts = []
     parts.append("axflow")
-    parts.append(plan_text)
+    parts.append(revision_text)
     parts.append(values_text)
     text = _core_string_join("\n", parts)
     key = _core_crypto_sha256_hex(text)
@@ -1447,6 +1506,11 @@ def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
     lookup["fn"] = none
     lookup["key"] = ""
     lookup["hit"] = False
+    bypass = _core_get(opts, "_ax_bypass_result_cache", False)
+    if bypass:
+        return lookup
+    else:
+        pass
     controller = _core_get(opts, "control", None)
     controlled = _core_is_not_none(controller)
     if controlled:
@@ -1781,6 +1845,18 @@ def _flow_finish_program_node(flow: Any, prepared: Any, result: Any, state: Any)
 def _flow_execute_program_node(flow: Any, step: Any, client: Any, state: Any, options: Any) -> Any:
     _core_coverage_mark("_flow_execute_program_node")
     prepared = _flow_prepare_program_node(flow, step, client, state, options)
+    owned = _core_get(flow, "_ax_owned_node", False)
+    if owned:
+        out = _flow_forward_prepared_node(flow, prepared, client, state)
+        return out
+    else:
+        pass
+    out = _core_flow_run_prepared_node(flow, prepared, client, state)
+    return out
+
+
+def _flow_forward_prepared_node(flow: Any, prepared: Any, client: Any, state: Any) -> Any:
+    _core_coverage_mark("_flow_forward_prepared_node")
     program = _core_get(prepared, "program", None)
     runtime_options = _core_get(prepared, "options", None)
     selected = _core_get(prepared, "client", client)
@@ -2103,6 +2179,7 @@ def flow_execute_owned_worker(flow: Any, step: Any, plan_step: Any, client: Any,
     flow["traces"] = traces
     flow["chat_log"] = chat_log
     flow["usage"] = usage
+    flow["_ax_owned_node"] = True
     report = {}
     try:
         result_state = _flow_execute_step(flow, step, plan_step, client, state, options)
@@ -2401,7 +2478,7 @@ def _flow_evaluate_optimization(flow: Any, client: Any, dataset: Any, candidate_
     phase = _core_get(opts, "phase", "train")
     max_calls_snake = _core_get(opts, "max_metric_calls", 2147483647)
     max_calls = _core_get(opts, "maxMetricCalls", max_calls_snake)
-    forward_options = _core_get(opts, "forward_options", empty_map)
+    forward_options = _optimization_forward_options(opts)
     original = _flow_snapshot_components(flow)
     rows = []
     calls = 0
@@ -3988,7 +4065,7 @@ def _core_flow_dispatch_group(flow_state, client, plans, state, options):
         if report.get("error") is not None:
             stop()
             if deadline is None: deadline = time.monotonic() + 0.1
-        else:
+        elif not isinstance(tasks[position][3], (AxGen, AxFlow)):
             steps[tasks[position][0]]["program"] = tasks[position][3]
     try:
         while any(report is None for report in reports):

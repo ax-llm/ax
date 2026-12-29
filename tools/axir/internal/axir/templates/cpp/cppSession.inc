@@ -460,7 +460,14 @@ Value Core::flow_dispatch_group(Value flow,Value client,Value plans,Value state,
         if(reports[position].is_null()){
           reports[position]=get(delivery,"report");--remaining;
           if(!get(reports[position],"error").is_null())cancel();
-          else{ownership->push_back(tasks[position].program);auto step=get(steps,tasks[position].index);set(step,"program",agent_stage_ref(*tasks[position].program));}
+          else {
+            const auto& program = tasks[position].program;
+            if (!dynamic_cast<AxGen*>(program.get()) && !dynamic_cast<AxFlow*>(program.get())) {
+              ownership->push_back(program);
+              auto step = get(steps, tasks[position].index);
+              set(step, "program", agent_stage_ref(*program));
+            }
+          }
         }
       }
       if(deadline&&std::chrono::steady_clock::now()>=*deadline){

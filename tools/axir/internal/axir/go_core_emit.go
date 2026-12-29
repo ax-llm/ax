@@ -21,6 +21,8 @@ var coreIntrinsicGoRaising = map[CoreIntrinsic]bool{
 	IntrinsicJSONParseStrict:         true,
 	IntrinsicAxGenRunAssertions:      true,
 	IntrinsicFlowDispatchGroup:       true,
+	IntrinsicFlowProgramRevision:     true,
+	IntrinsicFlowRunPreparedNode:     true,
 	IntrinsicAgentCallableGroup:      true,
 	IntrinsicAgentStageForward:       true,
 	IntrinsicAgentProgramForward:     true,

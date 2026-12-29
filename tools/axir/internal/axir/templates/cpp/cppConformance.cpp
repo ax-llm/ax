@@ -4614,6 +4614,12 @@ static void run_flow_cache_sequence(Value fixture) {
   if (cache_in == "global") global.emplace(fn);
   CacheSequenceCalls calls;
   for (const auto& call : Core::iter(Core::get(fixture, "calls", Value::array()))) {
+    auto instruction = Core::get(call, "instruction");
+    auto examples = Core::get(call, "examples");
+    auto demos = Core::get(call, "demos");
+    if (!instruction.is_null()) programs.at(0)->set_instruction(instruction);
+    if (!examples.is_null()) programs.at(0)->set_examples(examples);
+    if (!demos.is_null()) programs.at(0)->set_demos(demos);
     std::size_t before = client.requests.size();
     Value call_options = Value::object();
     if (cache_in == "call") Core::set(call_options, "caching_function", call_cache.value());
@@ -4625,7 +4631,14 @@ static void run_flow_cache_sequence(Value fixture) {
     Value input = fixture_call_input(call);
     Value error;
     try {
-      if (display(Core::get(call, "kind")) == "streaming_forward") {
+      auto kind = display(Core::get(call, "kind"));
+      if (kind == "evaluate") {
+        auto result = fl.evaluate_optimization(client, array({object({{"input", input}})}), Value::object(),
+            object({{"forward_options", call_options}, {"phase", Core::get(call, "phase")}}));
+        auto row = Core::get(Core::get(result, "rows"), 0);
+        Core::append(calls.outputs, Core::get(Core::get(row, "prediction"), "output"));
+        Core::append(calls.deltas, Value());
+      } else if (kind == "streaming_forward") {
         Value deltas = fl.streaming_forward(client, input, call_options);
         Array items = Core::iter(deltas);
         Core::append(calls.outputs, items.empty() ? Value() : Core::get(items.back(), "delta"));
@@ -4646,6 +4659,8 @@ static void run_flow_cache_sequence(Value fixture) {
   }
   global.reset();
   assert_cache_sequence(fixture, "flow cache sequence", calls, client.requests.size(), *cache);
+  auto expected = Core::get(fixture, "expected_node_chat_log");
+  if (!expected.is_null()) assert_equal(programs.at(0)->get_chat_log(), expected, "retained node chat log");
 }
 
 // String(x) and JSON.stringify(x) for numbers parsed from text with strtod,
