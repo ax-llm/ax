@@ -23,12 +23,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-15-bind-versioned-axflow-execution-plans-and-search-eligible-routes` [axflow] Bind versioned AxFlow execution plans and search eligible routes
-  - Status: open
-  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
-  - TS paths: `src/ax/flow`
-  - Impact: Generated AxFlow SDKs bind and search versioned plans with named model and decision assignments, declarative rewrites, guarded retries, numeric feature routing, decision-service routing and verification, and independent validation under an evaluation budget. Agent-stage specialization remains open.
-  - Suggested AxIR work: Bind agent stage plans and add guarded specialization from independent teacher examples.
 - `axir-2026-12-15-expose-execution-optimization-alongside-gepa` [axoptimize] Expose execution optimization alongside GEPA
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
@@ -45,7 +39,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Status: open
   - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
   - TS paths: `src/ax/flow/decisions.ts`, `src/ax/flow/decisions.test.ts`, `src/ax/flow/index.ts`, `src/ax/flow/executionPlan.ts`, `src/ax/flow/optimization.ts`
-  - Impact: Batch evidence checks, rerank document previews, compare allowlisted routes, account for decision usage, block failed checks and recheck a single replay-safe escalation before delivery.
+  - Impact: Saved execution plans already batch evidence checks, compare allowlisted routes, count decision usage and recheck one replay-safe escalation before delivery. The standalone decision checks and document preview reranking APIs remain open.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-stream-axagent-through-the-shared-stage-graph` [axagent] Stream AxAgent through the shared stage graph
   - Status: open
@@ -2016,6 +2010,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-15
   - Completed by: `working-tree`
   - Verification: `TypeScript-derived agent-context-selection fixtures executed on Python, Go, Java, C++ and Rust for selected, unneeded, unavailable and budget outcomes`
+- `axir-2026-12-15-bind-versioned-axflow-execution-plans-and-search-eligible-routes` [axflow] Bind versioned AxFlow execution plans and search eligible routes
+  - Status: done
+  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
+  - TS paths: `src/ax/flow`
+  - Impact: Generated AxFlow SDKs bind and search saved plans with named model and decision assignments, declarative rewrites, numeric feature routing, decision-service verification and guarded retries. Read-only agent specialization learns from separate teacher examples and evaluates the guarded specialist on independent validation examples within the search budget.
+  - Suggested AxIR work: Bind agent stage plans and add guarded specialization from independent teacher examples.
+  - Completed at: 2026-12-29
+  - Completed by: `working-tree`
+  - Verification: `Five-SDK release verification covering saved execution plans, decision-service routing and verification, and guarded private agent specialization`
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: done
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`
