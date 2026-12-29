@@ -4273,6 +4273,10 @@ module @ax.provider version "0.1" {
       %openai_url = core.call intrinsic.string.format("{}?model={}", %base, %encoded_model)
       %auth = core.call intrinsic.string.format("Bearer {}", %api_key)
       core.set %headers["Authorization"] = %auth
+      core.if %uses_openai_base {
+        %configured_headers = core.get %options["headers"]
+        %headers = core.call @provider_merge_headers(%headers, %configured_headers)
+      }
       core.set %out["url"] = %openai_url
       core.set %out["headers"] = %headers
       core.return %out

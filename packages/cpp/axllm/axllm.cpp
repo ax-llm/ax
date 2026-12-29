@@ -18900,6 +18900,10 @@ Value Core::provider_realtime_ws_url(Value profile, Value model, Value api_key, 
   Value openai_url = Core::string_format(Value("{}?model={}"), base, encoded_model);
   Value auth = Core::string_format(Value("Bearer {}"), api_key);
   Core::set(headers, Value("Authorization"), auth);
+  if (Core::truthy(uses_openai_base)) {
+    Value configured_headers = Core::get(options, Value("headers"), Value());
+    headers = Core::provider_merge_headers(headers, configured_headers);
+  }
   Core::set(out, Value("url"), openai_url);
   Core::set(out, Value("headers"), headers);
   return out;

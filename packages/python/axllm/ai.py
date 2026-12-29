@@ -13212,6 +13212,11 @@ def provider_realtime_ws_url(profile: str, model: str, api_key: str, options: An
     openai_url = _core_string_format("{}?model={}", base, encoded_model)
     auth = _core_string_format("Bearer {}", api_key)
     headers["Authorization"] = auth
+    if uses_openai_base:
+        configured_headers = _core_get(options, "headers", None)
+        headers = provider_merge_headers(headers, configured_headers)
+    else:
+        pass
     out["url"] = openai_url
     out["headers"] = headers
     return out

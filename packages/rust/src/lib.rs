@@ -71248,6 +71248,7 @@ fn provider_realtime_ws_url(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_auth = CoreValue::Null;
     let mut v_base = CoreValue::Null;
     let mut v_base_override = CoreValue::Null;
+    let mut v_configured_headers = CoreValue::Null;
     let mut v_descriptor = CoreValue::Null;
     let mut v_encoded_key = CoreValue::Null;
     let mut v_encoded_model = CoreValue::Null;
@@ -71335,6 +71336,10 @@ fn provider_realtime_ws_url(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     ])?;
     v_auth = core_string_format(&[CoreValue::from("Bearer {}"), v_api_key.clone()])?;
     core_set(&v_headers, CoreValue::from("Authorization"), v_auth.clone())?;
+    if core_truthy(&v_uses_openai_base) {
+        v_configured_headers = core_get(&v_options, &CoreValue::from("headers"), CoreValue::Null);
+        v_headers = provider_merge_headers(&[v_headers.clone(), v_configured_headers.clone()])?;
+    }
     core_set(&v_out, CoreValue::from("url"), v_openai_url.clone())?;
     core_set(&v_out, CoreValue::from("headers"), v_headers.clone())?;
     return Ok(v_out.clone());

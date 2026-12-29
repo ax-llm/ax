@@ -17163,6 +17163,10 @@ final class Core {
     Object openai_url = Core.stringFormat("{}?model={}", base, encoded_model);
     Object auth = Core.stringFormat("Bearer {}", api_key);
     Core.set(headers, "Authorization", auth);
+    if (Core.truthy(uses_openai_base)) {
+      Object configured_headers = Core.get(options, "headers", null);
+      headers = Core.provider_merge_headers(headers, configured_headers);
+    }
     Core.set(out, "url", openai_url);
     Core.set(out, "headers", headers);
     return out;

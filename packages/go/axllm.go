@@ -34528,6 +34528,7 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	var v_auth Value
 	var v_base Value
 	var v_base_override Value
+	var v_configured_headers Value
 	var v_descriptor Value
 	var v_encoded_key Value
 	var v_encoded_model Value
@@ -34558,6 +34559,7 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	_ = v_auth
 	_ = v_base
 	_ = v_base_override
+	_ = v_configured_headers
 	_ = v_descriptor
 	_ = v_encoded_key
 	_ = v_encoded_model
@@ -34635,6 +34637,12 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	v_openai_url = _core_string_format("{}?model={}", v_base, v_encoded_model)
 	v_auth = _core_string_format("Bearer {}", v_api_key)
 	if err := coreSet(v_headers, "Authorization", v_auth); err != nil { return nil, err }
+	if coreTruthy(v_uses_openai_base) {
+		v_configured_headers = coreGet(v_options, "headers", nil)
+		{ v, err := provider_merge_headers(v_headers, v_configured_headers); if err != nil { return nil, err }; v_headers = v }
+	} else {
+	// empty
+	}
 	if err := coreSet(v_out, "url", v_openai_url); err != nil { return nil, err }
 	if err := coreSet(v_out, "headers", v_headers); err != nil { return nil, err }
 	return v_out, nil
