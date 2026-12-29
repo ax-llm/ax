@@ -49,7 +49,7 @@ func main() {
 			"onFailure", "reject",
 		),
 	)
-	result, err := program.OptimizeExecution(ctx, client, ax.Object(
+	result, err := ax.OptimizeExecution(ctx, program, client, ax.Object(
 		"bindings", bindings,
 		"replaySafe", true,
 		"examples", ax.Array(ax.Object("input", ax.Object("invoiceText", "Total: USD 12.00"), "expected", "USD")),

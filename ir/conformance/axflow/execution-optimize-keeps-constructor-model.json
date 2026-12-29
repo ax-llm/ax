@@ -1,0 +1,89 @@
+{
+  "kind": "flow",
+  "name": "execution-optimize-keeps-constructor-model",
+  "operation": "execution_search",
+  "flow_options": {
+    "signature": "question:string -> answer:string"
+  },
+  "steps": [
+    {
+      "name": "reply",
+      "signature": "question:string -> answer:string",
+      "options": {
+        "bindings": {
+          "question": "question"
+        }
+      },
+      "program_options": {
+        "model": "pinned-model"
+      }
+    }
+  ],
+  "returns_node": "reply",
+  "execution_search": {
+    "revision": "reply-v1",
+    "replaySafe": true,
+    "objective": "cost",
+    "constraints": {
+      "minQuality": 1
+    },
+    "examples": [
+      {
+        "input": {
+          "question": "train"
+        }
+      }
+    ],
+    "validationExamples": [
+      {
+        "input": {
+          "question": "validation"
+        }
+      }
+    ],
+    "budget": {
+      "maxEvaluations": 4
+    },
+    "models": {
+      "small": "small-model"
+    }
+  },
+  "responses": [
+    {
+      "content": "Answer: correct"
+    }
+  ],
+  "expected_search": {
+    "status": "unchanged",
+    "trials": [],
+    "evaluations": 1
+  },
+  "expected_pinned_paths": [
+    "root/reply"
+  ],
+  "expected_request_models": [
+    "pinned-model"
+  ],
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/dsp/optimize.ts",
+      "src/ax/flow/optimization.test.ts"
+    ],
+    "name": "execution-optimize-keeps-constructor-model",
+    "observed": {
+      "result": {
+        "status": "unchanged",
+        "trials": [],
+        "evaluations": 1
+      },
+      "pinnedPaths": [
+        "root/reply"
+      ],
+      "requestModels": [
+        "pinned-model"
+      ]
+    }
+  }
+}

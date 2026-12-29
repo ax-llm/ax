@@ -35,7 +35,7 @@ int main() {
     auto actual = Core::get(Core::get(row, "output"), "currency");
     return stringify(expected) == stringify(actual) ? 1 : 0;
   });
-  Value search = program.optimize_execution(*client, object({
+  Value search = optimize_execution(program, *client, object({
       {"bindings", bindings},
       {"replaySafe", true},
       {"examples", Value(Array{object({{"input", object({{"invoiceText", "Total: USD 12.00"}})}, {"expected", "USD"}})})},

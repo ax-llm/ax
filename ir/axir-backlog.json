@@ -5018,7 +5018,7 @@
     },
     {
       "id": "axir-2026-12-15-expose-execution-optimization-alongside-gepa",
-      "status": "open",
+      "status": "done",
       "title": "Expose execution optimization alongside GEPA",
       "createdAt": "2026-12-15",
       "sourcePR": null,
@@ -5034,9 +5034,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "working-tree",
+      "verification": "Five-SDK release verification and TypeScript-derived optimizer fixture preserving constructor model pins"
     },
     {
       "id": "axir-2026-12-15-rerank-agent-hints-with-an-optional-decision-model",

@@ -1441,6 +1441,17 @@ def _optimize_option(options, *keys, default=None):
 
 
 def optimize(program, examples, options: dict[str, Any] | None = None):
+    """Tune prompts, or search execution plans with a budget and objective."""
+    if options is None and isinstance(examples, dict) and "budget" in examples and "objective" in examples:
+        client = _optimize_option(examples, "ai", "client")
+        if client is None:
+            raise ValueError("Execution optimization requires ai or client")
+        if isinstance(program, AxAgent):
+            program = program.execution_flow()
+        search = getattr(program, "optimize_execution", None)
+        if not callable(search):
+            raise TypeError("Execution optimization requires an AxFlow or AxAgent")
+        return search(client, examples)
     opts = dict(options or {})
     student = _optimize_option(opts, "studentAI", "student_ai", "student", "client", "ai")
     if student is None:

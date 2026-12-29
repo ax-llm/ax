@@ -5,7 +5,7 @@
   "files": {
     "axllm/agent.py": {
       "emitted_lines": 16517,
-      "total_lines": 19578
+      "total_lines": 19589
     },
     "axllm/ai.py": {
       "emitted_lines": 18835,

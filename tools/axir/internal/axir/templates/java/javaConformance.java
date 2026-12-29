@@ -2082,6 +2082,7 @@ public final class Conformance {
       String signature = String.valueOf(step.getOrDefault("extended_signature", step.getOrDefault("extendedSignature", step.getOrDefault("signature", fixture.getOrDefault("signature", "question:string -> answer:string")))));
       if (step.containsKey("extensions")) signature = String.valueOf(Core.flow_extended_signature(signature,step.get("extensions")));
       Map<String, Object> programOptions = new LinkedHashMap<>(Core.asMap(step.getOrDefault("options", Map.of())));
+      programOptions.putAll(Core.asMap(step.get("program_options")));
       // The node's own run control, a constructor default.
       if (Core.truthy(step.get("constructor_control")) && fixture.get("_node_control") != null) programOptions.put("control", fixture.get("_node_control"));
       program = new AxGen(AxSignature.create(signature), programOptions);
@@ -2152,8 +2153,17 @@ public final class Conformance {
           .anyMatch(event -> "candidate".equals(Core.get(event, "route", null))
               || List.of("root/fused", "root/first", "root/routing/check").contains(Core.get(event, "path", "")))
           ? 1 : bindings.containsKey("routing") ? 3 : 2);
-      var result = program.optimizeExecution(client, options);
+      options.put("ai", client);
+      var result = Ax.optimize(program, options);
       assertSubset(result, fixture.get("expected_search"), "execution search");
+      if (fixture.containsKey("expected_pinned_paths")) {
+        var logical = program.getLogicalExecutionPlan(String.valueOf(bindings.get("revision")));
+        var paths = Core.asList(logical.get("operations")).stream()
+            .filter(op -> Core.truthy(Core.get(op, "pinned", false)))
+            .map(op -> Core.get(op, "path", null))
+            .toList();
+        assertEqual(paths, fixture.get("expected_pinned_paths"), "pinned paths");
+      }
       if (fixture.containsKey("apply_input")) {
         Object saved = Json.parse(Json.stableStringify(result.get("plan")));
         assertEqual(program.getLogicalExecutionPlan(String.valueOf(bindings.get("revision"))),

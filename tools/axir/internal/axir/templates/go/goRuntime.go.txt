@@ -10282,6 +10282,23 @@ func (b *AxBootstrapFewShot) Optimize(request map[string]Value, evaluator Optimi
 	})
 }
 
+// OptimizeExecution searches for a saved plan using the same evaluation engine
+// as AxFlow. Pass a Flow or a replay-safe Agent with a fresh program factory.
+func OptimizeExecution(ctx context.Context, program AxProgram, client AIClient, options map[string]Value) (Value, error) {
+	switch subject := program.(type) {
+	case *AxFlow:
+		return subject.OptimizeExecution(ctx, client, options)
+	case *AxAgent:
+		flow, err := subject.ExecutionFlow()
+		if err != nil {
+			return nil, err
+		}
+		return flow.OptimizeExecution(ctx, client, options)
+	default:
+		return nil, fmt.Errorf("execution optimization requires an AxFlow or AxAgent")
+	}
+}
+
 func Optimize(program AxProgram, examples Value, options map[string]Value) (Value, error) {
 	return safeValue(func() Value {
 		if options == nil {
@@ -17496,9 +17513,19 @@ func runConformanceFlow(fixture map[string]Value) {
 			return 2
 		}
 		ctx := context.Background()
-		value, err := flow.OptimizeExecution(ctx, client, options)
+		value, err := OptimizeExecution(ctx, flow, client, options)
 		result := mustCore(value, err)
 		assertSubset(result, fixture["expected_search"], "execution search")
+		if expected, ok := fixture["expected_pinned_paths"]; ok {
+			logical := mustCore(flow.GetLogicalExecutionPlan(display(bindings["revision"])))
+			paths := Array()
+			for _, op := range coreIter(coreGet(logical, "operations", Array())) {
+				if coreTruthy(coreGet(op, "pinned", false)) {
+					paths = append(paths, coreGet(op, "path", nil))
+				}
+			}
+			assertEqual(paths, expected, "pinned paths")
+		}
 		if input, ok := fixture["apply_input"]; ok {
 			saved := mustCore(_core_json_parse_strict(stableStringify(coreGet(result, "plan", nil))))
 			logical, err := flow.GetLogicalExecutionPlan(display(bindings["revision"]))
@@ -18768,7 +18795,11 @@ func conformanceBuildFlowStep(spec map[string]Value, fixture map[string]Value) V
 			coreSet(options, "control", conformanceNodeControl)
 		}
 		if ext:=spec["extensions"];ext!=nil {signature=display(mustCore(flow_extended_signature(signature,ext)))}
-		child = NewAx(signature, options)
+		programOptions := cloneMap(options)
+		for key, value := range asMap(spec["program_options"]) {
+			coreSet(programOptions, key, value)
+		}
+		child = NewAx(signature, programOptions)
 	}
 	return mustCore(_flow_step(kind, name, child, stepOptions))
 }
