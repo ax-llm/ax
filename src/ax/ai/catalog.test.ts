@@ -50,6 +50,25 @@ describe('axGetSupportedAIModels', () => {
     // axir-nonportable:end webllm
   });
 
+  it('reports hosted OpenAI shutdown dates without removing model IDs', () => {
+    const catalog = axGetSupportedAIModels();
+    for (const name of ['openai', 'openai-responses']) {
+      const provider = catalog.find((entry) => entry.name === name);
+      expect(
+        provider?.models.find((model) => model.name === 'gpt-4-turbo')
+      ).toMatchObject({ deprecatedOn: '2026-10-23' });
+      expect(
+        provider?.models.find((model) => model.name === provider.defaultModel)
+      ).not.toHaveProperty('deprecatedOn');
+    }
+    const bedrock = catalog.find(
+      (provider) => provider.name === 'amazon-bedrock-responses'
+    );
+    expect(
+      bedrock?.models.some((model) => model.deprecatedOn === '2026-10-23')
+    ).toBe(false);
+  });
+
   it('returns provider grouped model metadata with pricing', () => {
     const openai = axGetSupportedAIModels().find(
       (provider) => provider.name === 'openai'

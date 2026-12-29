@@ -53,12 +53,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
   - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-26-expose-openai-api-shutdown-dates-in-generated-model-catalogs` [axai] Expose OpenAI API shutdown dates in generated model catalogs
-  - Status: open
-  - Source commit: `eedb62eac497ca36f6b4e5fc2eda0f7b155246e3`
-  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/gpt6.test.ts`, `src/ax/ai/openai/responses_types.ts`
-  - Impact: The TypeScript OpenAI enums expose hosted API shutdown dates through deprecation annotations. The generated model catalogs do not expose these dates. The TypeScript fast preset now uses Luna with reasoning disabled. The generated OpenAI default already uses Luna.
-  - Suggested AxIR work: Add hosted OpenAI lifecycle metadata to generated model catalogs without removing model IDs.; Scope published dates to OpenAI-hosted endpoints and verify the generated metadata against the TypeScript catalog.
 
 ## Done
 
@@ -2058,3 +2052,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-26
   - Completed by: `c3ee9131b22e14f2c9c4f12c5ae2cbd6ba204959`
   - Verification: `Shared session and signature-field fixtures pass release verification in Python, Java, C++, Go, and Rust. AxIR semantic parity and generated package checks passed.`
+- `axir-2026-12-26-expose-openai-api-shutdown-dates-in-generated-model-catalogs` [axai] Expose OpenAI API shutdown dates in generated model catalogs
+  - Status: done
+  - Source commit: `eedb62eac497ca36f6b4e5fc2eda0f7b155246e3`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/gpt6.test.ts`, `src/ax/ai/openai/responses_types.ts`
+  - Impact: The TypeScript OpenAI enums expose hosted API shutdown dates through deprecation annotations. The generated model catalogs do not expose these dates. The TypeScript fast preset now uses Luna with reasoning disabled. The generated OpenAI default already uses Luna.
+  - Suggested AxIR work: Add hosted OpenAI lifecycle metadata to generated model catalogs without removing model IDs.; Scope published dates to OpenAI-hosted endpoints and verify the generated metadata against the TypeScript catalog.
+  - Completed at: 2026-12-29
+  - Completed by: `working-tree`
+  - Verification: `OpenAI Chat Completions and Responses model catalog metadata and full catalog conformance on Python, Go, Java, C++ and Rust`

@@ -127,12 +127,14 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   // Not Reasoning models
   {
     name: AxAIOpenAIModel.GPT4,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 30,
     completionTokenCostPer1M: 60,
   },
   {
     name: AxAIOpenAIModel.GPT41,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 2,
     completionTokenCostPer1M: 8,
@@ -140,6 +142,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT41Mini,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 0.4,
     completionTokenCostPer1M: 1.6,
@@ -147,6 +150,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT41Nano,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 0.1,
     completionTokenCostPer1M: 0.4,
@@ -154,6 +158,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT4O,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 2.5,
     completionTokenCostPer1M: 10,
@@ -161,6 +166,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT4OMini,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 0.15,
     completionTokenCostPer1M: 0.6,
@@ -168,10 +174,12 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPTAudio,
+    deprecatedOn: '2027-01-20',
     audio: { input: true, output: true },
   },
   {
     name: AxAIOpenAIModel.GPTAudioMini,
+    deprecatedOn: '2027-01-20',
     audio: { input: true, output: true },
   },
   {
@@ -184,6 +192,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPTRealtime2,
+    deprecatedOn: '2027-06-01',
     audio: { input: true, output: true },
     supported: { thinkingBudget: true },
   },
@@ -213,6 +222,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT4ChatGPT4O,
+    deprecatedOn: '2026-02-17',
     currency: 'usd',
     promptTokenCostPer1M: 5,
     completionTokenCostPer1M: 15,
@@ -220,6 +230,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT4Turbo,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 10,
     completionTokenCostPer1M: 30,
@@ -227,6 +238,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT35Turbo,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 0.5,
     completionTokenCostPer1M: 1.5,
@@ -234,6 +246,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   // GPT-5 models
   {
     name: AxAIOpenAIModel.GPT5Nano,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 0.05,
     completionTokenCostPer1M: 0.4,
@@ -247,6 +260,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT5Mini,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 0.25,
     completionTokenCostPer1M: 2,
@@ -260,6 +274,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT5,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -281,6 +296,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT5ChatLatest,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -289,6 +305,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT5Pro,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 15,
     completionTokenCostPer1M: 120,
@@ -297,6 +314,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT5Codex,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -305,6 +323,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT51,
+    deprecatedOn: '2027-04-01',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -323,6 +342,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT51ChatLatest,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -331,6 +351,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT51Codex,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -339,6 +360,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT51CodexMini,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 0.25,
     completionTokenCostPer1M: 2,
@@ -347,6 +369,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT51CodexMax,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -373,6 +396,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT52ChatLatest,
+    deprecatedOn: '2026-08-10',
     currency: 'usd',
     promptTokenCostPer1M: 1.75,
     completionTokenCostPer1M: 14,
@@ -381,6 +405,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT52Codex,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.75,
     completionTokenCostPer1M: 14,
@@ -434,6 +459,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.GPT54Nano,
+    deprecatedOn: '2027-04-01',
     currency: 'usd',
     promptTokenCostPer1M: 0.2,
     completionTokenCostPer1M: 1.25,
@@ -659,6 +685,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   // Reasoning models
   {
     name: AxAIOpenAIModel.O1,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 15,
     completionTokenCostPer1M: 60,
@@ -672,6 +699,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.O1Mini,
+    deprecatedOn: '2025-10-27',
     currency: 'usd',
     promptTokenCostPer1M: 1.1,
     completionTokenCostPer1M: 4.4,
@@ -685,6 +713,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.O3,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 2,
     completionTokenCostPer1M: 8,
@@ -698,6 +727,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.O3Mini,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.1,
     completionTokenCostPer1M: 4.4,
@@ -711,6 +741,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.O4Mini,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.1,
     completionTokenCostPer1M: 4.4,
@@ -751,12 +782,14 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   // Not Reasoning models
   {
     name: AxAIOpenAIResponsesModel.GPT4,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 30,
     completionTokenCostPer1M: 60,
   },
   {
     name: AxAIOpenAIResponsesModel.GPT41,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 2,
     completionTokenCostPer1M: 8,
@@ -764,6 +797,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT41Mini,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 0.4,
     completionTokenCostPer1M: 1.6,
@@ -771,6 +805,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT41Nano,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 0.1,
     completionTokenCostPer1M: 0.4,
@@ -778,6 +813,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT4O,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 2.5,
     completionTokenCostPer1M: 10,
@@ -785,6 +821,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT4OMini,
+    deprecatedOn: '2027-01-14',
     currency: 'usd',
     promptTokenCostPer1M: 0.15,
     completionTokenCostPer1M: 0.6,
@@ -792,6 +829,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT4ChatGPT4O,
+    deprecatedOn: '2026-02-17',
     currency: 'usd',
     promptTokenCostPer1M: 5,
     completionTokenCostPer1M: 15,
@@ -799,6 +837,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT4Turbo,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 10,
     completionTokenCostPer1M: 30,
@@ -806,6 +845,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT35Turbo,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 0.5,
     completionTokenCostPer1M: 1.5,
@@ -813,6 +853,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   // GPT-5 models
   {
     name: AxAIOpenAIResponsesModel.GPT5Nano,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 0.05,
     completionTokenCostPer1M: 0.4,
@@ -831,6 +872,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT5Mini,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 0.25,
     completionTokenCostPer1M: 2,
@@ -849,6 +891,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT5,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -879,6 +922,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT5ChatLatest,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -891,6 +935,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT5Pro,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 15,
     completionTokenCostPer1M: 120,
@@ -903,6 +948,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT5Codex,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -915,6 +961,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT51,
+    deprecatedOn: '2027-04-01',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -935,6 +982,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT51ChatLatest,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -947,6 +995,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT51Codex,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -959,6 +1008,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT51CodexMini,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 0.25,
     completionTokenCostPer1M: 2,
@@ -971,6 +1021,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT51CodexMax,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.25,
     completionTokenCostPer1M: 10,
@@ -1003,6 +1054,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT52ChatLatest,
+    deprecatedOn: '2026-08-10',
     currency: 'usd',
     promptTokenCostPer1M: 1.75,
     completionTokenCostPer1M: 14,
@@ -1015,6 +1067,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT52Codex,
+    deprecatedOn: '2026-07-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.75,
     completionTokenCostPer1M: 14,
@@ -1080,6 +1133,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.GPT54Nano,
+    deprecatedOn: '2027-04-01',
     currency: 'usd',
     promptTokenCostPer1M: 0.2,
     completionTokenCostPer1M: 1.25,
@@ -1315,6 +1369,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   // Reasoning models
   {
     name: AxAIOpenAIResponsesModel.O1Pro,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 150,
     completionTokenCostPer1M: 600,
@@ -1333,6 +1388,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.O1,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 15,
     completionTokenCostPer1M: 60,
@@ -1351,6 +1407,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.O3Pro,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 20,
     completionTokenCostPer1M: 80,
@@ -1369,6 +1426,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.O3,
+    deprecatedOn: '2026-12-11',
     currency: 'usd',
     promptTokenCostPer1M: 2,
     completionTokenCostPer1M: 8,
@@ -1387,6 +1445,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIModel.O3Mini,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.1,
     completionTokenCostPer1M: 4.4,
@@ -1404,6 +1463,7 @@ export const axModelInfoOpenAIResponses: AxModelInfo[] = [
   },
   {
     name: AxAIOpenAIResponsesModel.O4Mini,
+    deprecatedOn: '2026-10-23',
     currency: 'usd',
     promptTokenCostPer1M: 1.1,
     completionTokenCostPer1M: 4.4,

@@ -97,6 +97,7 @@
             },
             "completionTokenCostPer1M": 2,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-mini",
             "notSupported": {
@@ -125,6 +126,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5-codex",
             "notSupported": {
@@ -153,6 +155,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex",
             "notSupported": {
@@ -181,6 +184,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-max",
             "notSupported": {
@@ -209,6 +213,7 @@
             },
             "completionTokenCostPer1M": 14,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.2-codex",
             "notSupported": {
@@ -265,6 +270,7 @@
             },
             "completionTokenCostPer1M": 2,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-mini",
             "notSupported": {
@@ -302,6 +308,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5-codex",
             "notSupported": {
@@ -339,6 +346,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex",
             "notSupported": {
@@ -376,6 +384,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-max",
             "notSupported": {
@@ -413,6 +422,7 @@
             },
             "completionTokenCostPer1M": 14,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.2-codex",
             "notSupported": {
