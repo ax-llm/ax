@@ -45,6 +45,8 @@ from .gen import (
     _core_axgen_deprecation,
     _core_fields_from_map,
     _core_exception_is_aborted,
+    _core_exception_is_denied,
+    _core_flow_now,
     _core_exception_message,
     _core_string_index_of,
     _core_string_str,
@@ -2795,6 +2797,12 @@ def _core_agent_stage_forward(stage, client, values, options):
     return stage.forward(client, values or {}, options)
 
 
+def _core_agent_rerank(client, query, candidates, options):
+    from .flow import ax_rerank
+
+    return ax_rerank(client, query, candidates, options)
+
+
 def _core_agent_program_forward(signature, program_options, client, values, options):
     # A one-off AxGen (the context map's distiller and cartographer),
     # forwarded like an agent stage.
@@ -3069,6 +3077,47 @@ def _core_agent_callable_invoke_group(state, requests, options):
 
 
 # BEGIN AXIR CORE EMITTED FUNCTIONS
+def _agent_advisory_shortlist(catalog: list[Any], local: list[Any], id_key: str) -> list[Any]:
+    _core_coverage_mark("_agent_advisory_shortlist")
+    indexed = {}
+    for item in catalog:
+        id = _core_get(item, id_key, None)
+        indexed[id] = item
+    out = []
+    seen = {}
+    for hint in local:
+        count = _core_len(out)
+        full = _core_gte(count, 4)
+        if full:
+            return out
+        else:
+            pass
+        id = _core_get(hint, id_key, None)
+        item = _core_get(indexed, id, None)
+        current = _core_is_not_none(item)
+        if current:
+            out.append(item)
+            seen[id] = True
+        else:
+            pass
+    for item in catalog:
+        count = _core_len(out)
+        full = _core_gte(count, 4)
+        if full:
+            return out
+        else:
+            pass
+        id = _core_get(item, id_key, None)
+        used = _core_map_contains(seen, id)
+        if used:
+            continue
+        else:
+            pass
+        out.append(item)
+        seen[id] = True
+    return out
+
+
 def _agent_factory(signature: Any, options: Any) -> Any:
     _core_coverage_mark("_agent_factory")
     empty_list = []
@@ -3379,6 +3428,97 @@ def _optimized_artifact(optimizer_name: str, optimizer_version: str, component_m
     return out
 
 
+def _agent_advisory_candidate(kind: str, id: str, preview: str, hint: Any) -> Any:
+    _core_coverage_mark("_agent_advisory_candidate")
+    entry = {}
+    qualified = _core_string_format("{}/{}", kind, id)
+    entry["id"] = qualified
+    entry["text"] = preview
+    entry["kind"] = kind
+    entry["hint"] = hint
+    return entry
+
+
+def _agent_advisory_candidates(state: Any, local: Any) -> list[Any]:
+    _core_coverage_mark("_agent_advisory_candidates")
+    candidates = []
+    empty = []
+    flags = _core_get(state, "policy_flags", None)
+    module_hints = _core_get(flags, "moduleHintEnabled", False)
+    if module_hints:
+        split = _core_get(state, "callable_split", None)
+        catalog = _core_get(split, "discoverable", empty)
+        preferred = _core_get(local, "modules", empty)
+        groups = _agent_advisory_shortlist(catalog, preferred, "namespace")
+        for group in groups:
+            namespace = _core_get(group, "namespace", None)
+            title = _core_get(group, "title", "")
+            description = _core_get(group, "description", "")
+            selection = _core_get(group, "selection_criteria", "")
+            members = _core_get(group, "callables", empty)
+            names = []
+            for member in members:
+                name = _core_get(member, "name", "")
+                names.append(name)
+            functions = _core_string_join(" ", names)
+            text = _core_string_format("Tool module {} {} {} {} {}", namespace, title, selection, description, functions)
+            preview = _core_string_slice(text, 0, 512)
+            hint = {}
+            hint["namespace"] = namespace
+            hint["callables"] = members
+            entry = _agent_advisory_candidate("modules", namespace, preview, hint)
+            candidates.append(entry)
+    else:
+        pass
+    skill_hints = _core_get(flags, "skillsHintEnabled", False)
+    if skill_hints:
+        catalog = _core_get(state, "skills_catalog", empty)
+        preferred = _core_get(local, "skills", empty)
+        skills = _agent_advisory_shortlist(catalog, preferred, "id")
+        for skill in skills:
+            id = _core_get(skill, "id", None)
+            name = _core_get(skill, "name", id)
+            description = _core_get(skill, "description", "")
+            text = _core_string_format("Skill {} {}", name, description)
+            preview = _core_string_slice(text, 0, 384)
+            hint = {}
+            hint["id"] = id
+            hint["name"] = name
+            entry = _agent_advisory_candidate("skills", id, preview, hint)
+            candidates.append(entry)
+    else:
+        pass
+    memory_hints = _core_get(flags, "memoriesHintEnabled", False)
+    if memory_hints:
+        all_memories = _core_get(state, "memories_catalog", empty)
+        loaded = _core_get(state, "loaded_memories", empty)
+        catalog = []
+        for memory in all_memories:
+            id = _core_get(memory, "id", None)
+            seen = _agent_relevance_has_id(loaded, "id", id)
+            if seen:
+                pass
+            else:
+                catalog.append(memory)
+        preferred = _core_get(local, "memories", empty)
+        memories = _agent_advisory_shortlist(catalog, preferred, "id")
+        for memory in memories:
+            id = _core_get(memory, "id", None)
+            content = _core_get(memory, "content", "")
+            line = _core_regex_replace("\\s+", " ", content)
+            trimmed = str(line).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+            snippet = _core_string_slice(trimmed, 0, 160)
+            preview = _core_string_format("Memory {}", snippet)
+            hint = {}
+            hint["id"] = id
+            hint["snippet"] = snippet
+            entry = _agent_advisory_candidate("memories", id, preview, hint)
+            candidates.append(entry)
+    else:
+        pass
+    return candidates
+
+
 def _environment_verify_pair(snapshots: Any, scenario: Any, input: Any, reference: Any) -> None:
     _core_coverage_mark("_environment_verify_pair")
     pair = []
@@ -3529,6 +3669,171 @@ def _environment_compare_row(name: str, runs: list[Any], baseline: list[Any], ve
     result["ties"] = ties
     result["checkChanges"] = changes
     return result
+
+
+def _agent_advisory_apply(ranked: list[Any], limit: Any) -> Any:
+    _core_coverage_mark("_agent_advisory_apply")
+    hints = {}
+    modules = []
+    skills = []
+    memories = []
+    tools = []
+    empty = []
+    hints["modules"] = modules
+    hints["skills"] = skills
+    hints["memories"] = memories
+    hints["tool_candidates"] = tools
+    for row in ranked:
+        item = _core_get(row, "item", None)
+        domain = _core_get(item, "kind", None)
+        bucket = _core_get(hints, domain, None)
+        count = _core_len(bucket)
+        room = _core_lt(count, limit)
+        if room:
+            pass
+        else:
+            continue
+        hint = _core_get(item, "hint", None)
+        score = _core_get(row, "probability", None)
+        copy = {}
+        copy = _core_map_merge(copy, hint)
+        copy["score"] = score
+        _core_map_delete(copy, "callables")
+        bucket.append(copy)
+        namespace = _core_get(hint, "namespace", None)
+        callables = _core_get(hint, "callables", empty)
+        for member in callables:
+            count = _core_len(tools)
+            full = _core_gte(count, 12)
+            if full:
+                break
+            else:
+                pass
+            name = _core_get(member, "name", "")
+            qualified = _core_get(member, "qualified_name", None)
+            description = _core_get(member, "description", "")
+            text = _core_string_format("{} {} {}", namespace, name, description)
+            preview = _core_string_slice(text, 0, 512)
+            tool = {}
+            tool["id"] = qualified
+            tool["text"] = preview
+            tools.append(tool)
+    return hints
+
+
+def _agent_rank_decision_hints(state: Any, values: Any, options: Any) -> None:
+    _core_coverage_mark("_agent_rank_decision_hints")
+    base = _core_get(state, "options", None)
+    config = _core_get(base, "decisionOptions", None)
+    config = _core_get(base, "decision_options", config)
+    mode = _core_get(config, "mode", None)
+    rank = _core_eq(mode, "rank")
+    service = _core_get(config, "ai", None)
+    bound = _core_truthy(service)
+    eligible = _core_and(rank, bound)
+    if eligible:
+        pass
+    else:
+        return None
+    flags = _core_get(state, "policy_flags", None)
+    enabled = _core_get(flags, "relevanceHintsEnabled", False)
+    if enabled:
+        pass
+    else:
+        return None
+    split = _split_context_values(state, values)
+    inputs = _core_get(split, "values", None)
+    text = _agent_rank_task_text(inputs, "")
+    task = str(text).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    query = _core_string_slice(task, 0, 2048)
+    nonempty = _core_ne(query, "")
+    ranking = _core_get(state, "relevance_ranking_options", None)
+    limit = _core_get(ranking, "topK", 3)
+    positive = _core_gt(limit, 0)
+    active = _core_and(nonempty, positive)
+    if active:
+        pass
+    else:
+        return None
+    local = _agent_build_relevance_hints(state, inputs, "")
+    candidates = _agent_advisory_candidates(state, local)
+    available = _core_truthy(candidates)
+    if available:
+        pass
+    else:
+        return None
+    slot = _agent_take_subquery_slot(state, options)
+    if slot:
+        pass
+    else:
+        return None
+    timeout = _core_get(ranking, "decisionTimeoutMs", 2000)
+    started = _core_flow_now()
+    deadline = _core_add(started, timeout)
+    call = {}
+    call = _core_map_merge(call, options)
+    reports = []
+    path0 = _core_get(options, "executionPath", "root")
+    path = _core_string_format("{}/executor/relevance", path0)
+    call["executionPath"] = path
+    call["timeoutMs"] = timeout
+    call["_ax_execution_reports"] = reports
+    _core_map_delete(call, "model")
+    _core_map_delete(call, "topK")
+    try:
+        ranked = _core_agent_rerank(service, query, candidates, call)
+        hints = _agent_advisory_apply(ranked, limit)
+        tools = _core_get(hints, "tool_candidates", None)
+        _core_map_delete(hints, "tool_candidates")
+        tool_count = _core_len(tools)
+        compare_tools = _core_gt(tool_count, 1)
+        now = _core_flow_now()
+        negative = _core_mul(now, -1)
+        remaining = _core_add(deadline, negative)
+        within = _core_gt(remaining, 0)
+        two = _core_and(compare_tools, within)
+        if two:
+            slot = _agent_take_subquery_slot(state, options)
+            if slot:
+                tools_path = _core_string_format("{}/tools", path)
+                call["executionPath"] = tools_path
+                call["timeoutMs"] = remaining
+                call["topK"] = limit
+                matches = _core_agent_rerank(service, query, tools, call)
+                names = []
+                for entry in matches:
+                    tool = _core_get(entry, "item", None)
+                    id = _core_get(tool, "id", None)
+                    names.append(id)
+                hints["tools"] = names
+            else:
+                pass
+        else:
+            pass
+        ended = _core_flow_now()
+        timely = _core_lte(ended, deadline)
+        if timely:
+            state["relevance_hints_for_turn"] = hints
+        else:
+            pass
+    except Exception as error:
+        aborted = _core_exception_is_aborted(error)
+        if aborted:
+            raise error
+        else:
+            pass
+        denial = _core_exception_is_denied(error)
+        if denial:
+            raise error
+        else:
+            pass
+    usage = []
+    for report in reports:
+        entries = _core_get(report, "usage", None)
+        for entry in entries:
+            usage.append(entry)
+    state["decision_usage"] = usage
+    return None
 
 
 def _environment_wilson_interval(rate: number, count: number) -> list[Any]:
@@ -11341,6 +11646,14 @@ def _agent_render_relevance_hints(hints: Any) -> str:
         sections.append(section)
     else:
         pass
+    tools = _core_get(hints, "tools", empty_list)
+    has_tools = _core_truthy(tools)
+    if has_tools:
+        body = _core_string_join("\n", tools)
+        section = _core_string_format("Tools to inspect after discovery\n{}", body)
+        sections.append(section)
+    else:
+        pass
     skills = _core_get(hints, "skills", empty_list)
     skill_count = _core_len(skills)
     has_skills = _core_gt(skill_count, 0)
@@ -12772,6 +13085,12 @@ def _merge_agent_usage(state: Any, distiller: Any, executor: Any, responder: Any
     usage = {}
     usage["chat_log_entries"] = count
     usage["actor"] = actor
+    decisions = _core_get(state, "decision_usage", empty_list)
+    has_decisions = _core_truthy(decisions)
+    if has_decisions:
+        usage["decisions"] = decisions
+    else:
+        pass
     usage["responder"] = responder_usage
     empty_map = {}
     children = _core_get(state, "children_usage", empty_map)
@@ -15542,7 +15861,11 @@ def _agent_select_context(state: Any, values: Any, options: Any) -> Any:
     config = _core_get(base, "decisionOptions", None)
     config = _core_get(base, "decision_options", config)
     service = _core_get(config, "ai", None)
-    enabled = _core_is_not_none(service)
+    bound = _core_truthy(service)
+    mode = _core_get(config, "mode", None)
+    rank_only = _core_eq(mode, "rank")
+    preload = _core_not(rank_only)
+    enabled = _core_and(bound, preload)
     if enabled:
         pass
     else:
@@ -15622,6 +15945,7 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
     state["used_memories"] = used_memories
     state["used_skills"] = used_skills
     state["relevance_hints_for_turn"] = relevance_hints_for_turn
+    _core_map_delete(state, "decision_usage")
     preset_memories = _core_get(values, "memories", empty_list)
     loaded_memories = _agent_merge_memory_results(loaded_memories, preset_memories)
     state["loaded_memories"] = loaded_memories
@@ -15889,6 +16213,10 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
     else:
         pass
     run_executor = _core_not(distiller_is_respond)
+    if run_executor:
+        _agent_rank_decision_hints(state, values, options)
+    else:
+        pass
     runtime_executor_enabled = _core_and(run_executor, runtime_enabled)
     if runtime_executor_enabled:
         exec_empty_map = {}

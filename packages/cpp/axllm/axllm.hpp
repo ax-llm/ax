@@ -497,6 +497,7 @@ struct Core {
   static Value exception_generate(Value error, Value message);
   // The lowercase hex SHA-256 of the text's UTF-8 bytes.
   static Value crypto_sha256_hex(Value text);
+  static Value exception_is_denied(Value error);
   static Value exception_is_aborted(Value error);
   static Value exception_is_infrastructure(Value error);
   static Value exception_is_refusal(Value error);
@@ -569,6 +570,7 @@ struct Core {
   static Value axgen_record_function_call(Value gen, Value call, Value result, Value status);
   static Value run_control_aborted(Value control);
   static Value agent_stage_forward(Value stage, Value client, Value values, Value options);
+  static Value agent_rerank(Value client, Value query, Value candidates, Value options);
   static Value agent_program_forward(Value signature, Value program_options, Value client, Value values, Value options);
   static Value agent_native_stage_forward(Value stage,Value state,Value client,Value values,Value options,Value selected);
   static Value agent_stage_streaming_forward(Value stage,Value state,Value client,Value values,Value options,Value sink);
@@ -1435,12 +1437,17 @@ struct Core {
   static Value _stream_session_partial_impl(Value gen, Value config, Value ctx, Value item);
   static Value _stream_session_versioned_impl(Value ctx, Value delta);
   static Value _stream_session_add_turns_impl(Value messages, Value session);
+  static Value _agent_advisory_shortlist(Value catalog, Value local, Value id_key);
   static Value _agent_factory(Value signature, Value options);
   static Value _environment_validate_pair_data(Value value, Value ancestors);
   static Value _optimization_component(Value id, Value owner, Value kind, Value current, Value description, Value constraints, Value depends_on, Value preserve, Value format, Value validation);
   static Value _optimized_artifact(Value optimizer_name, Value optimizer_version, Value component_map, Value metadata);
+  static Value _agent_advisory_candidate(Value kind, Value id, Value preview, Value hint);
+  static Value _agent_advisory_candidates(Value state, Value local);
   static Value _environment_verify_pair(Value snapshots, Value scenario, Value input, Value reference);
   static Value _environment_compare_row(Value name, Value runs, Value baseline, Value verify);
+  static Value _agent_advisory_apply(Value ranked, Value limit);
+  static Value _agent_rank_decision_hints(Value state, Value values, Value options);
   static Value _environment_wilson_interval(Value rate, Value count);
   static Value _agent_reserved_runtime_names();
   static Value _agent_runtime_reserved_names_for_state(Value state);
@@ -1829,8 +1836,8 @@ struct Core {
   static Value _flow_public_decision_checks(Value client, Value evidence, Value criteria, Value options);
   static Value _flow_decision_options(Value program, Value state, Value node, Value runtime, Value policy);
   static Value _flow_rerank_insert(Value ranked, Value item, Value probability, Value limit);
-  static Value _flow_rerank_batch(Value client, Value query, Value batch, Value options, Value limit, Value ranked);
   static Value _flow_logical_execution_plan(Value flow, Value revision);
+  static Value _flow_rerank_batch(Value client, Value query, Value batch, Value options, Value limit, Value ranked);
   static Value _flow_execution_fresh_agent(Value factory, Value input, Value counter);
   static Value _flow_execution_specialization_limits(Value logical, Value bindings, Value limits);
   static Value _flow_public_rerank(Value client, Value query, Value items, Value options);

@@ -2204,6 +2204,10 @@ func _core_flow_now() Value { return float64(time.Since(flowClockStart).Millisec
 
 var flowClockStart = time.Now()
 
+func _core_agent_rerank(client, query, candidates, options Value) (Value, error) {
+	return _flow_public_rerank(client, query, candidates, options)
+}
+
 func _core_flow_forward_rewrite(owner, client, values, options, specs Value) (Value, error) {
 	nodes := Array()
 	for _, spec := range coreIter(specs) {
@@ -2468,6 +2472,11 @@ func rewrapAxError(envelope AxError, message string, cause error) AxError {
 func _core_crypto_sha256_hex(text Value) Value {
 	sum := sha256.Sum256([]byte(display(text)))
 	return hex.EncodeToString(sum[:])
+}
+
+func _core_exception_is_denied(err Value) Value {
+	structured := asAxError(err)
+	return structured.Type == "AxExecutionDeniedError" || structured.Category == "execution-denied"
 }
 
 func _core_exception_is_aborted(err Value) Value {
@@ -83400,6 +83409,83 @@ func _stream_session_add_turns_impl(args ...Value) (Value, error) {
 	return v_messages, nil
 }
 
+func _agent_advisory_shortlist(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_advisory_shortlist")
+	var v_catalog Value
+	var v_local Value
+	var v_id_key Value
+	var v_count Value
+	var v_current Value
+	var v_full Value
+	var v_hint Value
+	var v_id Value
+	var v_indexed Value
+	var v_item Value
+	var v_out Value
+	var v_seen Value
+	var v_used Value
+	if len(args) > 0 { v_catalog = args[0] }
+	_ = v_catalog
+	if len(args) > 1 { v_local = args[1] }
+	_ = v_local
+	if len(args) > 2 { v_id_key = args[2] }
+	_ = v_id_key
+	_ = v_count
+	_ = v_current
+	_ = v_full
+	_ = v_hint
+	_ = v_id
+	_ = v_indexed
+	_ = v_item
+	_ = v_out
+	_ = v_seen
+	_ = v_used
+	v_indexed = Object()
+	for _, v_item = range coreIter(v_catalog) {
+		v_id = coreGet(v_item, v_id_key, nil)
+		if err := coreSet(v_indexed, v_id, v_item); err != nil { return nil, err }
+	}
+	v_out = MutableArray()
+	v_seen = Object()
+	for _, v_hint = range coreIter(v_local) {
+		v_count = _core_len(v_out)
+		v_full = _core_gte(v_count, 4)
+		if coreTruthy(v_full) {
+			return v_out, nil
+		} else {
+		// empty
+		}
+		v_id = coreGet(v_hint, v_id_key, nil)
+		v_item = coreGet(v_indexed, v_id, nil)
+		v_current = _core_is_not_none(v_item)
+		if coreTruthy(v_current) {
+			v_out = coreAppend(v_out, v_item)
+			if err := coreSet(v_seen, v_id, true); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+	}
+	for _, v_item = range coreIter(v_catalog) {
+		v_count = _core_len(v_out)
+		v_full = _core_gte(v_count, 4)
+		if coreTruthy(v_full) {
+			return v_out, nil
+		} else {
+		// empty
+		}
+		v_id = coreGet(v_item, v_id_key, nil)
+		v_used = _core_map_contains(v_seen, v_id)
+		if coreTruthy(v_used) {
+			continue
+		} else {
+		// empty
+		}
+		v_out = coreAppend(v_out, v_item)
+		if err := coreSet(v_seen, v_id, true); err != nil { return nil, err }
+	}
+	return v_out, nil
+}
+
 func _agent_factory(args ...Value) (Value, error) {
 	axirCoverageMark("_agent_factory")
 	var v_signature Value
@@ -84051,6 +84137,200 @@ func _optimized_artifact(args ...Value) (Value, error) {
 	return v_out, nil
 }
 
+func _agent_advisory_candidate(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_advisory_candidate")
+	var v_kind Value
+	var v_id Value
+	var v_preview Value
+	var v_hint Value
+	var v_entry Value
+	var v_qualified Value
+	if len(args) > 0 { v_kind = args[0] }
+	_ = v_kind
+	if len(args) > 1 { v_id = args[1] }
+	_ = v_id
+	if len(args) > 2 { v_preview = args[2] }
+	_ = v_preview
+	if len(args) > 3 { v_hint = args[3] }
+	_ = v_hint
+	_ = v_entry
+	_ = v_qualified
+	v_entry = Object()
+	v_qualified = _core_string_format("{}/{}", v_kind, v_id)
+	if err := coreSet(v_entry, "id", v_qualified); err != nil { return nil, err }
+	if err := coreSet(v_entry, "text", v_preview); err != nil { return nil, err }
+	if err := coreSet(v_entry, "kind", v_kind); err != nil { return nil, err }
+	if err := coreSet(v_entry, "hint", v_hint); err != nil { return nil, err }
+	return v_entry, nil
+}
+
+func _agent_advisory_candidates(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_advisory_candidates")
+	var v_state Value
+	var v_local Value
+	var v_all_memories Value
+	var v_candidates Value
+	var v_catalog Value
+	var v_content Value
+	var v_description Value
+	var v_empty Value
+	var v_entry Value
+	var v_flags Value
+	var v_functions Value
+	var v_group Value
+	var v_groups Value
+	var v_hint Value
+	var v_id Value
+	var v_line Value
+	var v_loaded Value
+	var v_member Value
+	var v_members Value
+	var v_memories Value
+	var v_memory Value
+	var v_memory_hints Value
+	var v_module_hints Value
+	var v_name Value
+	var v_names Value
+	var v_namespace Value
+	var v_preferred Value
+	var v_preview Value
+	var v_seen Value
+	var v_selection Value
+	var v_skill Value
+	var v_skill_hints Value
+	var v_skills Value
+	var v_snippet Value
+	var v_split Value
+	var v_text Value
+	var v_title Value
+	var v_trimmed Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_local = args[1] }
+	_ = v_local
+	_ = v_all_memories
+	_ = v_candidates
+	_ = v_catalog
+	_ = v_content
+	_ = v_description
+	_ = v_empty
+	_ = v_entry
+	_ = v_flags
+	_ = v_functions
+	_ = v_group
+	_ = v_groups
+	_ = v_hint
+	_ = v_id
+	_ = v_line
+	_ = v_loaded
+	_ = v_member
+	_ = v_members
+	_ = v_memories
+	_ = v_memory
+	_ = v_memory_hints
+	_ = v_module_hints
+	_ = v_name
+	_ = v_names
+	_ = v_namespace
+	_ = v_preferred
+	_ = v_preview
+	_ = v_seen
+	_ = v_selection
+	_ = v_skill
+	_ = v_skill_hints
+	_ = v_skills
+	_ = v_snippet
+	_ = v_split
+	_ = v_text
+	_ = v_title
+	_ = v_trimmed
+	v_candidates = MutableArray()
+	v_empty = MutableArray()
+	v_flags = coreGet(v_state, "policy_flags", nil)
+	v_module_hints = coreGet(v_flags, "moduleHintEnabled", false)
+	if coreTruthy(v_module_hints) {
+		v_split = coreGet(v_state, "callable_split", nil)
+		v_catalog = coreGet(v_split, "discoverable", v_empty)
+		v_preferred = coreGet(v_local, "modules", v_empty)
+		{ v, err := _agent_advisory_shortlist(v_catalog, v_preferred, "namespace"); if err != nil { return nil, err }; v_groups = v }
+		for _, v_group = range coreIter(v_groups) {
+			v_namespace = coreGet(v_group, "namespace", nil)
+			v_title = coreGet(v_group, "title", "")
+			v_description = coreGet(v_group, "description", "")
+			v_selection = coreGet(v_group, "selection_criteria", "")
+			v_members = coreGet(v_group, "callables", v_empty)
+			v_names = MutableArray()
+			for _, v_member = range coreIter(v_members) {
+				v_name = coreGet(v_member, "name", "")
+				v_names = coreAppend(v_names, v_name)
+			}
+			v_functions = _core_string_join(" ", v_names)
+			v_text = _core_string_format("Tool module {} {} {} {} {}", v_namespace, v_title, v_selection, v_description, v_functions)
+			v_preview = _core_string_slice(v_text, 0, 512)
+			v_hint = Object()
+			if err := coreSet(v_hint, "namespace", v_namespace); err != nil { return nil, err }
+			if err := coreSet(v_hint, "callables", v_members); err != nil { return nil, err }
+			{ v, err := _agent_advisory_candidate("modules", v_namespace, v_preview, v_hint); if err != nil { return nil, err }; v_entry = v }
+			v_candidates = coreAppend(v_candidates, v_entry)
+		}
+	} else {
+	// empty
+	}
+	v_skill_hints = coreGet(v_flags, "skillsHintEnabled", false)
+	if coreTruthy(v_skill_hints) {
+		v_catalog = coreGet(v_state, "skills_catalog", v_empty)
+		v_preferred = coreGet(v_local, "skills", v_empty)
+		{ v, err := _agent_advisory_shortlist(v_catalog, v_preferred, "id"); if err != nil { return nil, err }; v_skills = v }
+		for _, v_skill = range coreIter(v_skills) {
+			v_id = coreGet(v_skill, "id", nil)
+			v_name = coreGet(v_skill, "name", v_id)
+			v_description = coreGet(v_skill, "description", "")
+			v_text = _core_string_format("Skill {} {}", v_name, v_description)
+			v_preview = _core_string_slice(v_text, 0, 384)
+			v_hint = Object()
+			if err := coreSet(v_hint, "id", v_id); err != nil { return nil, err }
+			if err := coreSet(v_hint, "name", v_name); err != nil { return nil, err }
+			{ v, err := _agent_advisory_candidate("skills", v_id, v_preview, v_hint); if err != nil { return nil, err }; v_entry = v }
+			v_candidates = coreAppend(v_candidates, v_entry)
+		}
+	} else {
+	// empty
+	}
+	v_memory_hints = coreGet(v_flags, "memoriesHintEnabled", false)
+	if coreTruthy(v_memory_hints) {
+		v_all_memories = coreGet(v_state, "memories_catalog", v_empty)
+		v_loaded = coreGet(v_state, "loaded_memories", v_empty)
+		v_catalog = MutableArray()
+		for _, v_memory = range coreIter(v_all_memories) {
+			v_id = coreGet(v_memory, "id", nil)
+			{ v, err := _agent_relevance_has_id(v_loaded, "id", v_id); if err != nil { return nil, err }; v_seen = v }
+			if coreTruthy(v_seen) {
+			// empty
+			} else {
+				v_catalog = coreAppend(v_catalog, v_memory)
+			}
+		}
+		v_preferred = coreGet(v_local, "memories", v_empty)
+		{ v, err := _agent_advisory_shortlist(v_catalog, v_preferred, "id"); if err != nil { return nil, err }; v_memories = v }
+		for _, v_memory = range coreIter(v_memories) {
+			v_id = coreGet(v_memory, "id", nil)
+			v_content = coreGet(v_memory, "content", "")
+			v_line = _core_regex_replace("\\s+", " ", v_content)
+			v_trimmed = coreStringTrim(v_line)
+			v_snippet = _core_string_slice(v_trimmed, 0, 160)
+			v_preview = _core_string_format("Memory {}", v_snippet)
+			v_hint = Object()
+			if err := coreSet(v_hint, "id", v_id); err != nil { return nil, err }
+			if err := coreSet(v_hint, "snippet", v_snippet); err != nil { return nil, err }
+			{ v, err := _agent_advisory_candidate("memories", v_id, v_preview, v_hint); if err != nil { return nil, err }; v_entry = v }
+			v_candidates = coreAppend(v_candidates, v_entry)
+		}
+	} else {
+	// empty
+	}
+	return v_candidates, nil
+}
+
 func _environment_verify_pair(args ...Value) (Value, error) {
 	axirCoverageMark("_environment_verify_pair")
 	var v_snapshots Value
@@ -84369,6 +84649,368 @@ func _environment_compare_row(args ...Value) (Value, error) {
 	if err := coreSet(v_result, "ties", v_ties); err != nil { return nil, err }
 	if err := coreSet(v_result, "checkChanges", v_changes); err != nil { return nil, err }
 	return v_result, nil
+}
+
+func _agent_advisory_apply(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_advisory_apply")
+	var v_ranked Value
+	var v_limit Value
+	var v_bucket Value
+	var v_callables Value
+	var v_copy Value
+	var v_count Value
+	var v_description Value
+	var v_domain Value
+	var v_empty Value
+	var v_full Value
+	var v_hint Value
+	var v_hints Value
+	var v_item Value
+	var v_member Value
+	var v_memories Value
+	var v_modules Value
+	var v_name Value
+	var v_namespace Value
+	var v_preview Value
+	var v_qualified Value
+	var v_room Value
+	var v_row Value
+	var v_score Value
+	var v_skills Value
+	var v_text Value
+	var v_tool Value
+	var v_tools Value
+	if len(args) > 0 { v_ranked = args[0] }
+	_ = v_ranked
+	if len(args) > 1 { v_limit = args[1] }
+	_ = v_limit
+	_ = v_bucket
+	_ = v_callables
+	_ = v_copy
+	_ = v_count
+	_ = v_description
+	_ = v_domain
+	_ = v_empty
+	_ = v_full
+	_ = v_hint
+	_ = v_hints
+	_ = v_item
+	_ = v_member
+	_ = v_memories
+	_ = v_modules
+	_ = v_name
+	_ = v_namespace
+	_ = v_preview
+	_ = v_qualified
+	_ = v_room
+	_ = v_row
+	_ = v_score
+	_ = v_skills
+	_ = v_text
+	_ = v_tool
+	_ = v_tools
+	v_hints = Object()
+	v_modules = MutableArray()
+	v_skills = MutableArray()
+	v_memories = MutableArray()
+	v_tools = MutableArray()
+	v_empty = MutableArray()
+	if err := coreSet(v_hints, "modules", v_modules); err != nil { return nil, err }
+	if err := coreSet(v_hints, "skills", v_skills); err != nil { return nil, err }
+	if err := coreSet(v_hints, "memories", v_memories); err != nil { return nil, err }
+	if err := coreSet(v_hints, "tool_candidates", v_tools); err != nil { return nil, err }
+	for _, v_row = range coreIter(v_ranked) {
+		v_item = coreGet(v_row, "item", nil)
+		v_domain = coreGet(v_item, "kind", nil)
+		v_bucket = coreGet(v_hints, v_domain, nil)
+		v_count = _core_len(v_bucket)
+		v_room = _core_lt(v_count, v_limit)
+		if coreTruthy(v_room) {
+		// empty
+		} else {
+			continue
+		}
+		v_hint = coreGet(v_item, "hint", nil)
+		v_score = coreGet(v_row, "probability", nil)
+		v_copy = Object()
+		v_copy = _core_map_merge(v_copy, v_hint)
+		if err := coreSet(v_copy, "score", v_score); err != nil { return nil, err }
+		_core_map_delete(v_copy, "callables")
+		v_bucket = coreAppend(v_bucket, v_copy)
+		v_namespace = coreGet(v_hint, "namespace", nil)
+		v_callables = coreGet(v_hint, "callables", v_empty)
+		for _, v_member = range coreIter(v_callables) {
+			v_count = _core_len(v_tools)
+			v_full = _core_gte(v_count, 12)
+			if coreTruthy(v_full) {
+				break
+			} else {
+			// empty
+			}
+			v_name = coreGet(v_member, "name", "")
+			v_qualified = coreGet(v_member, "qualified_name", nil)
+			v_description = coreGet(v_member, "description", "")
+			v_text = _core_string_format("{} {} {}", v_namespace, v_name, v_description)
+			v_preview = _core_string_slice(v_text, 0, 512)
+			v_tool = Object()
+			if err := coreSet(v_tool, "id", v_qualified); err != nil { return nil, err }
+			if err := coreSet(v_tool, "text", v_preview); err != nil { return nil, err }
+			v_tools = coreAppend(v_tools, v_tool)
+		}
+	}
+	return v_hints, nil
+}
+
+func _agent_rank_decision_hints(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_rank_decision_hints")
+	var v_state Value
+	var v_values Value
+	var v_options Value
+	var v_aborted Value
+	var v_active Value
+	var v_available Value
+	var v_base Value
+	var v_bound Value
+	var v_call Value
+	var v_candidates Value
+	var v_compare_tools Value
+	var v_config Value
+	var v_deadline Value
+	var v_denial Value
+	var v_eligible Value
+	var v_enabled Value
+	var v_ended Value
+	var v_entries Value
+	var v_entry Value
+	var v_error Value
+	var v_flags Value
+	var v_hints Value
+	var v_id Value
+	var v_inputs Value
+	var v_limit Value
+	var v_local Value
+	var v_matches Value
+	var v_mode Value
+	var v_names Value
+	var v_negative Value
+	var v_nonempty Value
+	var v_now Value
+	var v_path Value
+	var v_path0 Value
+	var v_positive Value
+	var v_query Value
+	var v_rank Value
+	var v_ranked Value
+	var v_ranking Value
+	var v_remaining Value
+	var v_report Value
+	var v_reports Value
+	var v_service Value
+	var v_slot Value
+	var v_split Value
+	var v_started Value
+	var v_task Value
+	var v_text Value
+	var v_timely Value
+	var v_timeout Value
+	var v_tool Value
+	var v_tool_count Value
+	var v_tools Value
+	var v_tools_path Value
+	var v_two Value
+	var v_usage Value
+	var v_within Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_values = args[1] }
+	_ = v_values
+	if len(args) > 2 { v_options = args[2] }
+	_ = v_options
+	_ = v_aborted
+	_ = v_active
+	_ = v_available
+	_ = v_base
+	_ = v_bound
+	_ = v_call
+	_ = v_candidates
+	_ = v_compare_tools
+	_ = v_config
+	_ = v_deadline
+	_ = v_denial
+	_ = v_eligible
+	_ = v_enabled
+	_ = v_ended
+	_ = v_entries
+	_ = v_entry
+	_ = v_error
+	_ = v_flags
+	_ = v_hints
+	_ = v_id
+	_ = v_inputs
+	_ = v_limit
+	_ = v_local
+	_ = v_matches
+	_ = v_mode
+	_ = v_names
+	_ = v_negative
+	_ = v_nonempty
+	_ = v_now
+	_ = v_path
+	_ = v_path0
+	_ = v_positive
+	_ = v_query
+	_ = v_rank
+	_ = v_ranked
+	_ = v_ranking
+	_ = v_remaining
+	_ = v_report
+	_ = v_reports
+	_ = v_service
+	_ = v_slot
+	_ = v_split
+	_ = v_started
+	_ = v_task
+	_ = v_text
+	_ = v_timely
+	_ = v_timeout
+	_ = v_tool
+	_ = v_tool_count
+	_ = v_tools
+	_ = v_tools_path
+	_ = v_two
+	_ = v_usage
+	_ = v_within
+	v_base = coreGet(v_state, "options", nil)
+	v_config = coreGet(v_base, "decisionOptions", nil)
+	v_config = coreGet(v_base, "decision_options", v_config)
+	v_mode = coreGet(v_config, "mode", nil)
+	v_rank = _core_eq(v_mode, "rank")
+	v_service = coreGet(v_config, "ai", nil)
+	v_bound = _core_truthy(v_service)
+	v_eligible = _core_and(v_rank, v_bound)
+	if coreTruthy(v_eligible) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	v_flags = coreGet(v_state, "policy_flags", nil)
+	v_enabled = coreGet(v_flags, "relevanceHintsEnabled", false)
+	if coreTruthy(v_enabled) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	{ v, err := _split_context_values(v_state, v_values); if err != nil { return nil, err }; v_split = v }
+	v_inputs = coreGet(v_split, "values", nil)
+	{ v, err := _agent_rank_task_text(v_inputs, ""); if err != nil { return nil, err }; v_text = v }
+	v_task = coreStringTrim(v_text)
+	v_query = _core_string_slice(v_task, 0, 2048)
+	v_nonempty = _core_ne(v_query, "")
+	v_ranking = coreGet(v_state, "relevance_ranking_options", nil)
+	v_limit = coreGet(v_ranking, "topK", 3)
+	v_positive = _core_gt(v_limit, 0)
+	v_active = _core_and(v_nonempty, v_positive)
+	if coreTruthy(v_active) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	{ v, err := _agent_build_relevance_hints(v_state, v_inputs, ""); if err != nil { return nil, err }; v_local = v }
+	{ v, err := _agent_advisory_candidates(v_state, v_local); if err != nil { return nil, err }; v_candidates = v }
+	v_available = _core_truthy(v_candidates)
+	if coreTruthy(v_available) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	{ v, err := _agent_take_subquery_slot(v_state, v_options); if err != nil { return nil, err }; v_slot = v }
+	if coreTruthy(v_slot) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	v_timeout = coreGet(v_ranking, "decisionTimeoutMs", 2000)
+	v_started = _core_flow_now()
+	v_deadline = _core_add(v_started, v_timeout)
+	v_call = Object()
+	v_call = _core_map_merge(v_call, v_options)
+	v_reports = MutableArray()
+	v_path0 = coreGet(v_options, "executionPath", "root")
+	v_path = _core_string_format("{}/executor/relevance", v_path0)
+	if err := coreSet(v_call, "executionPath", v_path); err != nil { return nil, err }
+	if err := coreSet(v_call, "timeoutMs", v_timeout); err != nil { return nil, err }
+	if err := coreSet(v_call, "_ax_execution_reports", v_reports); err != nil { return nil, err }
+	_core_map_delete(v_call, "model")
+	_core_map_delete(v_call, "topK")
+	{
+		__flow, __err := func() (coreFlow, error) {
+			{ v, err := _core_agent_rerank(v_service, v_query, v_candidates, v_call); if err != nil { return coreFlow{}, err }; v_ranked = v }
+			{ v, err := _agent_advisory_apply(v_ranked, v_limit); if err != nil { return coreFlow{}, err }; v_hints = v }
+			v_tools = coreGet(v_hints, "tool_candidates", nil)
+			_core_map_delete(v_hints, "tool_candidates")
+			v_tool_count = _core_len(v_tools)
+			v_compare_tools = _core_gt(v_tool_count, 1)
+			v_now = _core_flow_now()
+			v_negative = _core_mul(v_now, -1)
+			v_remaining = _core_add(v_deadline, v_negative)
+			v_within = _core_gt(v_remaining, 0)
+			v_two = _core_and(v_compare_tools, v_within)
+			if coreTruthy(v_two) {
+				{ v, err := _agent_take_subquery_slot(v_state, v_options); if err != nil { return coreFlow{}, err }; v_slot = v }
+				if coreTruthy(v_slot) {
+					v_tools_path = _core_string_format("{}/tools", v_path)
+					if err := coreSet(v_call, "executionPath", v_tools_path); err != nil { return coreFlow{}, err }
+					if err := coreSet(v_call, "timeoutMs", v_remaining); err != nil { return coreFlow{}, err }
+					if err := coreSet(v_call, "topK", v_limit); err != nil { return coreFlow{}, err }
+					{ v, err := _core_agent_rerank(v_service, v_query, v_tools, v_call); if err != nil { return coreFlow{}, err }; v_matches = v }
+					v_names = MutableArray()
+					for _, v_entry = range coreIter(v_matches) {
+						v_tool = coreGet(v_entry, "item", nil)
+						v_id = coreGet(v_tool, "id", nil)
+						v_names = coreAppend(v_names, v_id)
+					}
+					if err := coreSet(v_hints, "tools", v_names); err != nil { return coreFlow{}, err }
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+			v_ended = _core_flow_now()
+			v_timely = _core_lte(v_ended, v_deadline)
+			if coreTruthy(v_timely) {
+				if err := coreSet(v_state, "relevance_hints_for_turn", v_hints); err != nil { return coreFlow{}, err }
+			} else {
+			// empty
+			}
+			return coreFlow{}, nil
+		}()
+		if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+		if __err != nil {
+			v_error = errorValue(__err)
+			v_aborted = _core_exception_is_aborted(v_error)
+			if coreTruthy(v_aborted) {
+				return nil, asError(v_error)
+			} else {
+			// empty
+			}
+			v_denial = _core_exception_is_denied(v_error)
+			if coreTruthy(v_denial) {
+				return nil, asError(v_error)
+			} else {
+			// empty
+			}
+		}
+	}
+	v_usage = MutableArray()
+	for _, v_report = range coreIter(v_reports) {
+		v_entries = coreGet(v_report, "usage", nil)
+		for _, v_entry = range coreIter(v_entries) {
+			v_usage = coreAppend(v_usage, v_entry)
+		}
+	}
+	if err := coreSet(v_state, "decision_usage", v_usage); err != nil { return nil, err }
+	return nil, nil
 }
 
 func _environment_wilson_interval(args ...Value) (Value, error) {
@@ -100460,6 +101102,7 @@ func _agent_render_relevance_hints(args ...Value) (Value, error) {
 	var v_has_modules Value
 	var v_has_skills Value
 	var v_has_snippet Value
+	var v_has_tools Value
 	var v_id Value
 	var v_id2 Value
 	var v_line Value
@@ -100486,6 +101129,7 @@ func _agent_render_relevance_hints(args ...Value) (Value, error) {
 	var v_skill_section Value
 	var v_skills Value
 	var v_snippet Value
+	var v_tools Value
 	if len(args) > 0 { v_hints = args[0] }
 	_ = v_hints
 	_ = v_body
@@ -100494,6 +101138,7 @@ func _agent_render_relevance_hints(args ...Value) (Value, error) {
 	_ = v_has_modules
 	_ = v_has_skills
 	_ = v_has_snippet
+	_ = v_has_tools
 	_ = v_id
 	_ = v_id2
 	_ = v_line
@@ -100520,6 +101165,7 @@ func _agent_render_relevance_hints(args ...Value) (Value, error) {
 	_ = v_skill_section
 	_ = v_skills
 	_ = v_snippet
+	_ = v_tools
 	v_empty_list = MutableArray()
 	v_sections = MutableArray()
 	v_modules = coreGet(v_hints, "modules", v_empty_list)
@@ -100534,6 +101180,15 @@ func _agent_render_relevance_hints(args ...Value) (Value, error) {
 		}
 		v_body = _core_string_join("\n", v_lines)
 		v_section = _core_string_format("Modules:\n{}", v_body)
+		v_sections = coreAppend(v_sections, v_section)
+	} else {
+	// empty
+	}
+	v_tools = coreGet(v_hints, "tools", v_empty_list)
+	v_has_tools = _core_truthy(v_tools)
+	if coreTruthy(v_has_tools) {
+		v_body = _core_string_join("\n", v_tools)
+		v_section = _core_string_format("Tools to inspect after discovery\n{}", v_body)
 		v_sections = coreAppend(v_sections, v_section)
 	} else {
 	// empty
@@ -103509,12 +104164,14 @@ func _merge_agent_usage(args ...Value) (Value, error) {
 	var v_children Value
 	var v_children_count Value
 	var v_count Value
+	var v_decisions Value
 	var v_distiller_usage Value
 	var v_empty_list Value
 	var v_empty_map Value
 	var v_entry Value
 	var v_executor_usage Value
 	var v_has_children Value
+	var v_has_decisions Value
 	var v_responder_stage_usage Value
 	var v_responder_usage Value
 	var v_usage Value
@@ -103531,12 +104188,14 @@ func _merge_agent_usage(args ...Value) (Value, error) {
 	_ = v_children
 	_ = v_children_count
 	_ = v_count
+	_ = v_decisions
 	_ = v_distiller_usage
 	_ = v_empty_list
 	_ = v_empty_map
 	_ = v_entry
 	_ = v_executor_usage
 	_ = v_has_children
+	_ = v_has_decisions
 	_ = v_responder_stage_usage
 	_ = v_responder_usage
 	_ = v_usage
@@ -103560,6 +104219,13 @@ func _merge_agent_usage(args ...Value) (Value, error) {
 	v_usage = Object()
 	if err := coreSet(v_usage, "chat_log_entries", v_count); err != nil { return nil, err }
 	if err := coreSet(v_usage, "actor", v_actor); err != nil { return nil, err }
+	v_decisions = coreGet(v_state, "decision_usage", v_empty_list)
+	v_has_decisions = _core_truthy(v_decisions)
+	if coreTruthy(v_has_decisions) {
+		if err := coreSet(v_usage, "decisions", v_decisions); err != nil { return nil, err }
+	} else {
+	// empty
+	}
 	if err := coreSet(v_usage, "responder", v_responder_usage); err != nil { return nil, err }
 	v_empty_map = Object()
 	v_children = coreGet(v_state, "children_usage", v_empty_map)
@@ -109421,6 +110087,7 @@ func _agent_select_context(args ...Value) (Value, error) {
 	var v_aborted Value
 	var v_base Value
 	var v_blank Value
+	var v_bound Value
 	var v_chosen Value
 	var v_config Value
 	var v_count Value
@@ -109432,8 +110099,11 @@ func _agent_select_context(args ...Value) (Value, error) {
 	var v_inputs Value
 	var v_items Value
 	var v_memories Value
+	var v_mode Value
 	var v_namespaces Value
 	var v_none Value
+	var v_preload Value
+	var v_rank_only Value
 	var v_rank_text Value
 	var v_recall Value
 	var v_search Value
@@ -109453,6 +110123,7 @@ func _agent_select_context(args ...Value) (Value, error) {
 	_ = v_aborted
 	_ = v_base
 	_ = v_blank
+	_ = v_bound
 	_ = v_chosen
 	_ = v_config
 	_ = v_count
@@ -109464,8 +110135,11 @@ func _agent_select_context(args ...Value) (Value, error) {
 	_ = v_inputs
 	_ = v_items
 	_ = v_memories
+	_ = v_mode
 	_ = v_namespaces
 	_ = v_none
+	_ = v_preload
+	_ = v_rank_only
 	_ = v_rank_text
 	_ = v_recall
 	_ = v_search
@@ -109480,7 +110154,11 @@ func _agent_select_context(args ...Value) (Value, error) {
 	v_config = coreGet(v_base, "decisionOptions", nil)
 	v_config = coreGet(v_base, "decision_options", v_config)
 	v_service = coreGet(v_config, "ai", nil)
-	v_enabled = _core_is_not_none(v_service)
+	v_bound = _core_truthy(v_service)
+	v_mode = coreGet(v_config, "mode", nil)
+	v_rank_only = _core_eq(v_mode, "rank")
+	v_preload = _core_not(v_rank_only)
+	v_enabled = _core_and(v_bound, v_preload)
 	if coreTruthy(v_enabled) {
 	// empty
 	} else {
@@ -109986,6 +110664,7 @@ func _agent_run_actor_stages(args ...Value) (Value, error) {
 	if err := coreSet(v_state, "used_memories", v_used_memories); err != nil { return nil, err }
 	if err := coreSet(v_state, "used_skills", v_used_skills); err != nil { return nil, err }
 	if err := coreSet(v_state, "relevance_hints_for_turn", v_relevance_hints_for_turn); err != nil { return nil, err }
+	_core_map_delete(v_state, "decision_usage")
 	v_preset_memories = coreGet(v_values, "memories", v_empty_list)
 	{ v, err := _agent_merge_memory_results(v_loaded_memories, v_preset_memories); if err != nil { return nil, err }; v_loaded_memories = v }
 	if err := coreSet(v_state, "loaded_memories", v_loaded_memories); err != nil { return nil, err }
@@ -110297,6 +110976,11 @@ func _agent_run_actor_stages(args ...Value) (Value, error) {
 	// empty
 	}
 	v_run_executor = _core_not(v_distiller_is_respond)
+	if coreTruthy(v_run_executor) {
+		if _, err := _agent_rank_decision_hints(v_state, v_values, v_options); err != nil { return nil, err }
+	} else {
+	// empty
+	}
 	v_runtime_executor_enabled = _core_and(v_run_executor, v_runtime_enabled)
 	if coreTruthy(v_runtime_executor_enabled) {
 		v_exec_empty_map = Object()
@@ -118522,6 +119206,7 @@ func _flow_decision_checks(args ...Value) (Value, error) {
 	v_keys = coreAppend(v_keys, "on_progress")
 	v_keys = coreAppend(v_keys, "usageContext")
 	v_keys = coreAppend(v_keys, "usage_context")
+	v_keys = coreAppend(v_keys, "timeoutMs")
 	v_keys = coreAppend(v_keys, "traceContext")
 	v_keys = coreAppend(v_keys, "rateLimiter")
 	v_keys = coreAppend(v_keys, "tracer")
@@ -119545,116 +120230,6 @@ func _flow_rerank_insert(args ...Value) (Value, error) {
 	return v_next, nil
 }
 
-func _flow_rerank_batch(args ...Value) (Value, error) {
-	axirCoverageMark("_flow_rerank_batch")
-	var v_client Value
-	var v_query Value
-	var v_batch Value
-	var v_options Value
-	var v_limit Value
-	var v_ranked Value
-	var v_answer Value
-	var v_answered Value
-	var v_answers Value
-	var v_criteria Value
-	var v_evidence Value
-	var v_index Value
-	var v_item Value
-	var v_key Value
-	var v_keys Value
-	var v_passes Value
-	var v_positive Value
-	var v_prefix Value
-	var v_previews Value
-	var v_probability Value
-	var v_question Value
-	var v_row Value
-	var v_serialized Value
-	var v_status Value
-	var v_text Value
-	var v_under_ten Value
-	var v_value Value
-	if len(args) > 0 { v_client = args[0] }
-	_ = v_client
-	if len(args) > 1 { v_query = args[1] }
-	_ = v_query
-	if len(args) > 2 { v_batch = args[2] }
-	_ = v_batch
-	if len(args) > 3 { v_options = args[3] }
-	_ = v_options
-	if len(args) > 4 { v_limit = args[4] }
-	_ = v_limit
-	if len(args) > 5 { v_ranked = args[5] }
-	_ = v_ranked
-	_ = v_answer
-	_ = v_answered
-	_ = v_answers
-	_ = v_criteria
-	_ = v_evidence
-	_ = v_index
-	_ = v_item
-	_ = v_key
-	_ = v_keys
-	_ = v_passes
-	_ = v_positive
-	_ = v_prefix
-	_ = v_previews
-	_ = v_probability
-	_ = v_question
-	_ = v_row
-	_ = v_serialized
-	_ = v_status
-	_ = v_text
-	_ = v_under_ten
-	_ = v_value
-	v_criteria = Object()
-	v_previews = MutableArray()
-	v_keys = MutableArray()
-	v_index = 0
-	for _, v_item = range coreIter(v_batch) {
-		v_prefix = "row"
-		v_under_ten = _core_lt(v_index, 10)
-		if coreTruthy(v_under_ten) {
-			v_prefix = "row0"
-		} else {
-		// empty
-		}
-		v_key = _core_string_format("{}{}", v_prefix, v_index)
-		v_question = _core_string_format("Does candidate {} directly help answer or carry out the query?", v_index)
-		if err := coreSet(v_criteria, v_key, v_question); err != nil { return nil, err }
-		v_keys = coreAppend(v_keys, v_key)
-		v_row = Object()
-		v_text = coreGet(v_item, "text", nil)
-		if err := coreSet(v_row, "index", v_index); err != nil { return nil, err }
-		if err := coreSet(v_row, "text", v_text); err != nil { return nil, err }
-		v_previews = coreAppend(v_previews, v_row)
-		v_index = _core_add(v_index, 1)
-	}
-	v_evidence = Object()
-	if err := coreSet(v_evidence, "query", v_query); err != nil { return nil, err }
-	if err := coreSet(v_evidence, "candidates", v_previews); err != nil { return nil, err }
-	v_serialized = _core_json_stable_stringify(v_evidence)
-	{ v, err := _flow_public_decision_checks(v_client, v_serialized, v_criteria, v_options); if err != nil { return nil, err }; v_answers = v }
-	v_index = 0
-	for _, v_item = range coreIter(v_batch) {
-		v_key = _core_list_get(v_keys, v_index, nil)
-		v_answer = coreGet(v_answers, v_key, nil)
-		v_status = coreGet(v_answer, "status", nil)
-		v_answered = _core_eq(v_status, "answered")
-		v_value = coreGet(v_answer, "value", nil)
-		v_passes = _core_eq(v_value, true)
-		v_positive = _core_and(v_answered, v_passes)
-		if coreTruthy(v_positive) {
-			v_probability = coreGet(v_answer, "probability", nil)
-			{ v, err := _flow_rerank_insert(v_ranked, v_item, v_probability, v_limit); if err != nil { return nil, err }; v_ranked = v }
-		} else {
-		// empty
-		}
-		v_index = _core_add(v_index, 1)
-	}
-	return v_ranked, nil
-}
-
 func _flow_logical_execution_plan(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_logical_execution_plan")
 	var v_flow Value
@@ -119791,6 +120366,116 @@ func _flow_logical_execution_plan(args ...Value) (Value, error) {
 	v_projection = coreGet(v_flow, "returns", nil)
 	if err := coreSet(v_logical, "returns", v_projection); err != nil { return nil, err }
 	return v_logical, nil
+}
+
+func _flow_rerank_batch(args ...Value) (Value, error) {
+	axirCoverageMark("_flow_rerank_batch")
+	var v_client Value
+	var v_query Value
+	var v_batch Value
+	var v_options Value
+	var v_limit Value
+	var v_ranked Value
+	var v_answer Value
+	var v_answered Value
+	var v_answers Value
+	var v_criteria Value
+	var v_evidence Value
+	var v_index Value
+	var v_item Value
+	var v_key Value
+	var v_keys Value
+	var v_passes Value
+	var v_positive Value
+	var v_prefix Value
+	var v_previews Value
+	var v_probability Value
+	var v_question Value
+	var v_row Value
+	var v_serialized Value
+	var v_status Value
+	var v_text Value
+	var v_under_ten Value
+	var v_value Value
+	if len(args) > 0 { v_client = args[0] }
+	_ = v_client
+	if len(args) > 1 { v_query = args[1] }
+	_ = v_query
+	if len(args) > 2 { v_batch = args[2] }
+	_ = v_batch
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	if len(args) > 4 { v_limit = args[4] }
+	_ = v_limit
+	if len(args) > 5 { v_ranked = args[5] }
+	_ = v_ranked
+	_ = v_answer
+	_ = v_answered
+	_ = v_answers
+	_ = v_criteria
+	_ = v_evidence
+	_ = v_index
+	_ = v_item
+	_ = v_key
+	_ = v_keys
+	_ = v_passes
+	_ = v_positive
+	_ = v_prefix
+	_ = v_previews
+	_ = v_probability
+	_ = v_question
+	_ = v_row
+	_ = v_serialized
+	_ = v_status
+	_ = v_text
+	_ = v_under_ten
+	_ = v_value
+	v_criteria = Object()
+	v_previews = MutableArray()
+	v_keys = MutableArray()
+	v_index = 0
+	for _, v_item = range coreIter(v_batch) {
+		v_prefix = "row"
+		v_under_ten = _core_lt(v_index, 10)
+		if coreTruthy(v_under_ten) {
+			v_prefix = "row0"
+		} else {
+		// empty
+		}
+		v_key = _core_string_format("{}{}", v_prefix, v_index)
+		v_question = _core_string_format("Does candidate {} directly help answer or carry out the query?", v_index)
+		if err := coreSet(v_criteria, v_key, v_question); err != nil { return nil, err }
+		v_keys = coreAppend(v_keys, v_key)
+		v_row = Object()
+		v_text = coreGet(v_item, "text", nil)
+		if err := coreSet(v_row, "index", v_index); err != nil { return nil, err }
+		if err := coreSet(v_row, "text", v_text); err != nil { return nil, err }
+		v_previews = coreAppend(v_previews, v_row)
+		v_index = _core_add(v_index, 1)
+	}
+	v_evidence = Object()
+	if err := coreSet(v_evidence, "query", v_query); err != nil { return nil, err }
+	if err := coreSet(v_evidence, "candidates", v_previews); err != nil { return nil, err }
+	v_serialized = _core_json_stable_stringify(v_evidence)
+	{ v, err := _flow_public_decision_checks(v_client, v_serialized, v_criteria, v_options); if err != nil { return nil, err }; v_answers = v }
+	v_index = 0
+	for _, v_item = range coreIter(v_batch) {
+		v_key = _core_list_get(v_keys, v_index, nil)
+		v_answer = coreGet(v_answers, v_key, nil)
+		v_status = coreGet(v_answer, "status", nil)
+		v_answered = _core_eq(v_status, "answered")
+		v_value = coreGet(v_answer, "value", nil)
+		v_passes = _core_eq(v_value, true)
+		v_positive = _core_and(v_answered, v_passes)
+		if coreTruthy(v_positive) {
+			v_probability = coreGet(v_answer, "probability", nil)
+			{ v, err := _flow_rerank_insert(v_ranked, v_item, v_probability, v_limit); if err != nil { return nil, err }; v_ranked = v }
+		} else {
+		// empty
+		}
+		v_index = _core_add(v_index, 1)
+	}
+	return v_ranked, nil
 }
 
 func _flow_execution_fresh_agent(args ...Value) (Value, error) {
@@ -154592,8 +155277,15 @@ func conformanceAgentRequestStage(request map[string]Value) string {
 func runConformanceAgentForward(fixture map[string]Value) {
 	client := conformanceScriptSpeak(&conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array())), StreamEventValues: asSlice(coreGet(fixture, "stream_events", Array())), TranscribeResponses: asSlice(coreGet(fixture, "transcribe_responses", Array())), Features: asMap(coreGet(fixture, "features", Object()))}, fixture)
 	options := cloneMap(asMap(coreGet(fixture, "options", Object())))
+	var decisionClient *conformanceScriptedAI
 	if responses := coreGet(fixture, "decision_responses", nil); responses != nil {
-		options["decisionOptions"] = Object("ai", &conformanceScriptedAI{Responses: asSlice(responses), Features: asMap(coreGet(fixture, "features", Object()))})
+		mode := coreGet(fixture, "decision_mode", "preload")
+		features := cloneMap(asMap(coreGet(fixture, "features", Object())))
+		if mode == "rank" {
+			features["structured_outputs"] = true
+		}
+		decisionClient = &conformanceScriptedAI{Responses: asSlice(responses), Features: features}
+		options["decisionOptions"] = Object("ai", decisionClient, "mode", mode)
 	}
 	observerTranscript := MutableArray()
 	semanticObserversEnabled := coreGet(fixture, "expected_observer_transcript", nil) != nil
@@ -155024,7 +155716,10 @@ func runConformanceAgentForward(fixture map[string]Value) {
 	}
     expectedMCPCalls:=asMap(coreGet(fixture,"expected_mcp_calls",Object()));for _,key:=range orderedKeys(expectedMCPCalls){expected:=expectedMCPCalls[key];actual:=Array();for _,request:=range mcpTransports[key].Requests{if request["method"]=="tools/call"{params:=coreGet(request,"params",Object());actual=append(actual,Object("name",coreGet(params,"name",nil),"arguments",coreGet(params,"arguments",nil)))}};assertEqual(actual,expected,"delegated MCP calls "+key)}
 	conformanceAssertStageFirstRequests(fixture, client)
-    for _,raw:=range asSlice(coreGet(fixture,"expected_request_checks",Array())){check:=asMap(raw);request:=client.Requests[int(num(check["index"]))];text:=stableStringify(request);for _,value:=range asSlice(coreGet(check,"contains",Array())){if !strings.Contains(text,display(value)){panic("Child request missing "+display(value))}};for _,value:=range asSlice(coreGet(check,"not_contains",Array())){if strings.Contains(text,display(value)){panic("Child request exposed "+display(value))}};if coreTruthy(check["functions_absent"])&&coreTruthy(coreGet(request,"functions",nil)){panic("Agent runtime tools leaked into native functions")}}
+	if expected := fixture["expected_decision_requests"]; expected != nil {
+		assertEqual(len(decisionClient.Requests), expected, "advisory requests")
+	}
+    for _,raw:=range asSlice(coreGet(fixture,"expected_request_checks",Array())){check:=asMap(raw);requests:=client.Requests;if coreTruthy(check["decision"]){requests=decisionClient.Requests};request:=requests[int(num(check["index"]))];text:=stableStringify(request);for _,value:=range asSlice(coreGet(check,"contains",Array())){if !strings.Contains(text,display(value)){panic("Child request missing "+display(value))}};for _,value:=range asSlice(coreGet(check,"not_contains",Array())){if strings.Contains(text,display(value)){panic("Child request exposed "+display(value))}};if coreTruthy(check["functions_absent"])&&coreTruthy(coreGet(request,"functions",nil)){panic("Agent runtime tools leaked into native functions")}}
 	if expected := coreGet(fixture, "expected_request_contains", nil); expected != nil {
 		text := stableStringify(client.Requests)
 		for _, item := range asSlice(expected) {

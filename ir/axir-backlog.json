@@ -5040,7 +5040,7 @@
     },
     {
       "id": "axir-2026-12-15-rerank-agent-hints-with-an-optional-decision-model",
-      "status": "open",
+      "status": "done",
       "title": "Rerank agent hints with an optional decision model",
       "createdAt": "2026-12-15",
       "sourcePR": null,
@@ -5060,9 +5060,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "2d83c879ff61ee8a8880c2b85722ff88d66ae0a8",
+      "verification": "All five generated SDK release suites passed 2451 fixtures each. TS-derived tests verify advisory ranking, tool shortlist, private IDs and fallback. Python live return-policy example selected the correct policy and reported decision usage."
     },
     {
       "id": "axir-2026-12-15-score-decision-checks-for-routing-and-verified-escalation",

@@ -23,12 +23,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-15-rerank-agent-hints-with-an-optional-decision-model` [axagent] Rerank agent hints with an optional decision model
-  - Status: open
-  - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
-  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/actorLoop.ts`, `src/ax/agent/agentInternal/decisionRanking.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/initialization.ts`, `src/ax/agent/agentInternal/relevanceRanker.ts`
-  - Impact: Share one advisory decision model for catalog and namespace relevance, narrow tools inside shortlisted namespaces, count usage, preserve local fallback on timeout and propagate cancellation and denials.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-stream-axagent-through-the-shared-stage-graph` [axagent] Stream AxAgent through the shared stage graph
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
@@ -2010,6 +2004,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-29
   - Completed by: `working-tree`
   - Verification: `Five-SDK release verification and TypeScript-derived optimizer fixture preserving constructor model pins`
+- `axir-2026-12-15-rerank-agent-hints-with-an-optional-decision-model` [axagent] Rerank agent hints with an optional decision model
+  - Status: done
+  - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
+  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/actorLoop.ts`, `src/ax/agent/agentInternal/decisionRanking.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/initialization.ts`, `src/ax/agent/agentInternal/relevanceRanker.ts`
+  - Impact: Share one advisory decision model for catalog and namespace relevance, narrow tools inside shortlisted namespaces, count usage, preserve local fallback on timeout and propagate cancellation and denials.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-29
+  - Completed by: `2d83c879ff61ee8a8880c2b85722ff88d66ae0a8`
+  - Verification: `All five generated SDK release suites passed 2451 fixtures each. TS-derived tests verify advisory ranking, tool shortlist, private IDs and fallback. Python live return-policy example selected the correct policy and reported decision usage.`
 - `axir-2026-12-15-score-decision-checks-for-routing-and-verified-escalation` [axflow] Score decision checks for routing and verified escalation
   - Status: done
   - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
