@@ -4446,7 +4446,7 @@
     },
     {
       "id": "axir-2026-12-14-isolate-axflow-generator-state-and-bypass-result-caches-for-gepa",
-      "status": "open",
+      "status": "done",
       "title": "Isolate AxFlow generator state and bypass result caches for GEPA evaluations",
       "createdAt": "2026-12-14",
       "sourcePR": null,
@@ -4459,9 +4459,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "751d6084ddd9bef8dd50f0cf79bd90cd7cb0d313",
+      "verification": "AxIR release verification passed for Python, Go, Java, C++, and Rust with 2,426 fixtures per SDK. Shared regressions cover retained generator revisions and isolation, and validation and bootstrap bypass against a warm result cache. Conformance sync and generated package checks passed."
     },
     {
       "id": "axir-2026-12-14-keep-agent-turn-outcomes-consistent-across-session-retries",
