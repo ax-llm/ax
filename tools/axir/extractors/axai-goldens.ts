@@ -4997,7 +4997,128 @@ function portSpeechOutput(
   return ts;
 }
 
-// Generated SDKs use audio Chat Completions for default one-shot speech.
+// Compare the generated one-shot speech path against the real TypeScript
+// client with the same scripted Realtime session.
+for (const [name, request, status, apiURL] of [
+  [
+    'openai-realtime-speak-default-wav',
+    { text: 'Hello', voice: { id: 'voice_1' }, speed: 1.25 },
+    'completed',
+  ],
+  [
+    'openai-realtime-speak-pcm',
+    { text: 'Hello', format: 'pcm' },
+    'completed',
+    'http://speech.example.test/openai/v1/',
+  ],
+  ['openai-realtime-speak-incomplete', { text: 'Hello' }, 'incomplete'],
+] as const) {
+  const events = [
+    { type: 'response.output_audio.delta', delta: 'AQI=' },
+    { type: 'response.output_audio.delta', delta: 'AwQ=' },
+    { type: 'response.output_audio_transcript.done', transcript: 'Hello' },
+    { type: 'response.done', response: { status } },
+  ];
+  const sent: Record<string, Json>[] = [];
+  let url = '';
+  class SpeechFixtureWebSocket {
+    private readonly handlers = new Map<
+      string,
+      (event: { data?: string }) => void
+    >();
+
+    constructor(target: string) {
+      url = target;
+      queueMicrotask(() => this.handlers.get('open')?.({}));
+    }
+
+    on(type: string, handler: (event: { data?: string }) => void) {
+      this.handlers.set(type, handler);
+    }
+
+    addEventListener(
+      type: string,
+      handler: (event: { data?: string }) => void
+    ) {
+      this.on(type, handler);
+    }
+
+    send(frame: string) {
+      const record = JSON.parse(frame) as Record<string, Json>;
+      sent.push(record);
+      const inbound =
+        record.type === 'session.update'
+          ? [{ type: 'session.updated' }]
+          : record.type === 'response.create'
+            ? events
+            : [];
+      queueMicrotask(() => {
+        for (const event of inbound) {
+          this.handlers.get('message')?.({ data: JSON.stringify(event) });
+        }
+      });
+    }
+
+    close() {
+      this.handlers.get('close')?.({});
+    }
+  }
+  const client = new AxAIOpenAI({ apiKey: 'key', apiURL });
+  let output: Json | undefined;
+  let error: string | undefined;
+  try {
+    output = (await client.speak(request, {
+      webSocket: SpeechFixtureWebSocket as never,
+    })) as unknown as Json;
+  } catch (cause) {
+    error = (cause as Error).message;
+  }
+  if (
+    status === 'completed' ? !output : !error?.includes('response incomplete')
+  ) {
+    throw new Error(
+      `${name}: unexpected TypeScript Realtime speech result ${error ?? 'success'}`
+    );
+  }
+  const expectedUrl = apiURL
+    ? 'ws://speech.example.test/openai/v1/realtime?model=gpt-realtime-2.1-mini'
+    : 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini';
+  if (url !== expectedUrl) {
+    throw new Error(
+      `${name}: unexpected TypeScript Realtime speech URL ${url}`
+    );
+  }
+  if (apiURL) {
+    writeFixture('openai-realtime-speech-custom-base-url', {
+      kind: 'ai_realtime',
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      service_options: { base_url: apiURL },
+      expected_ws_url: url,
+    });
+  }
+  const setup = sent[0]?.session as Record<string, Json>;
+  writeFixture(name, {
+    kind: 'ai_speak',
+    provider: 'openai',
+    request,
+    realtime_events: [{ type: 'session.updated' }, ...events],
+    expected_realtime_setup: {
+      type: 'session.update',
+      session: {
+        model: setup.model,
+        audio: { output: (setup.audio as Record<string, Json>).output },
+      },
+    },
+    expected_realtime_input: sent[1]!,
+    expected_transport_request_count: 0,
+    ...(output
+      ? { expected_output: output }
+      : { expected_error_contains: 'response incomplete' }),
+  });
+}
+
+// The generated Responses SDK retains its one-shot audio Chat Completions route.
 writeFixture('responses-speak', {
   kind: 'ai_speak',
   provider: 'openai-responses',

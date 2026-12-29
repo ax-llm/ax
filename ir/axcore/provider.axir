@@ -4195,6 +4195,30 @@ module @ax.provider version "0.1" {
     }
   }
 
+  op ax.provider.semantic @provider_realtime_base_override {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    type signature = "(json) -> string"
+    body @entry(%options: json) {
+      %api_url = core.get %options["api_url"]
+      %api_url = core.get %options["apiURL"] default %api_url
+      %base = core.get %options["base_url"] default %api_url
+      %base = core.get %options["baseUrl"] default %base
+      %configured = core.call intrinsic.truthy(%base)
+      core.if %configured {} else { core.return "" }
+      %trailing_slash = core.call intrinsic.string.ends_with(%base, "/")
+      core.if %trailing_slash {
+        %length = core.call intrinsic.len(%base)
+        %end = core.call intrinsic.add(%length, -1)
+        %base = core.call intrinsic.string.slice(%base, 0, %end)
+      }
+      %base = core.call intrinsic.string.replace(%base, "https://", "wss://")
+      %base = core.call intrinsic.string.replace(%base, "http://", "ws://")
+      core.return %base
+    }
+  }
+
   op ax.provider.semantic @provider_realtime_ws_url {
     attr core_kind = "func"
     attr effect = "throws"
@@ -4218,20 +4242,9 @@ module @ax.provider version "0.1" {
       }
       %is_meta = core.call intrinsic.eq(%grammar, "meta_asr_realtime")
       core.if %is_meta {
-        %api_url = core.get %options["api_url"]
-        %api_url = core.get %options["apiURL"] default %api_url
-        %base_override = core.get %options["base_url"] default %api_url
-        %base_override = core.get %options["baseUrl"] default %base_override
+        %base_override = core.call @provider_realtime_base_override(%options)
         %has_override = core.call intrinsic.truthy(%base_override)
         core.if %has_override {
-          %trailing_slash = core.call intrinsic.string.ends_with(%base_override, "/")
-          core.if %trailing_slash {
-            %base_length = core.call intrinsic.len(%base_override)
-            %base_end = core.call intrinsic.add(%base_length, -1)
-            %base_override = core.call intrinsic.string.slice(%base_override, 0, %base_end)
-          }
-          %base_override = core.call intrinsic.string.replace(%base_override, "https://", "wss://")
-          %base_override = core.call intrinsic.string.replace(%base_override, "http://", "ws://")
           %base = core.call intrinsic.string.format("{}/asr/realtime", %base_override)
         }
         %session_snake = core.get %options["session_id"]
@@ -4245,9 +4258,25 @@ module @ax.provider version "0.1" {
         core.set %out["headers"] = %headers
         core.return %out
       }
-      %openai_url = core.call intrinsic.string.format("{}?model={}", %base, %model)
+      %provider = core.call @provider_normalize_profile(%profile)
+      %is_openai = core.call intrinsic.eq(%provider, "openai")
+      %is_responses = core.call intrinsic.eq(%provider, "openai-responses")
+      %uses_openai_base = core.call intrinsic.or(%is_openai, %is_responses)
+      core.if %uses_openai_base {
+        %base_override = core.call @provider_realtime_base_override(%options)
+        %has_override = core.call intrinsic.truthy(%base_override)
+        core.if %has_override {
+          %base = core.call intrinsic.string.format("{}/realtime", %base_override)
+        }
+      }
+      %encoded_model = core.call intrinsic.url.encode_component(%model)
+      %openai_url = core.call intrinsic.string.format("{}?model={}", %base, %encoded_model)
       %auth = core.call intrinsic.string.format("Bearer {}", %api_key)
       core.set %headers["Authorization"] = %auth
+      core.if %uses_openai_base {
+        %configured_headers = core.get %options["headers"]
+        %headers = core.call @provider_merge_headers(%headers, %configured_headers)
+      }
       core.set %out["url"] = %openai_url
       core.set %out["headers"] = %headers
       core.return %out
@@ -4598,6 +4627,8 @@ module @ax.provider version "0.1" {
       %request_output_audio = core.get %request_audio["output"]
       %request_voice = core.get %request_output_audio["voice"] default %default_voice
       %voice_id = core.get %request_voice["id"] default %request_voice
+      %speech = core.get %request["_ax_realtime_speech"] default false
+      core.if %speech { %voice_id = core.let %request_voice }
       %output_rate = core.get %request_output_audio["sampleRate"]
       %output_rate_snake = core.get %request_output_audio["sample_rate"] default %output_rate
       %default_output_rate = core.get %output_audio_descriptor["sampleRate"] default 24000
@@ -4638,6 +4669,9 @@ module @ax.provider version "0.1" {
       core.set %output_format["rate"] = %output_sample_rate
       core.set %output["format"] = %output_format
       core.set %output["voice"] = %voice_id
+      %speed = core.get %request_output_audio["speed"]
+      %has_speech_speed = core.call intrinsic.is_not_none(%speed)
+      core.if %has_speech_speed { core.set %output["speed"] = %speed }
       core.set %audio["output"] = %output
       core.set %session["audio"] = %audio
       %instructions = core.call @realtime_request_system_instruction_impl(%request)
@@ -6768,6 +6802,12 @@ module @ax.provider version "0.1" {
       %provider_id = core.call @provider_normalize_profile(%profile)
       %operation = core.call @provider_resolve_speak_operation(%provider_id, %request, null)
       %dialect = core.get %operation["dialect"] default "openai-speech"
+      %is_realtime_speech = core.call intrinsic.eq(%dialect, "openai-realtime-speech")
+      core.if %is_realtime_speech {
+        %model = core.get %operation["defaultModel"]
+        %realtime_request = core.call @openai_realtime_speech_request(%request, %model)
+        core.return %realtime_request
+      }
       %is_audio_chat = core.call intrinsic.eq(%dialect, "openai-audio-chat-speech")
       core.if %is_audio_chat {
         %chat_payload = core.call @openai_build_audio_chat_speech_request(%request)
@@ -6811,6 +6851,22 @@ module @ax.provider version "0.1" {
       %is_openai = core.call intrinsic.or(%is_chat, %is_responses)
       core.if %is_openai {
         %model = core.get %request["model"] default "gpt-audio-1.5"
+        core.if %is_chat {
+          %selected = core.call @openai_realtime_speech_model(%request)
+          %model = core.let %selected
+          %realtime_family = core.call intrinsic.string.starts_with(%model, "gpt-realtime-")
+          %realtime_base = core.call intrinsic.eq(%model, "gpt-realtime")
+          %realtime = core.call intrinsic.or(%realtime_family, %realtime_base)
+          %transcribe = core.call intrinsic.eq(%model, "gpt-realtime-whisper")
+          %output = core.call intrinsic.not(%transcribe)
+          %realtime_speech = core.call intrinsic.and(%realtime, %output)
+          core.if %realtime_speech {
+            %session = core.map
+            core.set %session["dialect"] = "openai-realtime-speech"
+            core.set %session["defaultModel"] = %model
+            core.return %session
+          }
+        }
         %is_base_audio = core.call intrinsic.eq(%model, "gpt-audio")
         %is_audio_family = core.call intrinsic.string.starts_with(%model, "gpt-audio-")
         %use_audio_chat = core.call intrinsic.or(%is_base_audio, %is_audio_family)
@@ -6834,7 +6890,7 @@ module @ax.provider version "0.1" {
     body @entry(%request: json) {
       %payload = core.map
       %model = core.get %request["model"] default "gpt-audio-1.5"
-      %format = core.get %request["format"] default "mp3"
+      %format = core.call @openai_chat_speech_format(%request)
       %is_pcm = core.call intrinsic.eq(%format, "pcm")
       core.if %is_pcm {
         %format = core.let "pcm16"
@@ -7224,6 +7280,10 @@ module @ax.provider version "0.1" {
       }
       %transcript = core.call @speech_request_text_impl(%request)
       %format = core.get %request["format"] default "mp3"
+      %operation = core.call @provider_resolve_speak_operation(%profile, %request, null)
+      %resolved = core.get %operation["dialect"]
+      %chat = core.call intrinsic.eq(%resolved, "openai-audio-chat-speech")
+      core.if %chat { %format = core.call @openai_chat_speech_format(%request) }
       %choices = core.get %raw["choices"]
       %choice = core.call intrinsic.list.get(%choices, 0, null)
       %message = core.get %choice["message"]
@@ -9394,6 +9454,20 @@ module @ax.provider version "0.1" {
         core.set %fallback["remote_session_id"] = %session
         core.set %fallback["remote_id"] = %session
       }
+      %speech = core.get %state["_ax_realtime_speech"] default false
+      core.if %speech {
+        %status = core.get %state["speech_status"] default "disconnected"
+        core.set %fallback["_ax_realtime_speech_status"] = %status
+        %transcript = core.get %state["speech_transcript"]
+        %has_transcript = core.call intrinsic.is_not_none(%transcript)
+        core.if %has_transcript {
+          %results = core.get %fallback["results"]
+          %first = core.call intrinsic.list.get(%results, 0, null)
+          %audio = core.get %first["audio"]
+          %has_audio = core.call intrinsic.is_not_none(%audio)
+          core.if %has_audio { core.set %audio["transcript"] = %transcript }
+        }
+      }
       core.return %fallback
     }
   }
@@ -9429,6 +9503,24 @@ module @ax.provider version "0.1" {
     type signature = "(json, json, string, string) -> AxChatResponse throws"
     body @entry(%event: json, %state: json, %ai_name: string, %model: string) {
       %type = core.get %event["type"]
+      %speech = core.get %state["_ax_realtime_speech"] default false
+      core.if %speech {
+        %finished = core.call intrinsic.eq(%type, "response.done")
+        %completed = core.call intrinsic.eq(%type, "response.completed")
+        %terminal = core.call intrinsic.or(%finished, %completed)
+        core.if %terminal {
+          %response = core.get %event["response"]
+          %status = core.get %response["status"] default "completed"
+          core.set %state["speech_status"] = %status
+        }
+        %audio_done = core.call intrinsic.eq(%type, "response.output_audio_transcript.done")
+        %legacy_done = core.call intrinsic.eq(%type, "response.audio_transcript.done")
+        %transcript_done = core.call intrinsic.or(%audio_done, %legacy_done)
+        core.if %transcript_done {
+          %transcript = core.get %event["transcript"]
+          core.set %state["speech_transcript"] = %transcript
+        }
+      }
       %is_error_event = core.call intrinsic.contains(%type, "error")
       core.if %is_error_event {
         %empty_error_payload = core.map

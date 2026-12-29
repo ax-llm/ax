@@ -3676,20 +3676,39 @@ impl OpenAICompatibleClient {
     }
 
     pub fn speak(&mut self, request: Value) -> AxResult<Value> {
+        self.speak_with_realtime_transport(request, None)
+    }
+
+    fn speak_with_realtime_transport(&mut self, request: Value, transport: Option<RealtimeTransport>) -> AxResult<Value> {
         let profile = self.profile.clone();
-        check_execution("speak", &self.options, json!({"provider":profile,"model":request.get("model")}))?;
-        let body = core_value_to_json(&provider_build_speak_request(&[
-            CoreValue::from(profile.as_str()),
-            core_value_from_json(&request),
-        ])?);
-        // Some speak endpoints (e.g. OpenAI /audio/speech) return RAW binary audio
-        // rather than JSON. The operation descriptor flags this with `response:
-        // "binary"`; when set, the HTTP layer base64-encodes the response bytes.
         let speak_descriptor = core_value_to_json(&provider_resolve_speak_operation(&[
             CoreValue::from(profile.as_str()),
             core_value_from_json(&request),
             core_value_from_json(&self.options),
         ])?);
+        let model = request.get("model").or_else(|| speak_descriptor.get("defaultModel"));
+        check_execution("speak", &self.options, json!({"provider":profile,"model":model}))?;
+        let body = core_value_to_json(&provider_build_speak_request(&[
+            CoreValue::from(profile.as_str()),
+            core_value_from_json(&request),
+        ])?);
+        if speak_descriptor["dialect"] == "openai-realtime-speech" {
+            let result = self.realtime_chat(body, transport);
+            if let Some(token) = current_cancellation_token() { token.throw_if_cancelled()?; }
+            let response = result?;
+            let mut result = core_value_to_json(&_openai_realtime_speech_result(&[
+                core_value_from_json(&response), core_value_from_json(&request),
+            ])?);
+            if result["format"] == "wav" {
+                let pcm = decode_base64(result["data"].as_str().unwrap_or_default());
+                let header = _openai_realtime_wav_header(&[CoreValue::Num(pcm.len() as f64)])?;
+                let mut audio = core_iter(&header)?.into_iter().map(|byte| core_number_arg(&[byte], 0).map(|value| value as u8)).collect::<AxResult<Vec<_>>>()?;
+                audio.extend(pcm);
+                result["data"] = Value::String(encode_base64(&audio));
+            }
+            return Ok(result);
+        }
+        // Binary endpoints return audio bytes that the HTTP transport base64 encodes.
         let binary = speak_descriptor.get("response").and_then(Value::as_str) == Some("binary");
         let path = if profile == "google-gemini" {
             let model = string_at(&request, "model")
@@ -3835,6 +3854,8 @@ impl OpenAICompatibleClient {
     /// response (transcript concatenated, audio chunks base64-joined). Pass a
     /// ScriptedRealtimeTransport to exercise the loop offline without a socket.
     pub fn realtime_chat(&self, request: Value, transport: Option<RealtimeTransport>) -> AxResult<Value> {
+        let cancellation = current_cancellation_token();
+        if let Some(token) = &cancellation { token.throw_if_cancelled()?; }
         let model = request
             .get("model")
             .and_then(|m| m.as_str())
@@ -3844,18 +3865,27 @@ impl OpenAICompatibleClient {
         let inputs = self.realtime_audio_input(request.clone())?;
         let mut transport = match transport {
             Some(transport) => transport,
-            None => self.open_realtime_transport(&model)?,
+            None => self.open_realtime_transport_for(&model, request["_ax_realtime_speech"] == true)?,
         };
-        transport.send(&setup)?;
+        #[cfg(feature = "realtime")]
+        let _subscription = match (&transport, &cancellation) {
+            (RealtimeTransport::Live(socket), Some(token)) => Some(socket.subscribe_cancellation(token)?),
+            _ => None,
+        };
+        let sending = transport.send(&setup);
+        if let Some(token) = &cancellation { token.throw_if_cancelled()?; }
+        sending?;
         let mut input_sent = false;
         let mut audio_pump: Option<MetaAudioPump> = None;
         let mut events: Vec<Value> = Vec::new();
-        let state = core_value_from_json(&json!({"partial_mode": setup.get("partialMode")}));
+        let state = core_value_from_json(&json!({"partial_mode": setup.get("partialMode"), "_ax_realtime_speech": request.get("_ax_realtime_speech")}));
         loop {
-            let event = match match audio_pump.as_mut() {
-                Some(pump) => pump.recv(&mut transport)?,
-                None => transport.recv()?,
-            } {
+            let received = match audio_pump.as_mut() {
+                Some(pump) => pump.recv(&mut transport),
+                None => transport.recv(),
+            };
+            if let Some(token) = &cancellation { token.throw_if_cancelled()?; }
+            let event = match received? {
                 Some(event) => event,
                 None => break,
             };
@@ -4025,14 +4055,27 @@ impl OpenAICompatibleClient {
     }
 
     fn open_realtime_transport(&self, model: &str) -> AxResult<RealtimeTransport> {
+        self.open_realtime_transport_for(model, false)
+    }
+
+    fn open_realtime_transport_for(&self, model: &str, speech: bool) -> AxResult<RealtimeTransport> {
         #[cfg(feature = "realtime")]
         {
-            let (url, headers) = self.realtime_ws_target(model);
+            let (url, mut headers) = self.realtime_ws_target(model);
+            if let Some(provider) = self.credential_provider.as_ref().filter(|_| speech) {
+                let fresh = provider.credentials(&AxCredentialRequest {
+                    profile: self.profile.clone(), operation: "speak".to_string(), method: "GET".to_string(), url: url.clone(),
+                })?;
+                for (key, value) in fresh {
+                    headers.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&key));
+                    headers.push((key, value));
+                }
+            }
             Ok(RealtimeTransport::Live(WsRealtimeTransport::connect(&url, headers)?))
         }
         #[cfg(not(feature = "realtime"))]
         {
-            let _ = model;
+            let _ = (model, speech);
             Err(AxError::runtime(
                 "realtime audio requires building with --features realtime, or pass a transport",
             ))
@@ -4468,6 +4511,16 @@ impl WsRealtimeTransport {
         set_timeout(self.socket.get_ref(), Some(Duration::from_secs(30)))?;
         result
     }
+    fn subscribe_cancellation(&self, token: &AxCancellationToken) -> AxResult<AxCancellationSubscription> {
+        let socket = match self.socket.get_ref() {
+            tungstenite::stream::MaybeTlsStream::Plain(tcp) => tcp,
+            tungstenite::stream::MaybeTlsStream::Rustls(tls) => &tls.sock,
+            _ => return Err(AxError::runtime("unsupported realtime TLS stream")),
+        };
+        let socket = socket.try_clone().map_err(|error| AxError::runtime(error.to_string()))?;
+        Ok(token.subscribe(move || { let _ = socket.shutdown(std::net::Shutdown::Both); }))
+    }
+
     fn connect(url: &str, headers: Vec<(String, String)>) -> AxResult<Self> {
         use tungstenite::client::IntoClientRequest;
         let mut request = url
@@ -21309,7 +21362,22 @@ fn run_ai_transcribe_fixture(fixture: &Value) -> AxResult<()> {
 fn run_ai_speak_fixture(fixture: &Value) -> AxResult<()> {
     let (mut client, requests, credential_requests) = fixture_client(fixture)?;
     let request = fixture.get("request").cloned().unwrap_or_else(|| json!({}));
-    let output = client.speak(request)?;
+    let logged = Arc::new(Mutex::new(Vec::new()));
+    let socket = fixture.get("realtime_events").and_then(Value::as_array).map(|inbound| {
+        let mut transport = ScriptedRealtimeTransport::new(inbound.clone());
+        transport.live_session_log = Some(logged.clone());
+        RealtimeTransport::Scripted(transport)
+    });
+    let result = client.speak_with_realtime_transport(request, socket);
+    if fixture.get("expected_error_contains").is_some() {
+        return expect_validation_result(result.map(|_| ()), fixture);
+    }
+    let output = result?;
+    if fixture.get("realtime_events").is_some() {
+        let sent = logged.lock().unwrap();
+        expect_json_subset("Realtime speech setup", &sent[0], &fixture["expected_realtime_setup"])?;
+        expect_json_subset("Realtime speech input", &sent[1], &fixture["expected_realtime_input"])?;
+    }
     if let Some(expected) = fixture.get("expected_output") {
         expect_json_equal("ai speak output", &output, expected)?;
     }

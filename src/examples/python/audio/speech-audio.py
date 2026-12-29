@@ -11,19 +11,20 @@
 import base64
 import json
 import os
-from pathlib import Path
 
-from axllm import OpenAIResponsesClient
+from axllm import ai
 
 
 api_key = os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_APIKEY")
 if not api_key:
     raise SystemExit("Set OPENAI_API_KEY or OPENAI_APIKEY to run this example.")
 
-client = OpenAIResponsesClient(
-    api_key=api_key,
-    model=os.getenv("AX_OPENAI_AUDIO_MODEL", "gpt-4o-mini-tts"),
-    model_config={"temperature": 0},
-)
-speech = client.speak({"text": "Ax turns LLM prompts into typed programs.", "voice": "alloy", "format": "mp3"})
-print(json.dumps({"format": speech.get("format"), "transcript": speech.get("transcript"), "audioBytesBase64": len(speech.get("data") or "")}, indent=2, sort_keys=True))
+# Install axllm[realtime] for the default OpenAI text-to-speech transport.
+client = ai("openai", api_key=api_key)
+speech = client.speak({"text": "Ax turns LLM prompts into typed programs."})
+print(json.dumps({
+    "format": speech["format"],
+    "sampleRate": speech["sampleRate"],
+    "transcript": speech.get("transcript"),
+    "audioBytes": len(base64.b64decode(speech["data"])),
+}, indent=2))

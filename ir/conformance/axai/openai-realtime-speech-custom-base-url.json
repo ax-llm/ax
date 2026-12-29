@@ -1,0 +1,10 @@
+{
+  "expected_ws_url": "ws://speech.example.test/openai/v1/realtime?model=gpt-realtime-2.1-mini",
+  "kind": "ai_realtime",
+  "model": "gpt-realtime-2.1-mini",
+  "name": "openai-realtime-speech-custom-base-url",
+  "provider": "openai",
+  "service_options": {
+    "base_url": "http://speech.example.test/openai/v1/"
+  }
+}

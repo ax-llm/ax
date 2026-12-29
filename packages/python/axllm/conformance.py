@@ -4672,7 +4672,23 @@ def _run_ai_transcribe(fixture):
 
 def _run_ai_speak(fixture):
     client, transport = _openai_fixture_client(fixture)
-    result = client.speak(fixture.get("request") or {}, fixture.get("options"))
+    options = dict(fixture.get("options") or {})
+    socket = None
+    if "realtime_events" in fixture:
+        socket = ScriptedRealtimeTransport(fixture["realtime_events"])
+        options["_realtime_transport"] = socket
+    try:
+        result = client.speak(fixture.get("request") or {}, options)
+    except Exception as exc:
+        if not fixture.get("expected_error_contains"):
+            raise
+        _assert_expected_error(exc, fixture)
+        return
+    if fixture.get("expected_error_contains"):
+        raise FixtureError("expected speech request to fail")
+    if socket is not None:
+        _assert_subset(socket.sent[0], fixture["expected_realtime_setup"], "Realtime speech setup")
+        _assert_subset(socket.sent[1], fixture["expected_realtime_input"], "Realtime speech input")
     if "expected_output" in fixture:
         _assert_equal(result, fixture["expected_output"], "ai speak output")
     _assert_transport_request(fixture, transport)

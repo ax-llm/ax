@@ -23,12 +23,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
-  - Status: open
-  - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
-  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
-  - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+No entries.
 
 ## Done
 
@@ -2025,6 +2020,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-29
   - Completed by: `11988180ccc50eddf5a63f5a79041411bfc1d7f1`
   - Verification: `All five generated SDK release suites passed with 2453 fixtures each. TypeScript-derived cases verify direct executor skip, guarded distiller skip, preserved context and an aborted responder when streaming stops early. Live Python streaming reported each stage and completed with a cited answer. Website link and quality checks passed.`
+- `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
+  - Status: done
+  - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
+  - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-29
+  - Completed by: `897abcfe1dbd74d074d71a8ef598006b5807da48`
+  - Verification: `Initial five-SDK release verification passed 2,456 conformance fixtures and package consumers. All five SDKs synthesized valid 24 kHz WAVs in live OpenAI calls. Active cancellation was verified in every SDK. The added TypeScript-derived URL fixture and a local Go WebSocket smoke test cover custom OpenAI endpoints. Package freshness, conformance sync, and website checks passed.`
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: done
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`

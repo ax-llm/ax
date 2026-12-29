@@ -5116,7 +5116,7 @@
     },
     {
       "id": "axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate",
-      "status": "open",
+      "status": "done",
       "title": "Use OpenAI Realtime for default speech synthesis across generated SDKs",
       "createdAt": "2026-12-15",
       "sourcePR": null,
@@ -5132,9 +5132,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "897abcfe1dbd74d074d71a8ef598006b5807da48",
+      "verification": "Initial five-SDK release verification passed 2,456 conformance fixtures and package consumers. All five SDKs synthesized valid 24 kHz WAVs in live OpenAI calls. Active cancellation was verified in every SDK. The added TypeScript-derived URL fixture and a local Go WebSocket smoke test cover custom OpenAI endpoints. Package freshness, conformance sync, and website checks passed."
     },
     {
       "id": "axir-2026-12-18-gemini-live-interactions",

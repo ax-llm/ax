@@ -18,6 +18,7 @@ module @ax.root version "0.1" {
   import @ax.dates from "dates.axir"
   import @ax.stream from "stream.axir"
   import @ax.provider from "provider.axir"
+  import @ax.openai_realtime_speech from "openai_realtime_speech.axir"
   import @ax.typesafe from "typesafe.axir"
   import @ax.decisions from "decisions.axir"
   import @ax.google_decisions from "google_decisions.axir"

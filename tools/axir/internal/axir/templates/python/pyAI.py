@@ -1046,6 +1046,9 @@ class _WebSocketRealtimeTransport:
             raw = raw.decode("utf-8")
         return json.loads(raw)
 
+    def abort(self) -> None:
+        self._ws.abort()
+
     def close(self) -> None:
         try:
             if self._persistent:
@@ -1919,6 +1922,16 @@ class ProviderOperationClient(AxBaseAI):
         model = request.get("model") or descriptor.get("defaultModel") or self.model
         _check_execution("speak", merged_options, provider=self.name, model=str(model))
         payload = provider_build_speak_request(self.profile, request)
+        if descriptor.get("dialect") == "openai-realtime-speech":
+            transport = merged_options.get("_realtime_transport")
+            response = self.realtime_chat(payload, merged_options, transport=transport)
+            _check_cancelled(options)
+            result = _openai_realtime_speech_result(response, request)
+            if result["format"] == "wav":
+                pcm = base64.b64decode(result["data"], validate=True)
+                header = bytes(int(octet) for octet in _openai_realtime_wav_header(len(pcm)))
+                result["data"] = base64.b64encode(header + pcm).decode()
+            return result
         body_key = "data" if descriptor.get("body") == "multipart" else "json"
         binary_response = descriptor.get("response") == "binary"
         raw = self._request_json(self._operation_path("speak", model, descriptor), payload, stream=False, body_key=body_key, binary_response=binary_response, method=str(descriptor.get("method") or "POST").upper(), operation="speak", cancellation=cancellation, error_options=merged_options)
@@ -1986,6 +1999,7 @@ class ProviderOperationClient(AxBaseAI):
         Core-built session setup + input events, fold the inbound event stream
         through the shared realtime codec, and return the final response. Pass a
         ScriptedRealtimeTransport to exercise the loop offline without a socket."""
+        cancellation = _check_cancelled(options)
         model = request.get("model") or self.model
         setup = self.realtime_audio_setup(request, options)
         inputs = provider_build_realtime_audio_input(self.profile, request)
@@ -1995,10 +2009,18 @@ class ProviderOperationClient(AxBaseAI):
             setup = provider_apply_realtime_credentials(setup, fresh)
         own_transport = transport is None
         if transport is None:
-            url, headers = self._realtime_ws_target(model, self._merged_options(options))
-            transport = _WebSocketRealtimeTransport(url, headers, self.timeout)
+            merged = self._merged_options(options)
+            url, headers = self._realtime_ws_target(
+                model, merged, "speak" if request.get("_ax_realtime_speech") else None
+            )
+            timeout = merged.get("timeoutMs", merged.get("timeout_ms"))
+            seconds = timeout / 1000 if timeout is not None else self.timeout
+            transport = _WebSocketRealtimeTransport(url, headers, seconds)
+        unsubscribe = None
+        if cancellation is not None:
+            unsubscribe = cancellation.subscribe(getattr(transport, "abort", transport.close))
         events: list[dict[str, Any]] = []
-        state: dict[str, Any] = {"partial_mode": setup.get("partialMode")}
+        state: dict[str, Any] = {"partial_mode": setup.get("partialMode"), "_ax_realtime_speech": request.get("_ax_realtime_speech", False)}
         stopped = threading.Event()
         end_stream_sent = threading.Event()
         sender = None
@@ -2034,6 +2056,8 @@ class ProviderOperationClient(AxBaseAI):
             input_sent = False
             while True:
                 event = transport.recv()
+                if cancellation is not None:
+                    cancellation.throw_if_cancelled()
                 if event is None:
                     break
                 if event.get("type") == "error":
@@ -2057,8 +2081,14 @@ class ProviderOperationClient(AxBaseAI):
                 yield normalized
                 if _realtime_event_is_done(event):
                     break
+        except Exception:
+            if cancellation is not None:
+                cancellation.throw_if_cancelled()
+            raise
         finally:
             stopped.set()
+            if unsubscribe is not None:
+                unsubscribe()
             if own_transport:
                 transport.close()
             if sender is not None:
@@ -2108,13 +2138,17 @@ class ProviderOperationClient(AxBaseAI):
         final = provider_finalize_realtime_response(self.profile, state, {"results": [merged], "remote_id": response_id, "model_usage": model_usage})
         yield provider_realtime_terminal_response(final) if terminal_delta else final
 
-    def _realtime_ws_target(self, model: str | None, options: dict[str, Any] | None = None):
+    def _realtime_ws_target(self, model: str | None, options: dict[str, Any] | None = None, operation: str | None = None):
         # Grammar-specific URL + auth construction lives in Core so the client
         # stays provider-agnostic.
         target_options = {"base_url": self.base_url, **(options or {})}
         target = provider_realtime_ws_url(self.profile, str(model or ""), self.api_key or "", target_options)
-        headers = [f"{key}: {value}" for key, value in (target.get("headers") or {}).items()]
-        return target.get("url", ""), headers
+        url = target.get("url", "")
+        headers = target.get("headers") or {}
+        if operation and self.credential_provider:
+            fresh = self.credential_provider({"profile": self.profile, "operation": operation, "method": "GET", "url": url})
+            headers = provider_merge_headers(headers, fresh)
+        return url, [f"{key}: {value}" for key, value in headers.items()]
 
     def _operation_path(self, operation: str, model: str | None = None, descriptor=None, payload=None):
         descriptor = descriptor or (self.descriptor.get("operations") or {}).get(operation) or provider_operation_descriptor(self.profile, operation)

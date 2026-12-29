@@ -1,0 +1,61 @@
+{
+  "expected_error_contains": "response incomplete",
+  "expected_realtime_input": {
+    "item": {
+      "content": [
+        {
+          "text": "Read the following text aloud exactly as written.\n\nHello",
+          "type": "input_text"
+        }
+      ],
+      "role": "user",
+      "type": "message"
+    },
+    "type": "conversation.item.create"
+  },
+  "expected_realtime_setup": {
+    "session": {
+      "audio": {
+        "output": {
+          "format": {
+            "rate": 24000,
+            "type": "audio/pcm"
+          },
+          "voice": "alloy"
+        }
+      },
+      "model": "gpt-realtime-2.1-mini"
+    },
+    "type": "session.update"
+  },
+  "expected_transport_request_count": 0,
+  "kind": "ai_speak",
+  "name": "openai-realtime-speak-incomplete",
+  "provider": "openai",
+  "realtime_events": [
+    {
+      "type": "session.updated"
+    },
+    {
+      "delta": "AQI=",
+      "type": "response.output_audio.delta"
+    },
+    {
+      "delta": "AwQ=",
+      "type": "response.output_audio.delta"
+    },
+    {
+      "transcript": "Hello",
+      "type": "response.output_audio_transcript.done"
+    },
+    {
+      "response": {
+        "status": "incomplete"
+      },
+      "type": "response.done"
+    }
+  ],
+  "request": {
+    "text": "Hello"
+  }
+}
