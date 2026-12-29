@@ -4514,6 +4514,75 @@ static void run_program_contract(Value fixture) {
 }
 
 static void run_flow(Value fixture) {
+  if (display(Core::get(fixture, "operation")) == "execution_search") {
+    std::vector<std::unique_ptr<AxGen>> programs;
+    std::vector<std::unique_ptr<AxFlow>> flows;
+    std::vector<std::unique_ptr<AxAgent>> agents;
+    AxFlow program = build_flow(fixture, programs, flows, agents);
+    ConformanceScriptedAI client(Core::get(fixture, "responses"));
+    Value bindings = Core::map_merge(Value::object(), Core::get(fixture, "execution_search"));
+    if (Core::truthy(Core::get(fixture, "search_features"))) {
+      Core::set(bindings, "features", flow_callback([](Value input) {
+        const auto question = display(Core::get(input, "question"));
+        return object({{"length", question.find("short") == 0 ? 1 : question.find("long") == 0 ? 9 : 100}});
+      }));
+    }
+    Value guard = Core::get(bindings, "escalation");
+    if (!guard.is_null()) {
+      Core::set(guard, "accept", flow_callback([](Value row) {
+        return display(Core::get(Core::get(row, "output"), "answer")) == "correct";
+      }));
+      Core::set(bindings, "escalation", guard);
+    }
+    Value options = Core::map_merge(Value::object(), bindings);
+    Core::set(options, "metric", flow_callback([](Value row) {
+      return display(Core::get(Core::get(row, "output"), "answer")) == "correct" ? 1 : 0;
+    }));
+    Core::set(options, "price", flow_callback([](Value report) {
+      for (auto event : Core::iter(Core::get(report, "events"))) {
+        const auto path = display(Core::get(event, "path"));
+        if (display(Core::get(event, "route")) == "candidate" || path == "root/fused" || path == "root/first") return 1;
+      }
+      return 2;
+    }));
+    Value result = program.optimize_execution(client, options);
+    assert_subset(result, Core::get(fixture, "expected_search"), "execution search");
+    Value input = Core::get(fixture, "apply_input");
+    if (!input.is_null()) {
+      Value saved = Core::json_parse_strict(Core::json_stable_stringify(Core::get(result, "plan")));
+      assert_equal(program.get_logical_execution_plan(display(Core::get(bindings, "revision"))),
+          Core::get(saved, "logical"), "logical plan");
+      Value call = object({{"model", "scripted-chat"}, {"executionPlan", saved}, {"executionBindings", bindings}});
+      Value expected_deltas = Core::get(fixture, "expected_deltas");
+      if (!expected_deltas.is_null()) {
+        assert_equal(program.streaming_forward(client, input, call), expected_deltas, "guarded execution stream");
+      } else {
+        assert_equal(program.forward(client, input, call), Core::get(fixture, "expected_output"), "saved execution plan");
+      }
+      Core::set(bindings, "revision", "changed");
+      try {
+        program.forward(client, input, object({{"executionPlan", saved}, {"executionBindings", bindings}}));
+        throw AxError("fixture", "execution plan accepted a stale revision");
+      } catch (const AxError& error) {
+        if (std::string(error.what()).find("version, revision or graph mismatch") == std::string::npos) throw;
+      }
+    } else if (!Core::get(result, "plan").is_null()) {
+      throw AxError("fixture", "execution search returned a rejected plan");
+    }
+    Value models = Value::array();
+    for (const auto& request : client.requests) Core::append(models, Core::get(request, "model"));
+    assert_equal(models, Core::get(fixture, "expected_request_models"), "execution models");
+    Value excluded = Core::get(fixture, "expected_request_excludes");
+    if (!excluded.is_null()) {
+      for (const auto& index : Core::iter(Core::get(excluded, "indices"))) {
+        const auto& request = client.requests.at(std::stoul(display(index)));
+        if (stringify(request).find(display(Core::get(excluded, "text"))) != std::string::npos) {
+          throw AxError("fixture", "optional input leaked into a rewritten request");
+        }
+      }
+    }
+    return;
+  }
   if (display(Core::get(fixture, "operation")) == "compare_models") {
     std::vector<std::unique_ptr<AxGen>> programs;
     std::vector<std::unique_ptr<AxFlow>> flows;

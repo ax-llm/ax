@@ -2341,9 +2341,25 @@ Value Core::flow_child_report(Value program) {
   auto* flow = dynamic_cast<AxFlow*>(stage);
   return flow ? flow->get_last_run_report() : Value();
 }
+Value Core::flow_nested_state(Value program) {
+  auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
+  auto* flow = dynamic_cast<AxFlow*>(stage);
+  return flow ? flow->value() : Value();
+}
 Value Core::flow_now() {
   auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
   return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+}
+Value Core::flow_forward_rewrite(Value owner, Value client, Value values, Value options, Value specs) {
+  std::vector<std::unique_ptr<AxGen>> programs;
+  Value nodes = Value::array();
+  for (const auto& spec : Core::iter(specs)) {
+    programs.push_back(std::make_unique<AxGen>(Core::parse_signature(Core::get(spec, "signature"))));
+    Value node = Core::map_merge(Value::object(), spec);
+    Core::set(node, "program", Core::agent_stage_ref(*programs.back()));
+    Core::append(nodes, node);
+  }
+  return _flow_execution_synthetic_forward(owner, client, values, options, nodes);
 }
 Value Core::flow_run_prepared_node(Value flow, Value prepared, Value client, Value state) {
   auto program = get(prepared, "program");
@@ -9192,6 +9208,12 @@ AxFlow& AxFlow::returns_node(std::string name) {
 Value AxFlow::get_signature() const { return Core::_flow_contract(state_); }
 Value AxFlow::compare_models(AIClient& client, Value options) {
   return Core::_flow_compare_models(state_, Core::client_ref(client), std::move(options));
+}
+Value AxFlow::get_logical_execution_plan(const std::string& revision) const {
+  return Core::_flow_logical_execution_plan(state_, revision);
+}
+Value AxFlow::optimize_execution(AIClient& client, Value options) {
+  return Core::_flow_optimize_execution(state_, Core::client_ref(client), std::move(options));
 }
 Value AxFlow::get_last_run_report() const { return Core::get(state_, "last_run_report"); }
 

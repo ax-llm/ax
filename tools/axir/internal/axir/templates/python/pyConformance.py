@@ -2115,6 +2115,55 @@ def _assert_flow_control_events(fixture, control_events, node_events):
 
 
 def _run_flow(fixture):
+    if fixture.get("operation") == "execution_search":
+        program = _build_flow(fixture)
+        client = ConformanceScriptedAI(fixture["responses"])
+        bindings = dict(fixture["execution_search"])
+        if fixture.get("search_features"):
+            def features(value):
+                question = value["question"]
+                return {"length": 1 if question.startswith("short") else 9 if question.startswith("long") else 100}
+            bindings["features"] = features
+        if "escalation" in bindings:
+            bindings["escalation"] = {
+                **bindings["escalation"],
+                "accept": lambda row: row["output"]["answer"] == "correct",
+            }
+        options = {
+            **bindings,
+            "metric": lambda row: int(row["output"]["answer"] == "correct"),
+            "price": lambda report: 1 if any(event.get("route") == "candidate" or event.get("path") in {"root/fused", "root/first"} for event in report["events"]) else 2,
+        }
+        result = program.optimize_execution(client, options)
+        _assert_subset(result, fixture["expected_search"], "execution search")
+        if "apply_input" in fixture:
+            saved = json.loads(json.dumps(result["plan"]))
+            _assert_equal(program.get_logical_execution_plan(options["revision"]), saved["logical"], "logical plan")
+            call = {"model": "scripted-chat", "executionPlan": saved, "executionBindings": bindings}
+            if "expected_deltas" in fixture:
+                deltas = list(program.streaming_forward(client, fixture["apply_input"], call))
+                _assert_equal(deltas, fixture["expected_deltas"], "guarded execution stream")
+            else:
+                output = program.forward(client, fixture["apply_input"], call)
+                _assert_equal(output, fixture["expected_output"], "saved execution plan")
+            call["executionBindings"] = {**call["executionBindings"], "revision": "changed"}
+            try:
+                program.forward(client, fixture["apply_input"], call)
+            except Exception as error:
+                if "version, revision or graph mismatch" not in str(error):
+                    raise
+            else:
+                raise FixtureError("execution plan accepted a stale revision")
+        elif "plan" in result:
+            raise FixtureError("execution search returned a rejected plan")
+        models = [request.get("model") for request in client.requests]
+        _assert_equal(models, fixture["expected_request_models"], "execution models")
+        if "expected_request_excludes" in fixture:
+            excluded = fixture["expected_request_excludes"]
+            for index in excluded["indices"]:
+                if excluded["text"] in json.dumps(client.requests[index]):
+                    raise FixtureError("optional input leaked into a rewritten request")
+        return
     if fixture.get("operation") == "compare_models":
         client = ConformanceScriptedAI(fixture["responses"])
         comparisons = ax_compare_flow_models(

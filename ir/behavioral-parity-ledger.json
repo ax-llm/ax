@@ -476,6 +476,32 @@
       "state": "Shared fixtures check projected fields, node progress and run status, stable item IDs, terminal deltas, values carried into a loop iteration, model scoring and replayed route labels."
     },
     {
+      "capability": "flow.execution_plans",
+      "summary": "AxFlow measures versioned execution plans within a budget, validates a winner against separate examples, and rebinds persisted plans to the current graph and named model choices. Feature routing and replay-safe escalation retain the original as the fallback.",
+      "ir_ops": [
+        "@flow_logical_execution_plan",
+        "@flow_run_execution_plan",
+        "@flow_optimize_execution",
+        "@flow_select_execution",
+        "@flow_execution_fit_router",
+        "@flow_execution_rewrite_specs",
+        "@flow_execution_synthetic_forward"
+      ],
+      "fixtures": [
+        "axflow/execution-search-saved-plan.json",
+        "axflow/execution-search-rejects-held-out-regression.json",
+        "axflow/execution-search-learned-router.json",
+        "axflow/execution-search-guarded-stream.json",
+        "axflow/execution-search-fused-workflow.json",
+        "axflow/execution-search-split-outputs.json",
+        "axflow/execution-search-omit-optional.json"
+      ],
+      "gate": "Cross-target conformance",
+      "verified_targets": ["go", "rust", "cpp", "python", "java"],
+      "pending_targets": [],
+      "state": "The fixtures check actual model requests, stale revision rejection, held-out quality rejection, numeric routing and out-of-range fallback, one guarded retry with no leaked delta, fusion, disjoint split outputs, and omission of optional data from rewritten requests."
+    },
+    {
       "capability": "ai.stream.incremental_provider_delivery",
       "summary": "Generated provider transports decode SSE incrementally and expose a closeable target-native event stream through direct providers, provider routers, multi-service routers, and balancers. The decoder preserves UTF-8 across arbitrary byte boundaries, ignores only literal non-data fields, folds multiline data, accepts CRLF/CR/LF and an initial BOM, recognizes [DONE], and accepts a final complete event at EOF. Buffered custom transports remain valid. Retry and failover stop after delivery; cancellation and terminal states close the upstream response; usage and completion telemetry finalize only after full consumption.",
       "ir_ops": [

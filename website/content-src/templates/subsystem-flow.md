@@ -169,6 +169,21 @@ Use separate, labeled `{ input, expected }` examples for search and validation. 
 
 Inspect `result.trials`, `result.training` and `result.validation` before deployment. Store `result.plan` as JSON and bind it to trusted services locally. Update `revision` when models, callback behavior, tools or guards change. Treat signature descriptions and routing metadata as application data.
 
+### Save a plan in Python, Go, Java, C++ or Rust
+
+Give Ax a workflow, two model choices, and examples with answers you can check.
+Ax tries the choices within a budget and checks the best candidate on separate
+examples. If it recommends a plan, save that plan as JSON. Pass it to a later
+run with the same model names and workflow revision.
+
+Run the invoice currency example in [Python](/python/examples/flows/#save-an-axflow-execution-plan),
+[Go](/go/examples/flows/#save-an-axflow-execution-plan),
+[Java](/java/examples/flows/#save-an-axflow-execution-plan),
+[C++](/cpp/examples/flows/#save-an-axflow-execution-plan), or
+[Rust](/rust/examples/flows/#save-an-axflow-execution-plan). It searches for a
+model that gets the answers right with fewer tokens. When the search keeps
+the original, the example runs the original workflow.
+
 ### Apply the same search to an agent
 
 The TypeScript agent runs its distiller, executor and responder through AxFlow for both `forward()` and `streamingForward()`. Streamed answers arrive from the responder. A direct answer marks the executor as skipped. Both modes support `onProgress` and `onRun`.

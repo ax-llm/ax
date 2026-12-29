@@ -14,10 +14,14 @@ import {
   axCompareFlowModels,
   axFlowPolicy,
 } from '../../../src/ax/flow/evaluation.js';
+import { axApplyExecutionPlan } from '../../../src/ax/flow/executionPlan.js';
 import { AxFlowExecutionPlanner } from '../../../src/ax/flow/executionPlanner.js';
 import { executeFlowSteps } from '../../../src/ax/flow/executor.js';
 import { flow } from '../../../src/ax/flow/flow.js';
-import { axSelectExecution } from '../../../src/ax/flow/optimization.js';
+import {
+  axOptimizeExecution,
+  axSelectExecution,
+} from '../../../src/ax/flow/optimization.js';
 import { createFlowStep, toPlanStep } from '../../../src/ax/flow/steps.js';
 import { AxAIServiceResponseError } from '../../../src/ax/util/apicall.js';
 
@@ -2567,6 +2571,266 @@ const writePublicRuntimeFixtures = async () => {
   });
 };
 
+const writeExecutionSearchFixtures = async () => {
+  const signature = 'question:string -> answer:string';
+  const bindings = { question: 'question' };
+  const program = flow({ signature })
+    .node('reply', signature)
+    .executeFields('reply', bindings)
+    .returnsNode('reply');
+  const constraints = {
+    minQuality: 1,
+    maxQualityRegression: 0,
+    requiredPaths: ['root/reply'],
+  };
+  const features = (input: { question: string }) => ({
+    length: input.question.startsWith('short')
+      ? 1
+      : input.question.startsWith('long')
+        ? 9
+        : 100,
+  });
+  const metric = (output: { answer: string }) =>
+    Number(output.answer === 'correct');
+  for (const variant of [
+    'saved-plan',
+    'rejects-held-out-regression',
+    'learned-router',
+    'guarded-stream',
+    'fused-workflow',
+    'split-outputs',
+    'omit-optional',
+  ]) {
+    const learning = variant === 'learned-router';
+    const guarded = variant === 'guarded-stream';
+    const rejected = variant === 'rejects-held-out-regression';
+    const fused = variant === 'fused-workflow';
+    const split = variant === 'split-outputs';
+    const reduced = variant === 'omit-optional';
+    const absentNote = 'Private optional note';
+    const extractionSignature = 'question:string -> summary:string';
+    const replySignature = 'context:json -> answer:string';
+    const splitSignature = 'question:string -> ready:boolean, answer:string';
+    const reducedSignature = 'question:string, notes?:string -> answer:string';
+    const publicSignature = split
+      ? splitSignature
+      : reduced
+        ? reducedSignature
+        : signature;
+    const fields = reduced ? { ...bindings, notes: 'notes' } : bindings;
+    const linear = flow({ signature })
+      .node('prepare', extractionSignature)
+      .executeFields('prepare', bindings)
+      .node('reply', replySignature)
+      .executeFields('reply', { context: 'prepareResult' })
+      .returnsNode('reply');
+    const original = fused
+      ? linear
+      : split || reduced
+        ? flow({ signature: publicSignature, autoParallel: false })
+            .node('reply', publicSignature)
+            .executeFields('reply', fields)
+            .returnsNode('reply')
+        : program;
+    const rewrites = fused
+      ? { fuse: true }
+      : split
+        ? { split: true }
+        : reduced
+          ? { omitOptional: ['notes'] }
+          : undefined;
+    const replies: { content: string }[] = [];
+    const requestModels: string[] = [];
+    const scripted = (name: string) =>
+      new AxMockAIService({
+        name,
+        features: { functions: false, streaming: false },
+        chatResponse: async (request) => {
+          const prompt = JSON.stringify(request.chatPrompt);
+          const fails =
+            name === 'small-model' &&
+            ((rejected && prompt.includes('held-out')) ||
+              (learning && prompt.includes('long')) ||
+              (guarded && prompt.includes('production')));
+          const system = String(request.chatPrompt[0]?.content);
+          const extracts =
+            fused &&
+            system.includes('Summary (wire key') &&
+            !system.includes('Answer (wire key');
+          const hasReady = system.includes('Ready (wire key');
+          const hasAnswer = system.includes('Answer (wire key');
+          const content = split
+            ? [hasReady && 'Ready: true', hasAnswer && 'Answer: correct']
+                .filter(Boolean)
+                .join('\n')
+            : reduced && prompt.includes(absentNote)
+              ? 'Answer: wrong'
+              : extracts
+                ? 'Summary: extracted'
+                : fails
+                  ? 'Answer: wrong'
+                  : 'Answer: correct';
+          replies.push({ content });
+          requestModels.push(name);
+          return { results: [{ index: 0, content }] };
+        },
+      });
+    const primary = scripted('scripted-chat');
+    const candidate = scripted('small-model');
+    const examples = (
+      learning ? ['short training', 'long training'] : ['training']
+    ).map((question) => ({
+      input: { question, ...(reduced ? { notes: absentNote } : {}) },
+      id: question,
+    }));
+    const validationExamples = (
+      learning ? ['short held-out', 'long held-out'] : ['held-out']
+    ).map((question) => ({
+      input: { question, ...(reduced ? { notes: absentNote } : {}) },
+      id: question,
+    }));
+    const config = {
+      revision: 'answer-v1',
+      replaySafe: true as const,
+      objective: 'cost' as const,
+      constraints: rewrites
+        ? { minQuality: 1, maxQualityRegression: 0 }
+        : constraints,
+      budget: { maxEvaluations: learning ? 8 : guarded ? 6 : 4 },
+      examples,
+      validationExamples,
+      ...(learning ? { minLeafSize: 1 } : {}),
+    };
+    const runtimeBindings = {
+      revision: config.revision,
+      models: rewrites ? {} : { small: candidate },
+      rewrites,
+      ...(learning ? { features } : {}),
+      ...(guarded
+        ? {
+            escalation: {
+              replaySafe: true as const,
+              accept: (
+                _input: { question: string },
+                output: { answer: string }
+              ) => output.answer === 'correct',
+            },
+          }
+        : {}),
+    };
+    const result = await axOptimizeExecution(original, {
+      ...config,
+      ...runtimeBindings,
+      ai: primary,
+      metric,
+      price: (report) =>
+        report.events.some(
+          (event) =>
+            event.route === 'candidate' ||
+            event.path === 'root/fused' ||
+            event.path === 'root/first'
+        )
+          ? 1
+          : 2,
+    });
+    const applyInput = {
+      question: 'production',
+      ...(reduced ? { notes: absentNote } : {}),
+    };
+    const applied = result.plan
+      ? axApplyExecutionPlan(original, result.plan, runtimeBindings)
+      : undefined;
+    const deltas = [];
+    if (guarded && applied) {
+      for await (const delta of applied.streamingForward(primary, applyInput)) {
+        deltas.push(delta);
+      }
+    }
+    const output =
+      applied && !guarded
+        ? await applied.forward(primary, applyInput)
+        : undefined;
+    const expectedSearch = {
+      status: result.status,
+      evaluations: result.evaluations,
+      validationReason: result.validationReason,
+      training: {
+        baseline: { cost: result.training.baseline.cost },
+        selected: { cost: result.training.selected?.cost },
+      },
+      validation: {
+        baseline: { quality: result.validation?.baseline.quality },
+        selected: { quality: result.validation?.selected?.quality },
+      },
+      ...(result.plan
+        ? {
+            plan: {
+              version: result.plan.version,
+              physical: result.plan.physical,
+            },
+          }
+        : {}),
+    };
+    const name = `execution-search-${variant}`;
+    writeFixture(flowDir, `${name}.json`, {
+      kind: 'flow',
+      name,
+      operation: 'execution_search',
+      flow_options: {
+        signature: publicSignature,
+        ...(split || reduced ? { autoParallel: false } : {}),
+      },
+      steps: fused
+        ? [
+            {
+              name: 'prepare',
+              signature: extractionSignature,
+              options: { bindings },
+            },
+            {
+              name: 'reply',
+              signature: replySignature,
+              options: { bindings: { context: 'prepareResult' } },
+            },
+          ]
+        : [
+            {
+              name: 'reply',
+              signature: publicSignature,
+              options: { bindings: fields },
+            },
+          ],
+      returns_node: 'reply',
+      execution_search: {
+        ...config,
+        forwardOptions: { model: 'scripted-chat' },
+        models: rewrites ? {} : { small: 'small-model' },
+        rewrites,
+        ...(guarded ? { escalation: { replaySafe: true } } : {}),
+      },
+      search_features: learning,
+      responses: replies,
+      expected_search: expectedSearch,
+      expected_request_models: requestModels,
+      ...(reduced
+        ? {
+            expected_request_excludes: { indices: [1, 3, 4], text: absentNote },
+          }
+        : {}),
+      ...(applied ? { apply_input: applyInput } : {}),
+      ...(output ? { expected_output: output } : {}),
+      ...(guarded ? { expected_deltas: deltas } : {}),
+      source: {
+        ...source(name, { result: expectedSearch, output, deltas }),
+        reference: [
+          'src/ax/flow/executionPlan.ts',
+          'src/ax/flow/optimization.ts',
+        ],
+      },
+    });
+  }
+};
+
 writeProgramFixtures();
 writePlanFixtures();
 await runSimpleForward();
@@ -2580,5 +2844,6 @@ writeMermaidFixtures();
 await writeNodeControlPathFixtures();
 await writeMermaidForwardFixtures();
 await writePublicRuntimeFixtures();
+await writeExecutionSearchFixtures();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

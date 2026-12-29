@@ -37,6 +37,7 @@ from .gen import (
     _core_axgen_cache_read,
     _core_axgen_cache_write,
     _core_crypto_sha256_hex,
+    _core_exception_is_aborted,
     _core_exception_message,
     _core_eq,
     _core_gte,
@@ -95,6 +96,7 @@ from .agent import (
     _core_agent_stage_streaming_forward,
     _core_agent_stage_traces,
     _core_agent_stage_usage,
+    _core_sorted_strings,
     _optimization_component,
 )
 from .mcp import resolve_execution_context
@@ -430,6 +432,14 @@ class AxFlow(AxProgram):
 
     def get_plan(self):
         return _flow_plan(self.state)
+
+    def get_logical_execution_plan(self, revision: str):
+        """Describe the workflow and its public contract for a saved execution plan."""
+        return _flow_logical_execution_plan(self.state, revision)
+
+    def optimize_execution(self, client: AIClient, options: dict[str, Any]):
+        """Search named model assignments with a budget and independent validation."""
+        return _flow_optimize_execution(self.state, client, options)
 
     def get_traces(self):
         return list(self.state.get("traces") or [])
@@ -779,8 +789,17 @@ def _core_flow_child_report(program):
     return program.state.get("last_run_report") if isinstance(program, AxFlow) else None
 
 
+def _core_flow_nested_state(program):
+    return program.state if isinstance(program, AxFlow) else None
+
+
 def _core_flow_now():
     return time.monotonic_ns() // 1_000_000
+
+
+def _core_flow_forward_rewrite(owner, client, values, options, specs):
+    nodes = [{**spec, "program": ax(spec["signature"])} for spec in specs]
+    return _flow_execution_synthetic_forward(owner, client, values, options, nodes)
 
 
 def _core_flow_run_prepared_node(flow, prepared, client, state):
