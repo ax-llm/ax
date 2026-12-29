@@ -23,12 +23,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po` [axflow] Port AxFlow public contracts, run reporting, list execution and policy evaluation
-  - Status: open
-  - Source commit: `working-tree`
-  - TS paths: `src/ax/flow/`
-  - Impact: Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-bind-versioned-axflow-execution-plans-and-search-eligible-routes` [axflow] Bind versioned AxFlow execution plans and search eligible routes
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
@@ -1922,6 +1916,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-28
   - Completed by: `1cd5a5a253605a5247193b5e728947d3216e0a98`
   - Verification: `Five focused OpenAI stream error fixtures passed in Go, Python, Java, Rust and C++. The TypeScript stream error suite, conformance sync and generated package freshness checks passed.`
+- `axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po` [axflow] Port AxFlow public contracts, run reporting, list execution and policy evaluation
+  - Status: done
+  - Source commit: `working-tree`
+  - TS paths: `src/ax/flow/`
+  - Impact: Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-29
+  - Completed by: `5cdc7d38d6b61321e66981eb0e9b142d05c8b1dc`
+  - Verification: `AxIR release verification passed for Python, Go, Java, C++, and Rust, with 2,435 conformance fixtures per SDK. Nine TypeScript-derived regressions cover contracts, run reports, ordered list execution, terminal deltas, Mermaid carry, policy replay, and held-out model comparisons. All five public examples also passed with OpenAI.`
 - `axir-2026-12-14-preserve-agent-evidence-and-signal-incomplete-executor-runs` [axagent] Preserve agent evidence and signal incomplete executor runs
   - Status: done
   - Source commit: `a02f66fe6779a94320032537f09ed0b543815b3a`

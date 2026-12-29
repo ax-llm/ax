@@ -4544,7 +4544,7 @@
     },
     {
       "id": "axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po",
-      "status": "open",
+      "status": "done",
       "title": "Port AxFlow public contracts, run reporting, list execution and policy evaluation",
       "createdAt": "2026-12-14",
       "sourcePR": null,
@@ -4557,9 +4557,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "5cdc7d38d6b61321e66981eb0e9b142d05c8b1dc",
+      "verification": "AxIR release verification passed for Python, Go, Java, C++, and Rust, with 2,435 conformance fixtures per SDK. Nine TypeScript-derived regressions cover contracts, run reports, ordered list execution, terminal deltas, Mermaid carry, policy replay, and held-out model comparisons. All five public examples also passed with OpenAI."
     },
     {
       "id": "axir-2026-12-14-preserve-agent-evidence-and-signal-incomplete-executor-runs",
