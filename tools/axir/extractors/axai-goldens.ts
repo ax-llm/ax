@@ -4999,25 +4999,19 @@ function portSpeechOutput(
 
 // Compare the generated one-shot speech path against the real TypeScript
 // client with the same scripted Realtime session.
-for (const [name, provider, request, status] of [
+for (const [name, request, status, apiURL] of [
   [
     'openai-realtime-speak-default-wav',
-    'openai',
     { text: 'Hello', voice: { id: 'voice_1' }, speed: 1.25 },
     'completed',
   ],
   [
     'openai-realtime-speak-pcm',
-    'openai',
     { text: 'Hello', format: 'pcm' },
     'completed',
+    'http://speech.example.test/openai/v1/',
   ],
-  [
-    'openai-realtime-speak-incomplete',
-    'openai',
-    { text: 'Hello' },
-    'incomplete',
-  ],
+  ['openai-realtime-speak-incomplete', { text: 'Hello' }, 'incomplete'],
 ] as const) {
   const events = [
     { type: 'response.output_audio.delta', delta: 'AQI=' },
@@ -5069,10 +5063,7 @@ for (const [name, provider, request, status] of [
       this.handlers.get('close')?.({});
     }
   }
-  const client =
-    provider === 'openai'
-      ? new AxAIOpenAI({ apiKey: 'key' })
-      : new AxAIOpenAIResponses({ apiKey: 'key' });
+  const client = new AxAIOpenAI({ apiKey: 'key', apiURL });
   let output: Json | undefined;
   let error: string | undefined;
   try {
@@ -5089,15 +5080,27 @@ for (const [name, provider, request, status] of [
       `${name}: unexpected TypeScript Realtime speech result ${error ?? 'success'}`
     );
   }
-  if (url !== 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini') {
+  const expectedUrl = apiURL
+    ? 'ws://speech.example.test/openai/v1/realtime?model=gpt-realtime-2.1-mini'
+    : 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini';
+  if (url !== expectedUrl) {
     throw new Error(
       `${name}: unexpected TypeScript Realtime speech URL ${url}`
     );
   }
+  if (apiURL) {
+    writeFixture('openai-realtime-speech-custom-base-url', {
+      kind: 'ai_realtime',
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      service_options: { base_url: apiURL },
+      expected_ws_url: url,
+    });
+  }
   const setup = sent[0]?.session as Record<string, Json>;
   writeFixture(name, {
     kind: 'ai_speak',
-    provider,
+    provider: 'openai',
     request,
     realtime_events: [{ type: 'session.updated' }, ...events],
     expected_realtime_setup: {

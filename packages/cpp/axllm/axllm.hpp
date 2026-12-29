@@ -940,6 +940,7 @@ struct Core {
   static Value _gemini_live_session_usage(Value state, Value usage, Value cumulative);
   static Value gemini_live_session_receive(Value state, Value event);
   static Value _provider_realtime_audio_descriptor(Value profile);
+  static Value _provider_realtime_base_override(Value options);
   static Value provider_realtime_ws_url(Value profile, Value model, Value api_key, Value options);
   static Value provider_apply_realtime_credentials(Value setup, Value headers);
   static Value provider_should_use_realtime(Value profile, Value model, Value request, Value options);

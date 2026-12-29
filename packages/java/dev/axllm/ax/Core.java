@@ -17091,6 +17091,30 @@ final class Core {
     return operation;
   }
 
+  static Object _provider_realtime_base_override(Object options) {
+    axirCoverageMark("_provider_realtime_base_override");
+    Object api_url = Core.get(options, "api_url", null);
+    api_url = Core.get(options, "apiURL", api_url);
+    Object base = Core.get(options, "base_url", api_url);
+    base = Core.get(options, "baseUrl", base);
+    Object configured = Core.truthyValue(base);
+    if (Core.truthy(configured)) {
+      // empty
+    }
+    if (!Core.truthy(configured)) {
+      return "";
+    }
+    Object trailing_slash = Core.stringEndsWith(base, "/");
+    if (Core.truthy(trailing_slash)) {
+      Object length = Core.len(base);
+      Object end = Core.add(length, -1);
+      base = Core.stringSlice(base, 0, end);
+    }
+    base = Core.stringReplace(base, "https://", "wss://");
+    base = Core.stringReplace(base, "http://", "ws://");
+    return base;
+  }
+
   static Object provider_realtime_ws_url(Object profile, Object model, Object api_key, Object options) {
     axirCoverageMark("provider_realtime_ws_url");
     Object descriptor = Core._provider_realtime_audio_descriptor(profile);
@@ -17108,20 +17132,9 @@ final class Core {
     }
     Object is_meta = Core.eq(grammar, "meta_asr_realtime");
     if (Core.truthy(is_meta)) {
-      Object api_url = Core.get(options, "api_url", null);
-      api_url = Core.get(options, "apiURL", api_url);
-      Object base_override = Core.get(options, "base_url", api_url);
-      base_override = Core.get(options, "baseUrl", base_override);
+      Object base_override = Core._provider_realtime_base_override(options);
       Object has_override = Core.truthyValue(base_override);
       if (Core.truthy(has_override)) {
-        Object trailing_slash = Core.stringEndsWith(base_override, "/");
-        if (Core.truthy(trailing_slash)) {
-          Object base_length = Core.len(base_override);
-          Object base_end = Core.add(base_length, -1);
-          base_override = Core.stringSlice(base_override, 0, base_end);
-        }
-        base_override = Core.stringReplace(base_override, "https://", "wss://");
-        base_override = Core.stringReplace(base_override, "http://", "ws://");
         base = Core.stringFormat("{}/asr/realtime", base_override);
       }
       Object session_snake = Core.get(options, "session_id", null);
@@ -17135,7 +17148,19 @@ final class Core {
       Core.set(out, "headers", headers);
       return out;
     }
-    Object openai_url = Core.stringFormat("{}?model={}", base, model);
+    Object provider = Core.provider_normalize_profile(profile);
+    Object is_openai = Core.eq(provider, "openai");
+    Object is_responses = Core.eq(provider, "openai-responses");
+    Object uses_openai_base = Core.or(is_openai, is_responses);
+    if (Core.truthy(uses_openai_base)) {
+      Object base_override = Core._provider_realtime_base_override(options);
+      Object has_override = Core.truthyValue(base_override);
+      if (Core.truthy(has_override)) {
+        base = Core.stringFormat("{}/realtime", base_override);
+      }
+    }
+    Object encoded_model = Core.urlEncodeComponent(model);
+    Object openai_url = Core.stringFormat("{}?model={}", base, encoded_model);
     Object auth = Core.stringFormat("Bearer {}", api_key);
     Core.set(headers, "Authorization", auth);
     Core.set(out, "url", openai_url);

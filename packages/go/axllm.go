@@ -34479,20 +34479,58 @@ func _provider_realtime_audio_descriptor(args ...Value) (Value, error) {
 	return v_operation, nil
 }
 
+func _provider_realtime_base_override(args ...Value) (Value, error) {
+	axirCoverageMark("_provider_realtime_base_override")
+	var v_options Value
+	var v_api_url Value
+	var v_base Value
+	var v_configured Value
+	var v_end Value
+	var v_length Value
+	var v_trailing_slash Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	_ = v_api_url
+	_ = v_base
+	_ = v_configured
+	_ = v_end
+	_ = v_length
+	_ = v_trailing_slash
+	v_api_url = coreGet(v_options, "api_url", nil)
+	v_api_url = coreGet(v_options, "apiURL", v_api_url)
+	v_base = coreGet(v_options, "base_url", v_api_url)
+	v_base = coreGet(v_options, "baseUrl", v_base)
+	v_configured = _core_truthy(v_base)
+	if coreTruthy(v_configured) {
+	// empty
+	} else {
+		return "", nil
+	}
+	v_trailing_slash = _core_string_ends_with(v_base, "/")
+	if coreTruthy(v_trailing_slash) {
+		v_length = _core_len(v_base)
+		v_end = _core_add(v_length, -1)
+		v_base = _core_string_slice(v_base, 0, v_end)
+	} else {
+	// empty
+	}
+	v_base = _core_string_replace(v_base, "https://", "wss://")
+	v_base = _core_string_replace(v_base, "http://", "ws://")
+	return v_base, nil
+}
+
 func provider_realtime_ws_url(args ...Value) (Value, error) {
 	axirCoverageMark("provider_realtime_ws_url")
 	var v_profile Value
 	var v_model Value
 	var v_api_key Value
 	var v_options Value
-	var v_api_url Value
 	var v_auth Value
 	var v_base Value
-	var v_base_end Value
-	var v_base_length Value
 	var v_base_override Value
 	var v_descriptor Value
 	var v_encoded_key Value
+	var v_encoded_model Value
 	var v_gemini_url Value
 	var v_grammar Value
 	var v_has_override Value
@@ -34500,12 +34538,15 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	var v_headers Value
 	var v_is_gemini Value
 	var v_is_meta Value
+	var v_is_openai Value
+	var v_is_responses Value
 	var v_meta_url Value
 	var v_openai_url Value
 	var v_out Value
+	var v_provider Value
 	var v_session Value
 	var v_session_snake Value
-	var v_trailing_slash Value
+	var v_uses_openai_base Value
 	if len(args) > 0 { v_profile = args[0] }
 	_ = v_profile
 	if len(args) > 1 { v_model = args[1] }
@@ -34514,14 +34555,12 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	_ = v_api_key
 	if len(args) > 3 { v_options = args[3] }
 	_ = v_options
-	_ = v_api_url
 	_ = v_auth
 	_ = v_base
-	_ = v_base_end
-	_ = v_base_length
 	_ = v_base_override
 	_ = v_descriptor
 	_ = v_encoded_key
+	_ = v_encoded_model
 	_ = v_gemini_url
 	_ = v_grammar
 	_ = v_has_override
@@ -34529,12 +34568,15 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	_ = v_headers
 	_ = v_is_gemini
 	_ = v_is_meta
+	_ = v_is_openai
+	_ = v_is_responses
 	_ = v_meta_url
 	_ = v_openai_url
 	_ = v_out
+	_ = v_provider
 	_ = v_session
 	_ = v_session_snake
-	_ = v_trailing_slash
+	_ = v_uses_openai_base
 	{ v, err := _provider_realtime_audio_descriptor(v_profile); if err != nil { return nil, err }; v_descriptor = v }
 	v_grammar = coreGet(v_descriptor, "grammar", "openai_realtime_compatible")
 	v_base = coreGet(v_descriptor, "url", "")
@@ -34552,22 +34594,9 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	}
 	v_is_meta = _core_eq(v_grammar, "meta_asr_realtime")
 	if coreTruthy(v_is_meta) {
-		v_api_url = coreGet(v_options, "api_url", nil)
-		v_api_url = coreGet(v_options, "apiURL", v_api_url)
-		v_base_override = coreGet(v_options, "base_url", v_api_url)
-		v_base_override = coreGet(v_options, "baseUrl", v_base_override)
+		{ v, err := _provider_realtime_base_override(v_options); if err != nil { return nil, err }; v_base_override = v }
 		v_has_override = _core_truthy(v_base_override)
 		if coreTruthy(v_has_override) {
-			v_trailing_slash = _core_string_ends_with(v_base_override, "/")
-			if coreTruthy(v_trailing_slash) {
-				v_base_length = _core_len(v_base_override)
-				v_base_end = _core_add(v_base_length, -1)
-				v_base_override = _core_string_slice(v_base_override, 0, v_base_end)
-			} else {
-			// empty
-			}
-			v_base_override = _core_string_replace(v_base_override, "https://", "wss://")
-			v_base_override = _core_string_replace(v_base_override, "http://", "ws://")
 			v_base = _core_string_format("{}/asr/realtime", v_base_override)
 		} else {
 		// empty
@@ -34587,7 +34616,23 @@ func provider_realtime_ws_url(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	v_openai_url = _core_string_format("{}?model={}", v_base, v_model)
+	{ v, err := provider_normalize_profile(v_profile); if err != nil { return nil, err }; v_provider = v }
+	v_is_openai = _core_eq(v_provider, "openai")
+	v_is_responses = _core_eq(v_provider, "openai-responses")
+	v_uses_openai_base = _core_or(v_is_openai, v_is_responses)
+	if coreTruthy(v_uses_openai_base) {
+		{ v, err := _provider_realtime_base_override(v_options); if err != nil { return nil, err }; v_base_override = v }
+		v_has_override = _core_truthy(v_base_override)
+		if coreTruthy(v_has_override) {
+			v_base = _core_string_format("{}/realtime", v_base_override)
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	v_encoded_model = _core_url_encode_component(v_model)
+	v_openai_url = _core_string_format("{}?model={}", v_base, v_encoded_model)
 	v_auth = _core_string_format("Bearer {}", v_api_key)
 	if err := coreSet(v_headers, "Authorization", v_auth); err != nil { return nil, err }
 	if err := coreSet(v_out, "url", v_openai_url); err != nil { return nil, err }

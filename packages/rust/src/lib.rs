@@ -71195,20 +71195,62 @@ fn _provider_realtime_audio_descriptor(args: &[CoreValue]) -> Result<CoreValue, 
     unreachable_code,
     clippy::all
 )]
+fn _provider_realtime_base_override(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_provider_realtime_base_override");
+    let mut v_options = core_arg(args, 0);
+    let mut v_api_url = CoreValue::Null;
+    let mut v_base = CoreValue::Null;
+    let mut v_configured = CoreValue::Null;
+    let mut v_end = CoreValue::Null;
+    let mut v_length = CoreValue::Null;
+    let mut v_trailing_slash = CoreValue::Null;
+    v_api_url = core_get(&v_options, &CoreValue::from("api_url"), CoreValue::Null);
+    v_api_url = core_get(&v_options, &CoreValue::from("apiURL"), v_api_url.clone());
+    v_base = core_get(&v_options, &CoreValue::from("base_url"), v_api_url.clone());
+    v_base = core_get(&v_options, &CoreValue::from("baseUrl"), v_base.clone());
+    v_configured = core_truthy_value(&[v_base.clone()])?;
+    if core_truthy(&v_configured) {
+    } else {
+        return Ok(CoreValue::from(""));
+    }
+    v_trailing_slash = core_string_ends_with(&[v_base.clone(), CoreValue::from("/")])?;
+    if core_truthy(&v_trailing_slash) {
+        v_length = core_len(&[v_base.clone()])?;
+        v_end = core_add(&[v_length.clone(), CoreValue::Num(-1f64)])?;
+        v_base = core_string_slice(&[v_base.clone(), CoreValue::Num(0f64), v_end.clone()])?;
+    }
+    v_base = core_string_replace(&[
+        v_base.clone(),
+        CoreValue::from("https://"),
+        CoreValue::from("wss://"),
+    ])?;
+    v_base = core_string_replace(&[
+        v_base.clone(),
+        CoreValue::from("http://"),
+        CoreValue::from("ws://"),
+    ])?;
+    return Ok(v_base.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn provider_realtime_ws_url(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("provider_realtime_ws_url");
     let mut v_profile = core_arg(args, 0);
     let mut v_model = core_arg(args, 1);
     let mut v_api_key = core_arg(args, 2);
     let mut v_options = core_arg(args, 3);
-    let mut v_api_url = CoreValue::Null;
     let mut v_auth = CoreValue::Null;
     let mut v_base = CoreValue::Null;
-    let mut v_base_end = CoreValue::Null;
-    let mut v_base_length = CoreValue::Null;
     let mut v_base_override = CoreValue::Null;
     let mut v_descriptor = CoreValue::Null;
     let mut v_encoded_key = CoreValue::Null;
+    let mut v_encoded_model = CoreValue::Null;
     let mut v_gemini_url = CoreValue::Null;
     let mut v_grammar = CoreValue::Null;
     let mut v_has_override = CoreValue::Null;
@@ -71216,12 +71258,15 @@ fn provider_realtime_ws_url(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_headers = CoreValue::Null;
     let mut v_is_gemini = CoreValue::Null;
     let mut v_is_meta = CoreValue::Null;
+    let mut v_is_openai = CoreValue::Null;
+    let mut v_is_responses = CoreValue::Null;
     let mut v_meta_url = CoreValue::Null;
     let mut v_openai_url = CoreValue::Null;
     let mut v_out = CoreValue::Null;
+    let mut v_provider = CoreValue::Null;
     let mut v_session = CoreValue::Null;
     let mut v_session_snake = CoreValue::Null;
-    let mut v_trailing_slash = CoreValue::Null;
+    let mut v_uses_openai_base = CoreValue::Null;
     v_descriptor = _provider_realtime_audio_descriptor(&[v_profile.clone()])?;
     v_grammar = core_get(
         &v_descriptor,
@@ -71245,37 +71290,9 @@ fn provider_realtime_ws_url(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     }
     v_is_meta = core_eq(&[v_grammar.clone(), CoreValue::from("meta_asr_realtime")])?;
     if core_truthy(&v_is_meta) {
-        v_api_url = core_get(&v_options, &CoreValue::from("api_url"), CoreValue::Null);
-        v_api_url = core_get(&v_options, &CoreValue::from("apiURL"), v_api_url.clone());
-        v_base_override = core_get(&v_options, &CoreValue::from("base_url"), v_api_url.clone());
-        v_base_override = core_get(
-            &v_options,
-            &CoreValue::from("baseUrl"),
-            v_base_override.clone(),
-        );
+        v_base_override = _provider_realtime_base_override(&[v_options.clone()])?;
         v_has_override = core_truthy_value(&[v_base_override.clone()])?;
         if core_truthy(&v_has_override) {
-            v_trailing_slash =
-                core_string_ends_with(&[v_base_override.clone(), CoreValue::from("/")])?;
-            if core_truthy(&v_trailing_slash) {
-                v_base_length = core_len(&[v_base_override.clone()])?;
-                v_base_end = core_add(&[v_base_length.clone(), CoreValue::Num(-1f64)])?;
-                v_base_override = core_string_slice(&[
-                    v_base_override.clone(),
-                    CoreValue::Num(0f64),
-                    v_base_end.clone(),
-                ])?;
-            }
-            v_base_override = core_string_replace(&[
-                v_base_override.clone(),
-                CoreValue::from("https://"),
-                CoreValue::from("wss://"),
-            ])?;
-            v_base_override = core_string_replace(&[
-                v_base_override.clone(),
-                CoreValue::from("http://"),
-                CoreValue::from("ws://"),
-            ])?;
             v_base =
                 core_string_format(&[CoreValue::from("{}/asr/realtime"), v_base_override.clone()])?;
         }
@@ -71298,10 +71315,23 @@ fn provider_realtime_ws_url(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         core_set(&v_out, CoreValue::from("headers"), v_headers.clone())?;
         return Ok(v_out.clone());
     }
+    v_provider = provider_normalize_profile(&[v_profile.clone()])?;
+    v_is_openai = core_eq(&[v_provider.clone(), CoreValue::from("openai")])?;
+    v_is_responses = core_eq(&[v_provider.clone(), CoreValue::from("openai-responses")])?;
+    v_uses_openai_base = core_or(&[v_is_openai.clone(), v_is_responses.clone()])?;
+    if core_truthy(&v_uses_openai_base) {
+        v_base_override = _provider_realtime_base_override(&[v_options.clone()])?;
+        v_has_override = core_truthy_value(&[v_base_override.clone()])?;
+        if core_truthy(&v_has_override) {
+            v_base =
+                core_string_format(&[CoreValue::from("{}/realtime"), v_base_override.clone()])?;
+        }
+    }
+    v_encoded_model = core_url_encode_component(&[v_model.clone()])?;
     v_openai_url = core_string_format(&[
         CoreValue::from("{}?model={}"),
         v_base.clone(),
-        v_model.clone(),
+        v_encoded_model.clone(),
     ])?;
     v_auth = core_string_format(&[CoreValue::from("Bearer {}"), v_api_key.clone()])?;
     core_set(&v_headers, CoreValue::from("Authorization"), v_auth.clone())?;
@@ -181062,7 +181092,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1403 of 1403 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1404 of 1404 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

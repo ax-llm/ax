@@ -4195,6 +4195,30 @@ module @ax.provider version "0.1" {
     }
   }
 
+  op ax.provider.semantic @provider_realtime_base_override {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    type signature = "(json) -> string"
+    body @entry(%options: json) {
+      %api_url = core.get %options["api_url"]
+      %api_url = core.get %options["apiURL"] default %api_url
+      %base = core.get %options["base_url"] default %api_url
+      %base = core.get %options["baseUrl"] default %base
+      %configured = core.call intrinsic.truthy(%base)
+      core.if %configured {} else { core.return "" }
+      %trailing_slash = core.call intrinsic.string.ends_with(%base, "/")
+      core.if %trailing_slash {
+        %length = core.call intrinsic.len(%base)
+        %end = core.call intrinsic.add(%length, -1)
+        %base = core.call intrinsic.string.slice(%base, 0, %end)
+      }
+      %base = core.call intrinsic.string.replace(%base, "https://", "wss://")
+      %base = core.call intrinsic.string.replace(%base, "http://", "ws://")
+      core.return %base
+    }
+  }
+
   op ax.provider.semantic @provider_realtime_ws_url {
     attr core_kind = "func"
     attr effect = "throws"
@@ -4218,20 +4242,9 @@ module @ax.provider version "0.1" {
       }
       %is_meta = core.call intrinsic.eq(%grammar, "meta_asr_realtime")
       core.if %is_meta {
-        %api_url = core.get %options["api_url"]
-        %api_url = core.get %options["apiURL"] default %api_url
-        %base_override = core.get %options["base_url"] default %api_url
-        %base_override = core.get %options["baseUrl"] default %base_override
+        %base_override = core.call @provider_realtime_base_override(%options)
         %has_override = core.call intrinsic.truthy(%base_override)
         core.if %has_override {
-          %trailing_slash = core.call intrinsic.string.ends_with(%base_override, "/")
-          core.if %trailing_slash {
-            %base_length = core.call intrinsic.len(%base_override)
-            %base_end = core.call intrinsic.add(%base_length, -1)
-            %base_override = core.call intrinsic.string.slice(%base_override, 0, %base_end)
-          }
-          %base_override = core.call intrinsic.string.replace(%base_override, "https://", "wss://")
-          %base_override = core.call intrinsic.string.replace(%base_override, "http://", "ws://")
           %base = core.call intrinsic.string.format("{}/asr/realtime", %base_override)
         }
         %session_snake = core.get %options["session_id"]
@@ -4245,7 +4258,19 @@ module @ax.provider version "0.1" {
         core.set %out["headers"] = %headers
         core.return %out
       }
-      %openai_url = core.call intrinsic.string.format("{}?model={}", %base, %model)
+      %provider = core.call @provider_normalize_profile(%profile)
+      %is_openai = core.call intrinsic.eq(%provider, "openai")
+      %is_responses = core.call intrinsic.eq(%provider, "openai-responses")
+      %uses_openai_base = core.call intrinsic.or(%is_openai, %is_responses)
+      core.if %uses_openai_base {
+        %base_override = core.call @provider_realtime_base_override(%options)
+        %has_override = core.call intrinsic.truthy(%base_override)
+        core.if %has_override {
+          %base = core.call intrinsic.string.format("{}/realtime", %base_override)
+        }
+      }
+      %encoded_model = core.call intrinsic.url.encode_component(%model)
+      %openai_url = core.call intrinsic.string.format("{}?model={}", %base, %encoded_model)
       %auth = core.call intrinsic.string.format("Bearer {}", %api_key)
       core.set %headers["Authorization"] = %auth
       core.set %out["url"] = %openai_url

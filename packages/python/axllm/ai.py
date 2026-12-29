@@ -13135,6 +13135,29 @@ def _provider_realtime_audio_descriptor(profile: str) -> Any:
     return operation
 
 
+def _provider_realtime_base_override(options: Any) -> str:
+    _core_coverage_mark("_provider_realtime_base_override")
+    api_url = _core_get(options, "api_url", None)
+    api_url = _core_get(options, "apiURL", api_url)
+    base = _core_get(options, "base_url", api_url)
+    base = _core_get(options, "baseUrl", base)
+    configured = _core_truthy(base)
+    if configured:
+        pass
+    else:
+        return ""
+    trailing_slash = _core_string_ends_with(base, "/")
+    if trailing_slash:
+        length = _core_len(base)
+        end = _core_add(length, -1)
+        base = _core_string_slice(base, 0, end)
+    else:
+        pass
+    base = _core_string_replace(base, "https://", "wss://")
+    base = _core_string_replace(base, "http://", "ws://")
+    return base
+
+
 def provider_realtime_ws_url(profile: str, model: str, api_key: str, options: Any) -> Any:
     _core_coverage_mark("provider_realtime_ws_url")
     descriptor = _provider_realtime_audio_descriptor(profile)
@@ -13153,21 +13176,9 @@ def provider_realtime_ws_url(profile: str, model: str, api_key: str, options: An
         pass
     is_meta = _core_eq(grammar, "meta_asr_realtime")
     if is_meta:
-        api_url = _core_get(options, "api_url", None)
-        api_url = _core_get(options, "apiURL", api_url)
-        base_override = _core_get(options, "base_url", api_url)
-        base_override = _core_get(options, "baseUrl", base_override)
+        base_override = _provider_realtime_base_override(options)
         has_override = _core_truthy(base_override)
         if has_override:
-            trailing_slash = _core_string_ends_with(base_override, "/")
-            if trailing_slash:
-                base_length = _core_len(base_override)
-                base_end = _core_add(base_length, -1)
-                base_override = _core_string_slice(base_override, 0, base_end)
-            else:
-                pass
-            base_override = _core_string_replace(base_override, "https://", "wss://")
-            base_override = _core_string_replace(base_override, "http://", "ws://")
             base = _core_string_format("{}/asr/realtime", base_override)
         else:
             pass
@@ -13184,7 +13195,21 @@ def provider_realtime_ws_url(profile: str, model: str, api_key: str, options: An
         return out
     else:
         pass
-    openai_url = _core_string_format("{}?model={}", base, model)
+    provider = provider_normalize_profile(profile)
+    is_openai = _core_eq(provider, "openai")
+    is_responses = _core_eq(provider, "openai-responses")
+    uses_openai_base = _core_or(is_openai, is_responses)
+    if uses_openai_base:
+        base_override = _provider_realtime_base_override(options)
+        has_override = _core_truthy(base_override)
+        if has_override:
+            base = _core_string_format("{}/realtime", base_override)
+        else:
+            pass
+    else:
+        pass
+    encoded_model = _core_url_encode_component(model)
+    openai_url = _core_string_format("{}?model={}", base, encoded_model)
     auth = _core_string_format("Bearer {}", api_key)
     headers["Authorization"] = auth
     out["url"] = openai_url

@@ -18828,6 +18828,30 @@ Value Core::_provider_realtime_audio_descriptor(Value profile) {
   return operation;
 }
 
+Value Core::_provider_realtime_base_override(Value options) {
+  axir_coverage_mark("_provider_realtime_base_override");
+  Value api_url = Core::get(options, Value("api_url"), Value());
+  api_url = Core::get(options, Value("apiURL"), api_url);
+  Value base = Core::get(options, Value("base_url"), api_url);
+  base = Core::get(options, Value("baseUrl"), base);
+  Value configured = Core::truthy_value(base);
+  if (Core::truthy(configured)) {
+    // empty
+  }
+  if (!Core::truthy(configured)) {
+    return Value("");
+  }
+  Value trailing_slash = Core::string_ends_with(base, Value("/"));
+  if (Core::truthy(trailing_slash)) {
+    Value length = Core::len(base);
+    Value end = Core::add(length, Value(-1));
+    base = Core::string_slice(base, Value(0), end);
+  }
+  base = Core::string_replace(base, Value("https://"), Value("wss://"));
+  base = Core::string_replace(base, Value("http://"), Value("ws://"));
+  return base;
+}
+
 Value Core::provider_realtime_ws_url(Value profile, Value model, Value api_key, Value options) {
   axir_coverage_mark("provider_realtime_ws_url");
   Value descriptor = Core::_provider_realtime_audio_descriptor(profile);
@@ -18845,20 +18869,9 @@ Value Core::provider_realtime_ws_url(Value profile, Value model, Value api_key, 
   }
   Value is_meta = Core::eq(grammar, Value("meta_asr_realtime"));
   if (Core::truthy(is_meta)) {
-    Value api_url = Core::get(options, Value("api_url"), Value());
-    api_url = Core::get(options, Value("apiURL"), api_url);
-    Value base_override = Core::get(options, Value("base_url"), api_url);
-    base_override = Core::get(options, Value("baseUrl"), base_override);
+    Value base_override = Core::_provider_realtime_base_override(options);
     Value has_override = Core::truthy_value(base_override);
     if (Core::truthy(has_override)) {
-      Value trailing_slash = Core::string_ends_with(base_override, Value("/"));
-      if (Core::truthy(trailing_slash)) {
-        Value base_length = Core::len(base_override);
-        Value base_end = Core::add(base_length, Value(-1));
-        base_override = Core::string_slice(base_override, Value(0), base_end);
-      }
-      base_override = Core::string_replace(base_override, Value("https://"), Value("wss://"));
-      base_override = Core::string_replace(base_override, Value("http://"), Value("ws://"));
       base = Core::string_format(Value("{}/asr/realtime"), base_override);
     }
     Value session_snake = Core::get(options, Value("session_id"), Value());
@@ -18872,7 +18885,19 @@ Value Core::provider_realtime_ws_url(Value profile, Value model, Value api_key, 
     Core::set(out, Value("headers"), headers);
     return out;
   }
-  Value openai_url = Core::string_format(Value("{}?model={}"), base, model);
+  Value provider = Core::provider_normalize_profile(profile);
+  Value is_openai = Core::eq(provider, Value("openai"));
+  Value is_responses = Core::eq(provider, Value("openai-responses"));
+  Value uses_openai_base = Core::or_(is_openai, is_responses);
+  if (Core::truthy(uses_openai_base)) {
+    Value base_override = Core::_provider_realtime_base_override(options);
+    Value has_override = Core::truthy_value(base_override);
+    if (Core::truthy(has_override)) {
+      base = Core::string_format(Value("{}/realtime"), base_override);
+    }
+  }
+  Value encoded_model = Core::url_encode_component(model);
+  Value openai_url = Core::string_format(Value("{}?model={}"), base, encoded_model);
   Value auth = Core::string_format(Value("Bearer {}"), api_key);
   Core::set(headers, Value("Authorization"), auth);
   Core::set(out, Value("url"), openai_url);
