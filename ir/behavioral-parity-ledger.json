@@ -522,6 +522,24 @@
       "state": "Shared fixtures check unique routing, tied fallback, hidden check IDs, one verified retry, and withholding every output delta when both drafts fail verification."
     },
     {
+      "capability": "flow.agent_specialization",
+      "summary": "Saved agent execution plans can replace repeatable read-only runs with a single generator prompted with private examples from separate teacher runs. The saved artifact binds the demonstrations by fingerprint and a guard can replay the full agent once.",
+      "ir_ops": [
+        "@flow_agent_logical_plan",
+        "@flow_forward_agent_adapter",
+        "@flow_execution_fresh_agent",
+        "@flow_execution_teacher_candidate",
+        "@flow_execution_specialist_spec"
+      ],
+      "fixtures": [
+        "axflow/execution-specializes-agent-with-private-teacher-demos.json"
+      ],
+      "gate": "Cross-target conformance",
+      "verified_targets": ["go", "rust", "cpp", "python", "java"],
+      "pending_targets": [],
+      "state": "The shared fixture checks independent teacher and validation examples, recurrent stages, private examples supplied in the specialist prompt, lower token use, saved plan replay, and one streamed result after a discarded specialist draft."
+    },
+    {
       "capability": "ai.stream.incremental_provider_delivery",
       "summary": "Generated provider transports decode SSE incrementally and expose a closeable target-native event stream through direct providers, provider routers, multi-service routers, and balancers. The decoder preserves UTF-8 across arbitrary byte boundaries, ignores only literal non-data fields, folds multiline data, accepts CRLF/CR/LF and an initial BOM, recognizes [DONE], and accepts a final complete event at EOF. Buffered custom transports remain valid. Retry and failover stop after delivery; cancellation and terminal states close the upstream response; usage and completion telemetry finalize only after full consumption.",
       "ir_ops": [

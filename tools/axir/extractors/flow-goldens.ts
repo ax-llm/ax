@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { agent } from '../../../src/ax/agent/agentInternal/coordinator.js';
 import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import type { AxAIService } from '../../../src/ax/ai/types.js';
 import { ai } from '../../../src/ax/ai/wrap.js';
@@ -3074,6 +3075,158 @@ const writeDecisionExecutionFixtures = async () => {
   }
 };
 
+const writeAgentSpecializationFixture = async () => {
+  const signature = 'question:string -> answer:string';
+  const agentOptions = { directResponse: 'off', maxTurns: 3 } as const;
+  const createProgram = () => agent(signature, agentOptions);
+  const actorCode = 'final("Answer the question", {})';
+  const runtime = Array.from({ length: 2 }, () => ({
+    expected_code: actorCode,
+    result: { type: 'final', args: ['Answer the question', {}] },
+  }));
+  const usage = { prompt_tokens: 19, completion_tokens: 1, total_tokens: 20 };
+  const responses: { content: string; usage: typeof usage }[] = [];
+  const requests: string[] = [];
+  const client = new AxMockAIService<string>({
+    name: 'scripted-chat',
+    features: { functions: false, streaming: false },
+    chatResponse: async ({ chatPrompt }) => {
+      const system = String(chatPrompt[0]?.content);
+      const prompt = JSON.stringify(chatPrompt);
+      const actor =
+        system.includes('You (`distiller`)') ||
+        system.includes('You (`executor`)');
+      const responder = system.includes('Context Data');
+      const rejected =
+        !actor && !responder && prompt.includes('needs original');
+      const content = actor
+        ? `Javascript Code: ${actorCode}`
+        : rejected
+          ? 'Answer: discarded'
+          : 'Answer: correct';
+      requests.push(prompt);
+      responses.push({
+        content: actor
+          ? JSON.stringify({ javascriptCode: actorCode })
+          : content,
+        usage,
+      });
+      return {
+        results: [{ index: 0, content }],
+        modelUsage: {
+          ai: 'scripted-chat',
+          model: 'scripted-chat',
+          tokens: { promptTokens: 19, completionTokens: 1, totalTokens: 20 },
+        },
+      };
+    },
+  });
+  const cases = (...questions: string[]) =>
+    questions.map((question) => ({ input: { question } }));
+  const search = {
+    revision: 'v1',
+    replaySafe: true,
+    examples: cases('train 1', 'train 2'),
+    validationExamples: cases('test 1', 'test 2'),
+    specializationExamples: cases('private teacher 1', 'private teacher 2'),
+    specialize: { stateless: true },
+    constraints: { minQuality: 1, maxQualityRegression: 0 },
+    budget: { maxEvaluations: 14 },
+    objective: 'tokens',
+  } as const;
+  const accepts = (_input: { question: string }, output: { answer: string }) =>
+    output.answer === 'correct';
+  const original = createProgram();
+  const result = await axOptimizeExecution(original, {
+    ...search,
+    ai: client,
+    createProgram,
+    metric: (output) => Number(output.answer === 'correct'),
+    escalation: { replaySafe: true, accept: accepts },
+  });
+  if (
+    !result.plan ||
+    !result.demos ||
+    result.plan.physical.default.rewrite.kind !== 'specialize'
+  ) {
+    throw new Error(
+      'Agent specialization did not improve the held-out results'
+    );
+  }
+  const { trajectory, support } = result.plan.physical.default.rewrite;
+  const expectedSearch = {
+    status: result.status,
+    evaluations: result.evaluations,
+    training: {
+      baseline: { tokens: result.training.baseline.tokens },
+      selected: { tokens: result.training.selected?.tokens },
+    },
+    validation: {
+      baseline: { tokens: result.validation?.baseline.tokens },
+      selected: { tokens: result.validation?.selected?.tokens },
+    },
+    plan: {
+      version: result.plan.version,
+      physical: {
+        default: { rewrite: { kind: 'specialize', trajectory, support } },
+      },
+    },
+    demos: result.demos,
+  };
+  const input = { question: 'needs original' };
+  const bound = axApplyExecutionPlan(createProgram(), result.plan, {
+    ...search,
+    demos: result.demos,
+    escalation: { replaySafe: true, accept: accepts },
+  });
+  const deltas = [];
+  for await (const delta of bound.streamingForward(client, input)) {
+    deltas.push(delta);
+  }
+  if (responses.at(-4)?.content !== 'Answer: discarded') {
+    throw new Error(
+      'Expected a rejected specialist draft before the full agent'
+    );
+  }
+  if (!requests.at(-4)?.includes('private teacher 1')) {
+    throw new Error(
+      'The specialist did not receive the private demonstrations'
+    );
+  }
+  const name = 'execution-specializes-agent-with-private-teacher-demos';
+  writeFixture(flowDir, `${name}.json`, {
+    kind: 'flow',
+    name,
+    operation: 'execution_search',
+    agent_execution: {
+      signature,
+      options: agentOptions,
+      runtime_script: runtime,
+    },
+    execution_search: {
+      ...search,
+      escalation: { replaySafe: true },
+      forwardOptions: { model: 'scripted-chat' },
+    },
+    responses,
+    expected_search: expectedSearch,
+    expected_request_models: responses.map(() => 'scripted-chat'),
+    expected_request_includes: {
+      indices: [responses.length - 4],
+      text: 'private teacher 1',
+    },
+    apply_input: input,
+    expected_deltas: deltas,
+    source: {
+      ...source(name, { result: expectedSearch, deltas }),
+      reference: [
+        'src/ax/flow/optimization.ts',
+        'src/ax/flow/executionPlan.ts',
+      ],
+    },
+  });
+};
+
 writeProgramFixtures();
 writePlanFixtures();
 await runSimpleForward();
@@ -3089,5 +3242,6 @@ await writeMermaidForwardFixtures();
 await writePublicRuntimeFixtures();
 await writeExecutionSearchFixtures();
 await writeDecisionExecutionFixtures();
+await writeAgentSpecializationFixture();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

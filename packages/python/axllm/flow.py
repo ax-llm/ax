@@ -251,6 +251,13 @@ def set_decision_model(model: str | dict | None) -> None:
 
 
 class AxFlow(AxProgram):
+    @classmethod
+    def _from_agent(cls, agent):
+        program = cls(hooks=agent.runtime_hooks)
+        program.state = _flow_execution_agent_owner(agent)
+        program.options = program.state["options"]
+        return program
+
     def owned_worker_factory(self):
         if self.execution_context is not None: return None
         factories = {}
@@ -820,12 +827,21 @@ def _core_flow_nested_state(program):
     return program.state if isinstance(program, AxFlow) else None
 
 
+def _core_flow_agent_state(program):
+    return program.state if isinstance(program, AxAgent) else None
+
+
 def _core_flow_now():
     return time.monotonic_ns() // 1_000_000
 
 
 def _core_flow_forward_rewrite(owner, client, values, options, specs):
-    nodes = [{**spec, "program": ax(spec["signature"])} for spec in specs]
+    nodes = []
+    for spec in specs:
+        program = ax(spec["signature"])
+        if examples := spec.get("examples"):
+            program.set_examples(examples)
+        nodes.append({**spec, "program": program})
     return _flow_execution_synthetic_forward(owner, client, values, options, nodes)
 
 
@@ -862,6 +878,30 @@ def _flow_check_decision_criteria(criteria: Any, threshold: Any) -> list[Any]:
         present = _core_ne(trimmed, "")
         _flow_execution_require(present, "Missing decision criterion")
     return names
+
+
+def _flow_execution_agent_owner(agent: Any) -> Any:
+    _core_coverage_mark("_flow_execution_agent_owner")
+    state = _core_flow_agent_state(agent)
+    recognized = _core_is_not_none(state)
+    _flow_execution_require(recognized, "Expected an AxAgent")
+    identity = _core_get(state, "_execution_instance", None)
+    known = _core_is_not_none(identity)
+    if known:
+        pass
+    else:
+        created = _core_flow_now()
+        nonce = _core_math_random()
+        instance = _core_string_format("agent-{}-{}", created, nonce)
+        state["_execution_instance"] = instance
+    signature = _core_get(state, "signature", None)
+    text = signature_to_string(signature)
+    options = {}
+    options["signature"] = text
+    options["autoParallel"] = False
+    flow = _flow_factory(options)
+    flow["execution_agent"] = agent
+    return flow
 
 
 def _flow_execution_require(valid: bool, message: str) -> None:
@@ -1238,10 +1278,89 @@ def _program_trace_event(program_id: str, kind: str, payload: Any) -> Any:
     return event
 
 
+def _flow_agent_stage_config(state: Any, stage: str) -> Any:
+    _core_coverage_mark("_flow_agent_stage_config")
+    options = _core_get(state, "options", None)
+    camel = "contextOptions"
+    snake = "context_options"
+    executor = _core_eq(stage, "executor")
+    if executor:
+        camel = "executorOptions"
+        snake = "executor_options"
+    else:
+        pass
+    responder = _core_eq(stage, "responder")
+    if responder:
+        camel = "responderOptions"
+        snake = "responder_options"
+    else:
+        pass
+    legacy = _core_get(options, snake, None)
+    configured = _core_get(options, camel, legacy)
+    return configured
+
+
 def _program_child_component_prefix(owner: str, node: str) -> str:
     _core_coverage_mark("_program_child_component_prefix")
     path = _core_string_format("{}.{}::", owner, node)
     return path
+
+
+def _flow_agent_logical_plan(state: Any, revision: str) -> Any:
+    _core_coverage_mark("_flow_agent_logical_plan")
+    signature = _core_get(state, "signature", None)
+    text = signature_to_string(signature)
+    stages = []
+    stages.append("distiller")
+    stages.append("executor")
+    stages.append("responder")
+    operations = []
+    for stage in stages:
+        operation = {}
+        options = _flow_agent_stage_config(state, stage)
+        model = _core_get(options, "model", None)
+        service = _core_get(options, "ai", None)
+        has_model = _core_is_not_none(model)
+        has_service = _core_is_not_none(service)
+        pinned = _core_or(has_model, has_service)
+        path = _core_string_format("root/{}", stage)
+        key = _core_string_format("{}_signature", stage)
+        contract = _core_get(state, key, None)
+        exists = _core_is_not_none(contract)
+        if exists:
+            is_text = _core_type_is(contract, "string")
+            if is_text:
+                pass
+            else:
+                contract = signature_to_string(contract)
+            operation["signature"] = contract
+        else:
+            pass
+        if has_model:
+            operation["model"] = model
+        else:
+            pass
+        operation["kind"] = "execute"
+        operation["name"] = stage
+        operation["target"] = "agentStage"
+        operation["path"] = path
+        operation["pinned"] = pinned
+        operations.append(operation)
+    logical = {}
+    options = _core_get(state, "options", None)
+    legacy = _core_get(options, "direct_response", None)
+    direct = _core_get(options, "directResponse", legacy)
+    context = _core_get(state, "context_fields", None)
+    logical["directResponse"] = direct
+    logical["contextFields"] = context
+    logical["version"] = 1
+    logical["kind"] = "agent"
+    logical["revision"] = revision
+    logical["signature"] = text
+    logical["operations"] = operations
+    logical["autoParallel"] = False
+    logical["declarative"] = False
+    return logical
 
 
 def _flow_select_execution(baseline: Any, candidates: Any, objective: Any, constraints: Any) -> Any:
@@ -1344,6 +1463,69 @@ def _flow_decision_policy(flow: Any, options: Any) -> Any:
     selected = _core_get(options, "decision_model", configured)
     selected = _core_get(options, "decisionModel", selected)
     return selected
+
+
+def _flow_forward_agent_adapter(owner: Any, agent: Any, client: Any, values: Any, options: Any) -> Any:
+    _core_coverage_mark("_flow_forward_agent_adapter")
+    _flow_check_abort(options, "agent execution")
+    input = _flow_project_contract(owner, values, "input")
+    started = _core_flow_now()
+    output = _core_agent_stage_forward(agent, client, input, options)
+    _flow_check_abort(options, "agent execution")
+    projected = _flow_project_contract(owner, output, "output")
+    state = _core_flow_agent_state(agent)
+    trace = _core_get(state, "trace", None)
+    events = _core_get(trace, "events", None)
+    progress = []
+    routes = _core_get(options, "nodeModels", None)
+    for event in events:
+        kind = _core_get(event, "kind", None)
+        responded = _core_eq(kind, "stage_response")
+        skipped = _core_eq(kind, "stage_skipped")
+        handled = _core_or(responded, skipped)
+        if handled:
+            payload = _core_get(event, "payload", None)
+            stage = _core_get(payload, "stage", None)
+            path = _core_string_format("root/{}", stage)
+            row = {}
+            status = "completed"
+            if skipped:
+                status = "skipped"
+            else:
+                pass
+            row["path"] = path
+            row["status"] = status
+            model = _core_get(routes, path, None)
+            assigned = _core_type_is(model, "string")
+            if assigned:
+                configured = _flow_agent_stage_config(state, stage)
+                model_pin = _core_get(configured, "model", None)
+                service_pin = _core_get(configured, "ai", None)
+                free_model = _core_is_none(model_pin)
+                free_service = _core_is_none(service_pin)
+                free = _core_and(free_model, free_service)
+                applied = _core_and(free, responded)
+                if applied:
+                    row["route"] = "candidate"
+                else:
+                    pass
+            else:
+                pass
+            progress.append(row)
+        else:
+            pass
+    run = {}
+    usage = _core_get(state, "usage", None)
+    chat_log = _core_get(state, "chat_log", None)
+    traces = []
+    traces.append(trace)
+    run["usage"] = usage
+    run["chat_log"] = chat_log
+    run["traces"] = traces
+    run["completed_state"] = projected
+    run["run_events"] = progress
+    _flow_publish_report(owner, run, options, started, "completed")
+    return projected
 
 
 def _flow_execution_decision_metadata(binding: Any) -> Any:
@@ -1584,6 +1766,14 @@ def _flow_logical_execution_plan(flow: Any, revision: Any) -> Any:
     trimmed = str(revision).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
     nonempty = _core_ne(trimmed, "")
     _flow_execution_require(nonempty, "An execution revision is required")
+    agent = _core_get(flow, "execution_agent", None)
+    adapts_agent = _core_is_not_none(agent)
+    if adapts_agent:
+        state = _core_flow_agent_state(agent)
+        logical = _flow_agent_logical_plan(state, revision)
+        return logical
+    else:
+        pass
     contract = _flow_contract(flow)
     explicit = _core_is_not_none(contract)
     signature = ""
@@ -1631,6 +1821,24 @@ def _flow_logical_execution_plan(flow: Any, revision: Any) -> Any:
     return logical
 
 
+def _flow_execution_fresh_agent(factory: Any, input: Any, counter: Any) -> Any:
+    _core_coverage_mark("_flow_execution_fresh_agent")
+    copy = _flow_execution_copy(input)
+    program = _core_object_call_method(factory, "call", copy)
+    flow = _core_flow_nested_state(program)
+    agent = _core_get(flow, "execution_agent", None)
+    state = _core_flow_agent_state(agent)
+    id = _core_get(state, "_execution_instance", None)
+    bound = _core_is_not_none(id)
+    _flow_execution_require(bound, "createProgram must return a fresh agent execution flow")
+    seen = _core_get(counter, "agentInstances", None)
+    reused = _core_map_contains(seen, id)
+    fresh = _core_not(reused)
+    _flow_execution_require(fresh, "Expected a fresh evaluation agent")
+    seen[id] = True
+    return flow
+
+
 def _flow_execution_decision_winner(answers: Any, names: list[Any]) -> Any:
     _core_coverage_mark("_flow_execution_decision_winner")
     winner = _core_none()
@@ -1663,6 +1871,78 @@ def _flow_execution_decision_winner(answers: Any, names: list[Any]) -> Any:
     else:
         pass
     return winner
+
+
+def _flow_execution_specialization_limits(logical: Any, bindings: Any, limits: Any) -> Any:
+    _core_coverage_mark("_flow_execution_specialization_limits")
+    permission = _core_get(bindings, "specialize", None)
+    declared = _core_get(permission, "stateless", None)
+    stateless = _core_eq(declared, True)
+    kind = _core_get(logical, "kind", None)
+    agent = _core_eq(kind, "agent")
+    eligible = _core_and(stateless, agent)
+    _flow_execution_require(eligible, "Specialization requires a stateless agent")
+    guard = _core_get(bindings, "escalation", None)
+    replay = _core_get(guard, "replaySafe", None)
+    replay_safe = _core_eq(replay, True)
+    accept = _core_get(guard, "accept", None)
+    callback = _core_is_not_none(accept)
+    guarded = _core_and(replay_safe, callback)
+    _flow_execution_require(guarded, "Specialization requires a replay-safe guard")
+    required = _core_get(limits, "requiredPaths", None)
+    required_stages = _core_truthy(required)
+    paths = _core_get(bindings, "paths", None)
+    restricted = _core_is_not_none(paths)
+    restricted = _core_or(required_stages, restricted)
+    free = _core_not(restricted)
+    _flow_execution_require(free, "Specialization cannot replace required or restricted stages")
+    stages = _core_get(logical, "operations", None)
+    for stage in stages:
+        pinned = _core_get(stage, "pinned", True)
+        unbound = _core_not(pinned)
+        _flow_execution_require(unbound, "Specialization cannot replace pinned stages")
+    support = _core_get(permission, "minSupport", 2)
+    count = _core_get(permission, "maxDemos", 4)
+    bounds = {}
+    bounds["minSupport"] = support
+    bounds["maxDemos"] = count
+    keys = _core_map_keys(bounds)
+    for key in keys:
+        value = _core_get(bounds, key, None)
+        number = _flow_execution_number(value, 9007199254740991, key)
+        floor = _core_math_floor(number)
+        whole = _core_eq(floor, number)
+        positive = _core_gt(number, 0)
+        valid = _core_and(whole, positive)
+        _flow_execution_require(valid, "Specialization limits must be positive integers")
+    return bounds
+
+
+def _flow_execution_verify_output(client: Any, binding: Any, row: Any, options: Any, verification: Any) -> bool:
+    _core_coverage_mark("_flow_execution_verify_output")
+    _flow_check_abort(options, "execution verification")
+    project = _core_get(verification, "evidence", None)
+    evidence = _core_object_call_method(project, "call", row)
+    model = _core_get(binding, "decisionModel", None)
+    criteria = _core_get(verification, "checks", None)
+    threshold = _core_get(verification, "minProbability", 0.5)
+    empty = {}
+    call = _core_map_merge(empty, options)
+    call["minProbability"] = threshold
+    answers = _flow_decision_checks(client, model, evidence, criteria, "root/verification", call)
+    names = _core_map_keys(criteria)
+    for key in names:
+        answer = _core_get(answers, key, None)
+        status = _core_get(answer, "status", None)
+        answered = _core_eq(status, "answered")
+        value = _core_get(answer, "value", None)
+        positive = _core_eq(value, True)
+        passed = _core_and(answered, positive)
+        if passed:
+            pass
+        else:
+            return False
+    return True
 
 
 def _flow_execution_targets(operations: list[Any]) -> Any:
@@ -1703,31 +1983,60 @@ def _flow_execution_targets(operations: list[Any]) -> Any:
     return paths
 
 
-def _flow_execution_verify_output(client: Any, binding: Any, row: Any, options: Any, verification: Any) -> bool:
-    _core_coverage_mark("_flow_execution_verify_output")
-    _flow_check_abort(options, "execution verification")
-    project = _core_get(verification, "evidence", None)
-    evidence = _core_object_call_method(project, "call", row)
-    model = _core_get(binding, "decisionModel", None)
-    criteria = _core_get(verification, "checks", None)
-    threshold = _core_get(verification, "minProbability", 0.5)
-    empty = {}
-    call = _core_map_merge(empty, options)
-    call["minProbability"] = threshold
-    answers = _flow_decision_checks(client, model, evidence, criteria, "root/verification", call)
-    names = _core_map_keys(criteria)
-    for key in names:
-        answer = _core_get(answers, key, None)
-        status = _core_get(answer, "status", None)
-        answered = _core_eq(status, "answered")
-        value = _core_get(answer, "value", None)
-        positive = _core_eq(value, True)
-        passed = _core_and(answered, positive)
-        if passed:
-            pass
-        else:
-            return False
-    return True
+def _flow_execution_specialist_spec(logical: Any, bindings: Any, limits: Any, rewrite: Any) -> list[Any]:
+    _core_coverage_mark("_flow_execution_specialist_spec")
+    bounds = _flow_execution_specialization_limits(logical, bindings, limits)
+    demos = _core_get(bindings, "demos", None)
+    list = _core_type_is(demos, "list")
+    _flow_execution_require(list, "Specialization requires matching private demos")
+    count = _core_len(demos)
+    max = _core_get(bounds, "maxDemos", None)
+    bounded = _core_lte(count, max)
+    present = _core_gt(count, 0)
+    valid = _core_and(bounded, present)
+    _flow_execution_require(valid, "Specialization requires matching private demos")
+    support = _core_get(rewrite, "support", None)
+    support = _flow_execution_number(support, 9007199254740991, "teacher support")
+    integer = _core_math_floor(support)
+    whole = _core_eq(integer, support)
+    minimum = _core_get(bounds, "minSupport", None)
+    enough = _core_gte(support, minimum)
+    consistent = _core_gte(support, count)
+    enough = _core_and(enough, consistent)
+    valid = _core_and(whole, enough)
+    _flow_execution_require(valid, "Specialization has insufficient teacher support")
+    trajectory = _core_get(rewrite, "trajectory", None)
+    observed = _core_truthy(trajectory)
+    _flow_execution_require(observed, "Specialization requires a teacher trajectory")
+    stages = _core_get(logical, "operations", None)
+    targets = _flow_execution_targets(stages)
+    _flow_execution_validate_paths(trajectory, targets)
+    text = _core_json_stable_stringify(demos)
+    hash = _core_crypto_sha256_hex(text)
+    saved = _core_get(rewrite, "demoHash", None)
+    matches = _core_eq(saved, hash)
+    _flow_execution_require(matches, "Specialization requires matching private demos")
+    signature = _core_get(logical, "signature", None)
+    contract = parse_signature(signature)
+    fields = _core_get(contract, "input_fields", None)
+    identity = {}
+    for field in fields:
+        name = _core_get(field, "name", None)
+        identity[name] = name
+    spec = _flow_execution_synthetic_spec("specialist", contract, identity)
+    outputs = _core_get(contract, "output_fields", None)
+    examples = []
+    for demo in demos:
+        input = _flow_project_fields(fields, demo, "input")
+        output = _flow_project_fields(outputs, demo, "output")
+        example = {}
+        example["input"] = input
+        example["output"] = output
+        examples.append(example)
+    spec["examples"] = examples
+    specs = []
+    specs.append(spec)
+    return specs
 
 
 def _flow_execution_select_decision(client: Any, binding: Any, values: Any, options: Any, prepared: Any) -> Any:
@@ -1814,6 +2123,16 @@ def _flow_execution_merge_targets(paths: Any, added: Any) -> Any:
     return paths
 
 
+def _flow_execution_guard_row(values: Any, output: Any) -> Any:
+    _core_coverage_mark("_flow_execution_guard_row")
+    input_copy = _flow_execution_copy(values)
+    output_copy = _flow_execution_copy(output)
+    row = {}
+    row["input"] = input_copy
+    row["output"] = output_copy
+    return row
+
+
 def _flow_execution_original() -> Any:
     _core_coverage_mark("_flow_execution_original")
     strategy = {}
@@ -1825,16 +2144,6 @@ def _flow_execution_original() -> Any:
     strategy["models"] = models
     strategy["decisions"] = decisions
     return strategy
-
-
-def _flow_execution_guard_row(values: Any, output: Any) -> Any:
-    _core_coverage_mark("_flow_execution_guard_row")
-    input_copy = _flow_execution_copy(values)
-    output_copy = _flow_execution_copy(output)
-    row = {}
-    row["input"] = input_copy
-    row["output"] = output_copy
-    return row
 
 
 def _flow_step(kind: str, name: str, program: Any, options: Any) -> Any:
@@ -1935,6 +2244,101 @@ def _flow_step(kind: str, name: str, program: Any, options: Any) -> Any:
     step["writes"] = writes
     step["isBarrier"] = barrier
     return step
+
+
+def _flow_execution_teacher_candidate(flow: Any, client: Any, plan: Any, options: Any, teacher: list[Any], counter: Any, bounds: Any) -> Any:
+    _core_coverage_mark("_flow_execution_teacher_candidate")
+    empty = {}
+    collect = _core_map_merge(empty, options)
+    collect["_ax_capture_teacher"] = True
+    measured = _flow_execution_measure(flow, client, plan, collect, teacher, counter)
+    rows = _core_get(measured, "observations", None)
+    logical = _core_get(plan, "logical", None)
+    operations = _core_get(logical, "operations", None)
+    stages = _flow_execution_targets(operations)
+    limits = _core_get(plan, "constraints", None)
+    min_quality = _core_get(limits, "minQuality", None)
+    max_demos = _core_get(bounds, "maxDemos", None)
+    min_support = _core_get(bounds, "minSupport", None)
+    groups = {}
+    order = []
+    for row in rows:
+        score = _core_get(row, "quality", None)
+        passes = _core_gte(score, min_quality)
+        positive = _core_gt(score, 0)
+        use = _core_and(passes, positive)
+        if use:
+            trajectory = []
+            events = _core_get(row, "events", None)
+            for event in events:
+                status = _core_get(event, "status", None)
+                completed = _core_eq(status, "completed")
+                path = _core_get(event, "path", None)
+                known = _core_map_contains(stages, path)
+                kept = _core_and(completed, known)
+                if kept:
+                    trajectory.append(path)
+                else:
+                    pass
+            nonempty = _core_truthy(trajectory)
+            if nonempty:
+                key = _core_json_stable_stringify(trajectory)
+                group = _core_get(groups, key, None)
+                new_group = _core_is_none(group)
+                if new_group:
+                    group = {}
+                    examples = []
+                    group["examples"] = examples
+                    group["support"] = 0
+                    group["trajectory"] = trajectory
+                    groups[key] = group
+                    order.append(key)
+                else:
+                    pass
+                current = _core_get(group, "support", None)
+                next = _core_add(current, 1)
+                group["support"] = next
+                examples = _core_get(group, "examples", None)
+                count = _core_len(examples)
+                room = _core_lt(count, max_demos)
+                if room:
+                    demo = _core_get(row, "demo", None)
+                    examples.append(demo)
+                else:
+                    pass
+            else:
+                pass
+        else:
+            pass
+    best = _core_none()
+    support = 0
+    for key in order:
+        group = _core_get(groups, key, None)
+        count = _core_get(group, "support", None)
+        more = _core_gt(count, support)
+        if more:
+            best = group
+            support = count
+        else:
+            pass
+    enough = _core_gte(support, min_support)
+    if enough:
+        pass
+    else:
+        return None
+    demos = _core_get(best, "examples", None)
+    text = _core_json_stable_stringify(demos)
+    fingerprint = _core_crypto_sha256_hex(text)
+    trajectory = _core_get(best, "trajectory", None)
+    strategy = _flow_execution_original()
+    rewrite = _core_get(strategy, "rewrite", None)
+    rewrite["kind"] = "specialize"
+    rewrite["demoHash"] = fingerprint
+    rewrite["trajectory"] = trajectory
+    rewrite["support"] = support
+    best["strategy"] = strategy
+    best["demos"] = demos
+    return best
 
 
 def _flow_execution_artifact(logical: Any, strategy: Any, objective: Any, constraints: Any, guarded: bool, verification: Any) -> Any:
@@ -2041,7 +2445,9 @@ def _flow_execution_bind_routes(routes: Any, services: Any, targets: Any, paths:
         available = _core_not(pinned)
         target = _core_get(node, "target", "generator")
         generator = _core_eq(target, "generator")
-        available = _core_and(available, generator)
+        agent_stage = _core_eq(target, "agentStage")
+        runnable = _core_or(generator, agent_stage)
+        available = _core_and(available, runnable)
         message = _core_string_format("Invalid execution binding at {}", path)
         _flow_execution_require(available, message)
         if restricted:
@@ -2063,6 +2469,11 @@ def _flow_execution_bind_routes(routes: Any, services: Any, targets: Any, paths:
         service = _core_get(services, name, None)
         bound_service = _core_truthy(service)
         _flow_execution_require(bound_service, message)
+        if agent_stage:
+            keyed = _core_type_is(service, "string")
+            _flow_execution_require(keyed, "Agent stage assignments require a model key")
+        else:
+            pass
         bound[path] = service
     return bound
 
@@ -2167,7 +2578,9 @@ def _flow_execution_prepare(strategy: Any, bindings: Any, logical: Any, targets:
     reduce = _core_eq(kind, "reduce")
     fuse = _core_eq(kind, "fuse")
     split = _core_eq(kind, "split")
-    synthetic = _core_or(fuse, split)
+    specialize = _core_eq(kind, "specialize")
+    structural = _core_or(fuse, split)
+    synthetic = _core_or(structural, specialize)
     preserves_steps = _core_or(original, reduce)
     permitted = _core_or(preserves_steps, synthetic)
     _flow_execution_require(permitted, "Unauthorized execution rewrite")
@@ -2196,7 +2609,10 @@ def _flow_execution_prepare(strategy: Any, bindings: Any, logical: Any, targets:
     decision_names = _core_get(strategy, "decisions", empty)
     specs = []
     if synthetic:
-        specs = _flow_execution_rewrite_specs(logical, bindings, limits, kind)
+        if specialize:
+            specs = _flow_execution_specialist_spec(logical, bindings, limits, rewrite)
+        else:
+            specs = _flow_execution_rewrite_specs(logical, bindings, limits, kind)
         rewrites_allowed = _core_truthy(specs)
         _flow_execution_require(rewrites_allowed, "Unauthorized execution rewrite")
         targets = _flow_execution_synthetic_targets(specs)
@@ -2288,6 +2704,62 @@ def _flow_plan_entry(step: Any, step_index: int) -> Any:
     return entry
 
 
+def _flow_plan_can_share_group(group: Any, candidate: Any) -> bool:
+    _core_coverage_mark("_flow_plan_can_share_group")
+    empty_list = []
+    candidate_barrier = _core_get(candidate, "barrier", True)
+    candidate_writes = _core_get(candidate, "writes", empty_list)
+    candidate_reads = _core_get(candidate, "reads", empty_list)
+    candidate_outputs = _core_get(candidate, "outputs", empty_list)
+    write_count = _core_len(candidate_writes)
+    no_writes = _core_eq(write_count, 0)
+    can_share = True
+    if candidate_barrier:
+        can_share = False
+    else:
+        pass
+    if no_writes:
+        can_share = False
+    else:
+        pass
+    for existing in group:
+        existing_barrier = _core_get(existing, "barrier", True)
+        if existing_barrier:
+            can_share = False
+        else:
+            pass
+        existing_writes = _core_get(existing, "writes", empty_list)
+        existing_reads = _core_get(existing, "reads", empty_list)
+        existing_outputs = _core_get(existing, "outputs", empty_list)
+        for read in candidate_reads:
+            read_conflict = _core_contains(existing_writes, read)
+            if read_conflict:
+                can_share = False
+            else:
+                pass
+        for existing_read in existing_reads:
+            reverse_read_conflict = _core_contains(candidate_writes, existing_read)
+            reverse_read_output = _core_contains(candidate_outputs, existing_read)
+            reverse_read_ordered = _core_not(reverse_read_output)
+            reverse_read_blocks = _core_and(reverse_read_conflict, reverse_read_ordered)
+            if reverse_read_blocks:
+                can_share = False
+            else:
+                pass
+        for write in candidate_writes:
+            write_conflict = _core_contains(existing_writes, write)
+            candidate_write_output = _core_contains(candidate_outputs, write)
+            existing_write_output = _core_contains(existing_outputs, write)
+            write_output = _core_or(candidate_write_output, existing_write_output)
+            write_ordered = _core_not(write_output)
+            write_blocks = _core_and(write_conflict, write_ordered)
+            if write_blocks:
+                can_share = False
+            else:
+                pass
+    return can_share
+
+
 def _flow_execution_reduction(logical: Any, bindings: Any, limits: Any) -> list[Any]:
     _core_coverage_mark("_flow_execution_reduction")
     empty = []
@@ -2349,62 +2821,6 @@ def _flow_execution_reduction(logical: Any, bindings: Any, limits: Any) -> list[
     return empty
 
 
-def _flow_plan_can_share_group(group: Any, candidate: Any) -> bool:
-    _core_coverage_mark("_flow_plan_can_share_group")
-    empty_list = []
-    candidate_barrier = _core_get(candidate, "barrier", True)
-    candidate_writes = _core_get(candidate, "writes", empty_list)
-    candidate_reads = _core_get(candidate, "reads", empty_list)
-    candidate_outputs = _core_get(candidate, "outputs", empty_list)
-    write_count = _core_len(candidate_writes)
-    no_writes = _core_eq(write_count, 0)
-    can_share = True
-    if candidate_barrier:
-        can_share = False
-    else:
-        pass
-    if no_writes:
-        can_share = False
-    else:
-        pass
-    for existing in group:
-        existing_barrier = _core_get(existing, "barrier", True)
-        if existing_barrier:
-            can_share = False
-        else:
-            pass
-        existing_writes = _core_get(existing, "writes", empty_list)
-        existing_reads = _core_get(existing, "reads", empty_list)
-        existing_outputs = _core_get(existing, "outputs", empty_list)
-        for read in candidate_reads:
-            read_conflict = _core_contains(existing_writes, read)
-            if read_conflict:
-                can_share = False
-            else:
-                pass
-        for existing_read in existing_reads:
-            reverse_read_conflict = _core_contains(candidate_writes, existing_read)
-            reverse_read_output = _core_contains(candidate_outputs, existing_read)
-            reverse_read_ordered = _core_not(reverse_read_output)
-            reverse_read_blocks = _core_and(reverse_read_conflict, reverse_read_ordered)
-            if reverse_read_blocks:
-                can_share = False
-            else:
-                pass
-        for write in candidate_writes:
-            write_conflict = _core_contains(existing_writes, write)
-            candidate_write_output = _core_contains(candidate_outputs, write)
-            existing_write_output = _core_contains(existing_outputs, write)
-            write_output = _core_or(candidate_write_output, existing_write_output)
-            write_ordered = _core_not(write_output)
-            write_blocks = _core_and(write_conflict, write_ordered)
-            if write_blocks:
-                can_share = False
-            else:
-                pass
-    return can_share
-
-
 def _flow_execution_path_matches(path: str, actual: str) -> bool:
     _core_coverage_mark("_flow_execution_path_matches")
     same = _core_eq(path, actual)
@@ -2437,31 +2853,6 @@ def _flow_execution_path_matches(path: str, actual: str) -> bool:
         previous = part
         index = _core_add(index, 1)
     return True
-
-
-def _flow_execution_covered(report: Any, path: str, expected_route: str) -> bool:
-    _core_coverage_mark("_flow_execution_covered")
-    events = _core_get(report, "events", None)
-    for event in events:
-        actual = _core_get(event, "path", "")
-        matches = _flow_execution_path_matches(path, actual)
-        if matches:
-            status = _core_get(event, "status", None)
-            completed = _core_eq(status, "completed")
-            cached = _core_eq(status, "cached")
-            ran = _core_or(completed, cached)
-            route = _core_get(event, "route", None)
-            any = _core_eq(expected_route, "")
-            assigned = _core_eq(route, expected_route)
-            routed = _core_or(any, assigned)
-            covered = _core_and(ran, routed)
-            if covered:
-                return True
-            else:
-                pass
-        else:
-            pass
-    return False
 
 
 def _flow_plan(flow: Any) -> Any:
@@ -2561,6 +2952,31 @@ def _flow_plan(flow: Any) -> Any:
     return plan
 
 
+def _flow_execution_covered(report: Any, path: str, expected_route: str) -> bool:
+    _core_coverage_mark("_flow_execution_covered")
+    events = _core_get(report, "events", None)
+    for event in events:
+        actual = _core_get(event, "path", "")
+        matches = _flow_execution_path_matches(path, actual)
+        if matches:
+            status = _core_get(event, "status", None)
+            completed = _core_eq(status, "completed")
+            cached = _core_eq(status, "cached")
+            ran = _core_or(completed, cached)
+            route = _core_get(event, "route", None)
+            any = _core_eq(expected_route, "")
+            assigned = _core_eq(route, expected_route)
+            routed = _core_or(any, assigned)
+            covered = _core_and(ran, routed)
+            if covered:
+                return True
+            else:
+                pass
+        else:
+            pass
+    return False
+
+
 def _flow_execute_prepared_plan(owner: Any, client: Any, values: Any, options: Any, prepared: Any, required: Any) -> Any:
     _core_coverage_mark("_flow_execute_prepared_plan")
     empty = {}
@@ -2616,6 +3032,33 @@ def _flow_execute_prepared_plan(owner: Any, client: Any, values: Any, options: A
         message = _core_string_format("Missing required execution path {}", path)
         _flow_execution_require(covered, message)
     return output
+
+
+def _flow_step_revisions(steps: list[Any]) -> list[Any]:
+    _core_coverage_mark("_flow_step_revisions")
+    rows = []
+    has_steps = _core_type_is(steps, "list")
+    if has_steps:
+        pass
+    else:
+        return rows
+    for step in steps:
+        name = _core_get(step, "name", None)
+        program = _core_get(step, "program", None)
+        revision = _core_flow_program_revision(program)
+        options = _core_get(step, "options", None)
+        child_steps = _core_get(step, "steps", None)
+        children = _core_get(options, "steps", child_steps)
+        branches = _core_get(options, "branches", None)
+        nested_steps = _flow_step_revisions(children)
+        nested_branches = _flow_step_revisions(branches)
+        row = []
+        row.append(name)
+        row.append(revision)
+        row.append(nested_steps)
+        row.append(nested_branches)
+        rows.append(row)
+    return rows
 
 
 def _flow_run_execution_plan(flow: Any, client: Any, values: Any, options: Any, artifact: Any) -> Any:
@@ -2773,33 +3216,6 @@ def _flow_run_execution_plan(flow: Any, client: Any, values: Any, options: Any, 
     return output
 
 
-def _flow_step_revisions(steps: list[Any]) -> list[Any]:
-    _core_coverage_mark("_flow_step_revisions")
-    rows = []
-    has_steps = _core_type_is(steps, "list")
-    if has_steps:
-        pass
-    else:
-        return rows
-    for step in steps:
-        name = _core_get(step, "name", None)
-        program = _core_get(step, "program", None)
-        revision = _core_flow_program_revision(program)
-        options = _core_get(step, "options", None)
-        child_steps = _core_get(step, "steps", None)
-        children = _core_get(options, "steps", child_steps)
-        branches = _core_get(options, "branches", None)
-        nested_steps = _flow_step_revisions(children)
-        nested_branches = _flow_step_revisions(branches)
-        row = []
-        row.append(name)
-        row.append(revision)
-        row.append(nested_steps)
-        row.append(nested_branches)
-        rows.append(row)
-    return rows
-
-
 def _flow_cache_revision(flow: Any) -> Any:
     _core_coverage_mark("_flow_cache_revision")
     plan = _flow_plan(flow)
@@ -2884,6 +3300,43 @@ def _flow_policy_replay(version: str, decide: Any, records: list[Any]) -> Any:
     return report
 
 
+def _flow_compare_models(flow: Any, client: Any, options: Any) -> list[Any]:
+    _core_coverage_mark("_flow_compare_models")
+    examples = _core_get(options, "examples", None)
+    choices = _core_get(options, "candidates", None)
+    names = _core_map_keys(choices)
+    has_examples = _core_truthy(examples)
+    has_choices = _core_truthy(names)
+    valid = _core_and(has_examples, has_choices)
+    if valid:
+        pass
+    else:
+        error = _core_validation_error("Expected held-out examples and at least one candidate")
+        raise error
+    results = []
+    for name in names:
+        candidate = _core_get(choices, name, None)
+        summary = _flow_compare_candidate(flow, client, options, name, candidate)
+        ordered = []
+        inserted = False
+        for old in results:
+            before = _flow_comparison_before(summary, old)
+            pending = _core_not(inserted)
+            insert = _core_and(pending, before)
+            if insert:
+                ordered.append(summary)
+                inserted = True
+            else:
+                pass
+            ordered.append(old)
+        if inserted:
+            pass
+        else:
+            ordered.append(summary)
+        results = ordered
+    return results
+
+
 def _flow_execution_route(router: Any, fallback: Any, bindings: Any, logical: Any, targets: Any, limits: Any, input: Any) -> Any:
     _core_coverage_mark("_flow_execution_route")
     field = _core_get(router, "feature", None)
@@ -2940,200 +3393,6 @@ def _flow_execution_route(router: Any, fallback: Any, bindings: Any, logical: An
     else:
         pass
     return upper
-
-
-def _flow_compare_models(flow: Any, client: Any, options: Any) -> list[Any]:
-    _core_coverage_mark("_flow_compare_models")
-    examples = _core_get(options, "examples", None)
-    choices = _core_get(options, "candidates", None)
-    names = _core_map_keys(choices)
-    has_examples = _core_truthy(examples)
-    has_choices = _core_truthy(names)
-    valid = _core_and(has_examples, has_choices)
-    if valid:
-        pass
-    else:
-        error = _core_validation_error("Expected held-out examples and at least one candidate")
-        raise error
-    results = []
-    for name in names:
-        candidate = _core_get(choices, name, None)
-        summary = _flow_compare_candidate(flow, client, options, name, candidate)
-        ordered = []
-        inserted = False
-        for old in results:
-            before = _flow_comparison_before(summary, old)
-            pending = _core_not(inserted)
-            insert = _core_and(pending, before)
-            if insert:
-                ordered.append(summary)
-                inserted = True
-            else:
-                pass
-            ordered.append(old)
-        if inserted:
-            pass
-        else:
-            ordered.append(summary)
-        results = ordered
-    return results
-
-
-def _flow_execution_candidates(logical: Any, targets: Any, bindings: Any, limits: Any, max: int) -> list[Any]:
-    _core_coverage_mark("_flow_execution_candidates")
-    strategies = []
-    routing = _flow_execution_decision_metadata(bindings)
-    choices = _core_is_not_none(routing)
-    if choices:
-        strategy = _flow_execution_original()
-        strategy["routing"] = routing
-        _flow_execution_prepare(strategy, bindings, logical, targets, limits)
-        strategies.append(strategy)
-    else:
-        pass
-    count = _core_len(strategies)
-    full = _core_gte(count, max)
-    if full:
-        return strategies
-    else:
-        pass
-    omit = _flow_execution_reduction(logical, bindings, limits)
-    reduces = _core_truthy(omit)
-    if reduces:
-        reduce = _flow_execution_original()
-        rewrite = _core_get(reduce, "rewrite", None)
-        rewrite["kind"] = "reduce"
-        rewrite["omit"] = omit
-        strategies.append(reduce)
-    else:
-        pass
-    rewrites = []
-    rewrites.append("fuse")
-    rewrites.append("split")
-    for kind in rewrites:
-        count = _core_len(strategies)
-        full = _core_gte(count, max)
-        if full:
-            return strategies
-        else:
-            pass
-        specs = _flow_execution_rewrite_specs(logical, bindings, limits, kind)
-        allowed = _core_truthy(specs)
-        if allowed:
-            strategy = _flow_execution_original()
-            rewrite = _core_get(strategy, "rewrite", None)
-            rewrite["kind"] = kind
-            strategies.append(strategy)
-        else:
-            pass
-    selected = _core_get(bindings, "paths", None)
-    restricted = _core_is_not_none(selected)
-    if restricted:
-        _flow_execution_validate_paths(selected, targets)
-    else:
-        pass
-    keys = _core_map_keys(targets)
-    paths = _core_sorted_strings(keys)
-    singles = []
-    partials = []
-    kinds = []
-    kinds.append("models")
-    kinds.append("decisions")
-    empty = {}
-    for kind in kinds:
-        models = _core_eq(kind, "models")
-        binding = "decisionModels"
-        if models:
-            binding = "models"
-        else:
-            pass
-        available = _core_get(bindings, binding, empty)
-        keys = _core_map_keys(available)
-        names = _core_sorted_strings(keys)
-        for name in names:
-            for path in paths:
-                count = _core_len(strategies)
-                full = _core_gte(count, max)
-                if full:
-                    return strategies
-                else:
-                    pass
-                node = _core_get(targets, path, None)
-                pinned = _core_get(node, "pinned", True)
-                if pinned:
-                    continue
-                else:
-                    pass
-                target = _core_get(node, "target", "generator")
-                generator = _core_eq(target, "generator")
-                if generator:
-                    pass
-                else:
-                    continue
-                decision = _core_get(node, "decisionEligible", False)
-                route_valid = _core_or(models, decision)
-                if route_valid:
-                    pass
-                else:
-                    continue
-                if restricted:
-                    allowed = _core_contains(selected, path)
-                    if allowed:
-                        pass
-                    else:
-                        continue
-                else:
-                    pass
-                strategy = _flow_execution_original()
-                map = _core_get(strategy, kind, None)
-                map[path] = name
-                partial = {}
-                index = _core_len(singles)
-                partial["strategy"] = strategy
-                partial["last"] = index
-                singles.append(strategy)
-                partials.append(partial)
-                strategies.append(strategy)
-    cursor = 0
-    while True:
-        count = _core_len(strategies)
-        full = _core_gte(count, max)
-        available = _core_len(partials)
-        exhausted = _core_gte(cursor, available)
-        done = _core_or(exhausted, full)
-        if done:
-            break
-        else:
-            pass
-        row = _core_list_get(partials, cursor, None)
-        first = _core_get(row, "strategy", None)
-        last = _core_get(row, "last", None)
-        cursor = _core_add(cursor, 1)
-        index = -1
-        for second in singles:
-            index = _core_add(index, 1)
-            seen = _core_lte(index, last)
-            if seen:
-                continue
-            else:
-                pass
-            count = _core_len(strategies)
-            full = _core_gte(count, max)
-            if full:
-                break
-            else:
-                pass
-            joined = _flow_execution_combine(first, second)
-            compatible = _core_is_not_none(joined)
-            if compatible:
-                partial = {}
-                partial["strategy"] = joined
-                partial["last"] = index
-                partials.append(partial)
-                strategies.append(joined)
-            else:
-                pass
-    return strategies
 
 
 def _flow_compare_candidate(flow: Any, client: Any, options: Any, name: str, candidate: Any) -> Any:
@@ -3259,6 +3518,173 @@ def _flow_compare_candidate(flow: Any, client: Any, options: Any, name: str, can
     return summary
 
 
+def _flow_execution_candidates(logical: Any, targets: Any, bindings: Any, limits: Any, max: int, specialist: Any) -> list[Any]:
+    _core_coverage_mark("_flow_execution_candidates")
+    strategies = []
+    trained = _core_is_not_none(specialist)
+    if trained:
+        strategies.append(specialist)
+    else:
+        pass
+    routing = _flow_execution_decision_metadata(bindings)
+    choices = _core_is_not_none(routing)
+    existing = _core_len(strategies)
+    capacity = _core_lt(existing, max)
+    try_route = _core_and(choices, capacity)
+    if try_route:
+        strategy = _flow_execution_original()
+        strategy["routing"] = routing
+        _flow_execution_prepare(strategy, bindings, logical, targets, limits)
+        strategies.append(strategy)
+    else:
+        pass
+    count = _core_len(strategies)
+    full = _core_gte(count, max)
+    if full:
+        return strategies
+    else:
+        pass
+    omit = _flow_execution_reduction(logical, bindings, limits)
+    reduces = _core_truthy(omit)
+    if reduces:
+        reduce = _flow_execution_original()
+        rewrite = _core_get(reduce, "rewrite", None)
+        rewrite["kind"] = "reduce"
+        rewrite["omit"] = omit
+        strategies.append(reduce)
+    else:
+        pass
+    rewrites = []
+    rewrites.append("fuse")
+    rewrites.append("split")
+    for kind in rewrites:
+        count = _core_len(strategies)
+        full = _core_gte(count, max)
+        if full:
+            return strategies
+        else:
+            pass
+        specs = _flow_execution_rewrite_specs(logical, bindings, limits, kind)
+        allowed = _core_truthy(specs)
+        if allowed:
+            strategy = _flow_execution_original()
+            rewrite = _core_get(strategy, "rewrite", None)
+            rewrite["kind"] = kind
+            strategies.append(strategy)
+        else:
+            pass
+    selected = _core_get(bindings, "paths", None)
+    restricted = _core_is_not_none(selected)
+    if restricted:
+        _flow_execution_validate_paths(selected, targets)
+    else:
+        pass
+    keys = _core_map_keys(targets)
+    paths = _core_sorted_strings(keys)
+    singles = []
+    partials = []
+    kinds = []
+    kinds.append("models")
+    kinds.append("decisions")
+    empty = {}
+    for kind in kinds:
+        models = _core_eq(kind, "models")
+        binding = "decisionModels"
+        if models:
+            binding = "models"
+        else:
+            pass
+        available = _core_get(bindings, binding, empty)
+        keys = _core_map_keys(available)
+        names = _core_sorted_strings(keys)
+        for name in names:
+            for path in paths:
+                count = _core_len(strategies)
+                full = _core_gte(count, max)
+                if full:
+                    return strategies
+                else:
+                    pass
+                node = _core_get(targets, path, None)
+                pinned = _core_get(node, "pinned", True)
+                if pinned:
+                    continue
+                else:
+                    pass
+                target = _core_get(node, "target", "generator")
+                generator = _core_eq(target, "generator")
+                agent_stage = _core_eq(target, "agentStage")
+                runnable = _core_or(generator, agent_stage)
+                if runnable:
+                    pass
+                else:
+                    continue
+                decision = _core_get(node, "decisionEligible", False)
+                route_valid = _core_or(models, decision)
+                if route_valid:
+                    pass
+                else:
+                    continue
+                if restricted:
+                    allowed = _core_contains(selected, path)
+                    if allowed:
+                        pass
+                    else:
+                        continue
+                else:
+                    pass
+                strategy = _flow_execution_original()
+                map = _core_get(strategy, kind, None)
+                map[path] = name
+                partial = {}
+                index = _core_len(singles)
+                partial["strategy"] = strategy
+                partial["last"] = index
+                singles.append(strategy)
+                partials.append(partial)
+                strategies.append(strategy)
+    cursor = 0
+    while True:
+        count = _core_len(strategies)
+        full = _core_gte(count, max)
+        available = _core_len(partials)
+        exhausted = _core_gte(cursor, available)
+        done = _core_or(exhausted, full)
+        if done:
+            break
+        else:
+            pass
+        row = _core_list_get(partials, cursor, None)
+        first = _core_get(row, "strategy", None)
+        last = _core_get(row, "last", None)
+        cursor = _core_add(cursor, 1)
+        index = -1
+        for second in singles:
+            index = _core_add(index, 1)
+            seen = _core_lte(index, last)
+            if seen:
+                continue
+            else:
+                pass
+            count = _core_len(strategies)
+            full = _core_gte(count, max)
+            if full:
+                break
+            else:
+                pass
+            joined = _flow_execution_combine(first, second)
+            compatible = _core_is_not_none(joined)
+            if compatible:
+                partial = {}
+                partial["strategy"] = joined
+                partial["last"] = index
+                partials.append(partial)
+                strategies.append(joined)
+            else:
+                pass
+    return strategies
+
+
 def _flow_comparison_exercised(report: Any, path: str) -> bool:
     _core_coverage_mark("_flow_comparison_exercised")
     events = _core_get(report, "events", None)
@@ -3276,29 +3702,6 @@ def _flow_comparison_exercised(report: Any, path: str) -> bool:
         else:
             pass
     return False
-
-
-def _flow_execution_combine(first: Any, second: Any) -> Any:
-    _core_coverage_mark("_flow_execution_combine")
-    models = _core_get(first, "models", None)
-    decisions = _core_get(first, "decisions", None)
-    new_models = _core_get(second, "models", None)
-    new_decisions = _core_get(second, "decisions", None)
-    occupied = _core_map_merge(models, decisions)
-    incoming = _core_map_merge(new_models, new_decisions)
-    paths = _core_map_keys(incoming)
-    for path in paths:
-        duplicate = _core_map_contains(occupied, path)
-        if duplicate:
-            return None
-        else:
-            pass
-    combined = _flow_execution_original()
-    all_models = _core_map_merge(models, new_models)
-    all_decisions = _core_map_merge(decisions, new_decisions)
-    combined["models"] = all_models
-    combined["decisions"] = all_decisions
-    return combined
 
 
 def _flow_p95(times: list[Any]) -> i64:
@@ -3337,13 +3740,41 @@ def _flow_p95(times: list[Any]) -> i64:
     return low
 
 
-def _flow_execution_partitions(train: list[Any], validation: list[Any]) -> None:
+def _flow_execution_combine(first: Any, second: Any) -> Any:
+    _core_coverage_mark("_flow_execution_combine")
+    models = _core_get(first, "models", None)
+    decisions = _core_get(first, "decisions", None)
+    new_models = _core_get(second, "models", None)
+    new_decisions = _core_get(second, "decisions", None)
+    occupied = _core_map_merge(models, decisions)
+    incoming = _core_map_merge(new_models, new_decisions)
+    paths = _core_map_keys(incoming)
+    for path in paths:
+        duplicate = _core_map_contains(occupied, path)
+        if duplicate:
+            return None
+        else:
+            pass
+    combined = _flow_execution_original()
+    all_models = _core_map_merge(models, new_models)
+    all_decisions = _core_map_merge(decisions, new_decisions)
+    combined["models"] = all_models
+    combined["decisions"] = all_decisions
+    return combined
+
+
+def _flow_execution_partitions(train: list[Any], validation: list[Any], teacher: list[Any]) -> None:
     _core_coverage_mark("_flow_execution_partitions")
     seen = {}
     ids = {}
     partitions = []
     partitions.append(train)
     partitions.append(validation)
+    teaching = _core_is_not_none(teacher)
+    if teaching:
+        partitions.append(teacher)
+    else:
+        pass
     for partition in partitions:
         list = _core_type_is(partition, "list")
         nonempty = _core_truthy(partition)
@@ -3405,6 +3836,25 @@ def _flow_comparison_before(left: Any, right: Any) -> bool:
     return before
 
 
+def _flow_contract(flow: Any) -> Any:
+    _core_coverage_mark("_flow_contract")
+    options = _core_get(flow, "options", None)
+    signature = _core_get(options, "signature", None)
+    missing = _core_is_none(signature)
+    if missing:
+        return None
+    else:
+        pass
+    text = _core_type_is(signature, "string")
+    if text:
+        parsed = parse_signature(signature)
+        return parsed
+    else:
+        pass
+    validate_signature(signature)
+    return signature
+
+
 def _flow_execution_measure(flow: Any, client: Any, plan: Any, options: Any, data: Any, counter: Any) -> Any:
     _core_coverage_mark("_flow_execution_measure")
     empty = {}
@@ -3415,12 +3865,20 @@ def _flow_execution_measure(flow: Any, client: Any, plan: Any, options: Any, dat
     forward = _core_get(options, "forwardOptions", empty)
     objective = _core_get(plan, "objective", None)
     needs_tokens = _core_eq(objective, "tokens")
+    factory = _core_get(options, "createProgram", None)
+    agent = _core_get(flow, "execution_agent", None)
+    adapts_agent = _core_is_not_none(agent)
+    teacher = _core_get(options, "_ax_capture_teacher", False)
     observations = []
     for example in data:
         _flow_check_abort(forward, "execution evaluation")
         call = _core_map_merge(empty, forward)
         isolated = _core_map_merge(empty, flow)
         input = _core_get(example, "input", None)
+        if adapts_agent:
+            isolated = _flow_execution_fresh_agent(factory, input, counter)
+        else:
+            pass
         values = _flow_execution_copy(input)
         reports = []
         observation = {}
@@ -3490,6 +3948,14 @@ def _flow_execution_measure(flow: Any, client: Any, plan: Any, options: Any, dat
         observation["tokens"] = token_sum
         observation["duration"] = elapsed
         observation["events"] = events
+        if teacher:
+            teacher_input = _flow_project_contract(flow, input, "input")
+            teacher_output = _flow_project_contract(flow, output, "output")
+            demo = _core_map_merge(teacher_input, teacher_output)
+            demo = _flow_execution_copy(demo)
+            observation["demo"] = demo
+        else:
+            pass
         if has_price:
             observation["cost"] = cost_sum
         else:
@@ -3498,25 +3964,6 @@ def _flow_execution_measure(flow: Any, client: Any, plan: Any, options: Any, dat
     result = _flow_execution_summarize(observations)
     result["observations"] = observations
     return result
-
-
-def _flow_contract(flow: Any) -> Any:
-    _core_coverage_mark("_flow_contract")
-    options = _core_get(flow, "options", None)
-    signature = _core_get(options, "signature", None)
-    missing = _core_is_none(signature)
-    if missing:
-        return None
-    else:
-        pass
-    text = _core_type_is(signature, "string")
-    if text:
-        parsed = parse_signature(signature)
-        return parsed
-    else:
-        pass
-    validate_signature(signature)
-    return signature
 
 
 def _flow_project_contract(flow: Any, values: Any, side: str) -> Any:
@@ -3586,58 +4033,6 @@ def _flow_project_fields(fields: list[Any], values: Any, side: str) -> Any:
             projected = _flow_project_field(field, value, side)
             out[name] = projected
     return out
-
-
-def _flow_execution_summarize(observations: list[Any]) -> Any:
-    _core_coverage_mark("_flow_execution_summarize")
-    count = _core_len(observations)
-    quality_sum = 0
-    token_sum = 0
-    cost_sum = 0
-    has_price = True
-    times = []
-    events = []
-    selected_models = []
-    for observation in observations:
-        quality = _core_get(observation, "quality", None)
-        quality_sum = _core_add(quality_sum, quality)
-        tokens = _core_get(observation, "tokens", None)
-        token_sum = _core_add(token_sum, tokens)
-        cost = _core_get(observation, "cost", None)
-        priced = _core_is_not_none(cost)
-        if priced:
-            cost_sum = _core_add(cost_sum, cost)
-        else:
-            has_price = False
-        duration = _core_get(observation, "duration", None)
-        times.append(duration)
-        progress = _core_get(observation, "events", None)
-        for event in progress:
-            events.append(event)
-        choice = _core_get(observation, "decisionChoice", None)
-        named = _core_is_not_none(choice)
-        if named:
-            selected_models.append(choice)
-        else:
-            pass
-    score = {}
-    quality = _core_div(quality_sum, count)
-    tokens = _core_div(token_sum, count)
-    p95 = _flow_p95(times)
-    score["cases"] = count
-    score["quality"] = quality
-    score["tokens"] = tokens
-    score["p95Ms"] = p95
-    if has_price:
-        cost = _core_div(cost_sum, count)
-        score["cost"] = cost
-    else:
-        pass
-    result = {}
-    result["score"] = score
-    result["events"] = events
-    result["decisionChoices"] = selected_models
-    return result
 
 
 def _flow_project_field(field: Any, value: Any, side: str) -> Any:
@@ -3723,6 +4118,78 @@ def _flow_project_field(field: Any, value: Any, side: str) -> Any:
     return value
 
 
+def _flow_execution_summarize(observations: list[Any]) -> Any:
+    _core_coverage_mark("_flow_execution_summarize")
+    count = _core_len(observations)
+    quality_sum = 0
+    token_sum = 0
+    cost_sum = 0
+    has_price = True
+    times = []
+    events = []
+    selected_models = []
+    for observation in observations:
+        quality = _core_get(observation, "quality", None)
+        quality_sum = _core_add(quality_sum, quality)
+        tokens = _core_get(observation, "tokens", None)
+        token_sum = _core_add(token_sum, tokens)
+        cost = _core_get(observation, "cost", None)
+        priced = _core_is_not_none(cost)
+        if priced:
+            cost_sum = _core_add(cost_sum, cost)
+        else:
+            has_price = False
+        duration = _core_get(observation, "duration", None)
+        times.append(duration)
+        progress = _core_get(observation, "events", None)
+        for event in progress:
+            events.append(event)
+        choice = _core_get(observation, "decisionChoice", None)
+        named = _core_is_not_none(choice)
+        if named:
+            selected_models.append(choice)
+        else:
+            pass
+    score = {}
+    quality = _core_div(quality_sum, count)
+    tokens = _core_div(token_sum, count)
+    p95 = _flow_p95(times)
+    score["cases"] = count
+    score["quality"] = quality
+    score["tokens"] = tokens
+    score["p95Ms"] = p95
+    if has_price:
+        cost = _core_div(cost_sum, count)
+        score["cost"] = cost
+    else:
+        pass
+    result = {}
+    result["score"] = score
+    result["events"] = events
+    result["decisionChoices"] = selected_models
+    return result
+
+
+def _flow_bind_fields(values: Any, bindings: Any) -> Any:
+    _core_coverage_mark("_flow_bind_fields")
+    missing = _core_is_none(bindings)
+    if missing:
+        return values
+    else:
+        pass
+    inputs = {}
+    names = _core_map_keys(bindings)
+    for name in names:
+        path = _core_get(bindings, name, None)
+        value = _flow_get_path(values, path)
+        present = _core_is_not_none(value)
+        if present:
+            inputs[name] = value
+        else:
+            pass
+    return inputs
+
+
 def _flow_execution_observed(strategy: Any, row: Any) -> bool:
     _core_coverage_mark("_flow_execution_observed")
     routing = _core_get(strategy, "routing", None)
@@ -3757,6 +4224,59 @@ def _flow_execution_observed(strategy: Any, row: Any) -> bool:
     return True
 
 
+def _flow_binding_reads(bindings: Any, program: Any) -> list[Any]:
+    _core_coverage_mark("_flow_binding_reads")
+    fields = _core_map_keys(bindings)
+    signature_text = _core_program_signature(program)
+    known_program = _core_truthy(signature_text)
+    if known_program:
+        signature = parse_signature(signature_text)
+        input_fields = _core_get(signature, "input_fields", None)
+        allowed = []
+        for field in input_fields:
+            name = _core_get(field, "name", None)
+            allowed.append(name)
+            present = _core_map_contains(bindings, name)
+            optional = _core_get(field, "is_optional", False)
+            can_bind = _core_or(present, optional)
+            if can_bind:
+                pass
+            else:
+                message = _core_string_format("Missing flow binding for node input \"{}\"", name)
+                error = _core_validation_error(message)
+                raise error
+        for name in fields:
+            known = _core_contains(allowed, name)
+            if known:
+                pass
+            else:
+                message = _core_string_format("Unknown flow node input \"{}\"", name)
+                error = _core_validation_error(message)
+                raise error
+    else:
+        pass
+    reads = []
+    for name in fields:
+        path = _core_get(bindings, name, None)
+        text = _core_type_is(path, "string")
+        nonempty = _core_truthy(path)
+        valid = _core_and(text, nonempty)
+        if valid:
+            pass
+        else:
+            message = _core_string_format("Expected a state path for flow binding \"{}\"", name)
+            error = _core_validation_error(message)
+            raise error
+        parts = _core_string_split(path, ".")
+        root = _core_list_get(parts, 0, "")
+        seen = _core_contains(reads, root)
+        if seen:
+            pass
+        else:
+            reads.append(root)
+    return reads
+
+
 def _flow_optimize_execution(flow: Any, client: Any, options: Any) -> Any:
     _core_coverage_mark("_flow_optimize_execution")
     safe = _core_get(options, "replaySafe", False)
@@ -3766,14 +4286,46 @@ def _flow_optimize_execution(flow: Any, client: Any, options: Any) -> Any:
     limits = _core_get(options, "constraints", None)
     training = _core_get(options, "examples", None)
     validation = _core_get(options, "validationExamples", None)
-    _flow_execution_partitions(training, validation)
     bindings = _core_get(options, "bindings", options)
+    no_options = {}
+    options = _core_map_merge(no_options, options)
+    bindings = _core_map_merge(no_options, bindings)
+    options["bindings"] = bindings
+    specialize = _core_get(bindings, "specialize", None)
+    teaching = _core_is_not_none(specialize)
+    teacher = _core_none()
+    if teaching:
+        teacher = _core_get(options, "specializationExamples", None)
+        provided = _core_truthy(teacher)
+        _flow_execution_require(provided, "Specialization requires independent teacher examples")
+    else:
+        pass
+    _flow_execution_partitions(training, validation, teacher)
     verification_hash = _flow_execution_verification_hash(bindings)
     verification = _core_get(bindings, "verification", None)
     failure = _core_get(verification, "onFailure", None)
     replay = _core_eq(failure, "escalate")
     revision = _core_get(bindings, "revision", None)
     logical = _flow_logical_execution_plan(flow, revision)
+    agent = _core_get(flow, "execution_agent", None)
+    adapts_agent = _core_is_not_none(agent)
+    instances = {}
+    if adapts_agent:
+        factory = _core_get(options, "createProgram", None)
+        available = _core_is_not_none(factory)
+        _flow_execution_require(available, "Use a fresh evaluation agent factory")
+        state = _core_flow_agent_state(agent)
+        identity = _core_get(state, "_execution_instance", None)
+        instances[identity] = True
+    else:
+        pass
+    bounds = {}
+    teacher_cost = 0
+    if teaching:
+        bounds = _flow_execution_specialization_limits(logical, bindings, limits)
+        teacher_cost = _core_len(teacher)
+    else:
+        pass
     operations = _core_get(logical, "operations", None)
     targets = _flow_execution_targets(operations)
     _flow_execution_constraints(objective, limits, targets)
@@ -3807,6 +4359,7 @@ def _flow_optimize_execution(flow: Any, client: Any, options: Any) -> Any:
     integer = _core_math_floor(max)
     whole = _core_eq(max, integer)
     overhead = _core_add(batch, reserve)
+    overhead = _core_add(overhead, teacher_cost)
     min = _core_add(candidate_cost, overhead)
     enough = _core_gte(max, min)
     fixed = _core_and(whole, enough)
@@ -3815,7 +4368,6 @@ def _flow_optimize_execution(flow: Any, client: Any, options: Any) -> Any:
     available = _core_add(max, negative)
     quotient = _core_div(available, candidate_cost)
     max_candidates = _core_math_floor(quotient)
-    candidates = _flow_execution_candidates(logical, targets, bindings, limits, max_candidates)
     min_leaf = _core_get(options, "minLeafSize", 2)
     valid_leaf = _flow_execution_number(min_leaf, 9007199254740991, "minimum leaf size")
     whole_leaf = _core_math_floor(valid_leaf)
@@ -3826,11 +4378,26 @@ def _flow_optimize_execution(flow: Any, client: Any, options: Any) -> Any:
     counter = {}
     counter["evaluations"] = 0
     counter["max"] = max
+    counter["agentInstances"] = instances
     original = _flow_execution_original()
     base = _flow_execution_artifact(logical, original, objective, limits, guarded, verification_hash)
     baseline_sample = _flow_execution_measure(flow, client, base, options, training, counter)
     baseline_sample["strategy"] = original
     reference = _core_get(baseline_sample, "score", None)
+    specialist = _core_none()
+    demos = _core_none()
+    if teaching:
+        learned = _flow_execution_teacher_candidate(flow, client, base, options, teacher, counter, bounds)
+        specialist = _core_get(learned, "strategy", None)
+        demos = _core_get(learned, "demos", None)
+        present = _core_is_not_none(specialist)
+        if present:
+            bindings["demos"] = demos
+        else:
+            pass
+    else:
+        pass
+    candidates = _flow_execution_candidates(logical, targets, bindings, limits, max_candidates, specialist)
     training_summary = {}
     training_summary["baseline"] = reference
     out = {}
@@ -3935,6 +4502,23 @@ def _flow_optimize_execution(flow: Any, client: Any, options: Any) -> Any:
         if accepted:
             out["status"] = "recommended"
             out["plan"] = winner
+            physical = _core_get(winner, "physical", None)
+            router = _core_get(physical, "router", None)
+            strategies = []
+            default_strategy = _core_get(physical, "default", None)
+            strategies.append(default_strategy)
+            low = _core_get(router, "low", None)
+            strategies.append(low)
+            high = _core_get(router, "high", None)
+            strategies.append(high)
+            for strategy in strategies:
+                rewrite = _core_get(strategy, "rewrite", None)
+                kind = _core_get(rewrite, "kind", None)
+                needs_demos = _core_eq(kind, "specialize")
+                if needs_demos:
+                    out["demos"] = demos
+                else:
+                    pass
         else:
             pass
         reason = _core_get(choice, "reason", None)
@@ -3954,79 +4538,6 @@ def _flow_optimize_execution(flow: Any, client: Any, options: Any) -> Any:
     evaluations = _core_get(counter, "evaluations", None)
     out["evaluations"] = evaluations
     return out
-
-
-def _flow_bind_fields(values: Any, bindings: Any) -> Any:
-    _core_coverage_mark("_flow_bind_fields")
-    missing = _core_is_none(bindings)
-    if missing:
-        return values
-    else:
-        pass
-    inputs = {}
-    names = _core_map_keys(bindings)
-    for name in names:
-        path = _core_get(bindings, name, None)
-        value = _flow_get_path(values, path)
-        present = _core_is_not_none(value)
-        if present:
-            inputs[name] = value
-        else:
-            pass
-    return inputs
-
-
-def _flow_binding_reads(bindings: Any, program: Any) -> list[Any]:
-    _core_coverage_mark("_flow_binding_reads")
-    fields = _core_map_keys(bindings)
-    signature_text = _core_program_signature(program)
-    known_program = _core_truthy(signature_text)
-    if known_program:
-        signature = parse_signature(signature_text)
-        input_fields = _core_get(signature, "input_fields", None)
-        allowed = []
-        for field in input_fields:
-            name = _core_get(field, "name", None)
-            allowed.append(name)
-            present = _core_map_contains(bindings, name)
-            optional = _core_get(field, "is_optional", False)
-            can_bind = _core_or(present, optional)
-            if can_bind:
-                pass
-            else:
-                message = _core_string_format("Missing flow binding for node input \"{}\"", name)
-                error = _core_validation_error(message)
-                raise error
-        for name in fields:
-            known = _core_contains(allowed, name)
-            if known:
-                pass
-            else:
-                message = _core_string_format("Unknown flow node input \"{}\"", name)
-                error = _core_validation_error(message)
-                raise error
-    else:
-        pass
-    reads = []
-    for name in fields:
-        path = _core_get(bindings, name, None)
-        text = _core_type_is(path, "string")
-        nonempty = _core_truthy(path)
-        valid = _core_and(text, nonempty)
-        if valid:
-            pass
-        else:
-            message = _core_string_format("Expected a state path for flow binding \"{}\"", name)
-            error = _core_validation_error(message)
-            raise error
-        parts = _core_string_split(path, ".")
-        root = _core_list_get(parts, 0, "")
-        seen = _core_contains(reads, root)
-        if seen:
-            pass
-        else:
-            reads.append(root)
-    return reads
 
 
 def _flow_cache_lookup(flow: Any, values: Any, options: Any) -> Any:
@@ -4051,6 +4562,12 @@ def _flow_cache_lookup(flow: Any, values: Any, options: Any) -> Any:
     execution_plan = _core_get(opts, "executionPlan", None)
     planned = _core_is_not_none(execution_plan)
     if planned:
+        return lookup
+    else:
+        pass
+    agent = _core_get(flow, "execution_agent", None)
+    stateful = _core_is_not_none(agent)
+    if stateful:
         return lookup
     else:
         pass
@@ -4137,15 +4654,6 @@ def _flow_check_abort(options: Any, location: str) -> None:
     return none
 
 
-def _flow_execution_subset(rows: list[Any], indices: list[Any]) -> list[Any]:
-    _core_coverage_mark("_flow_execution_subset")
-    subset = []
-    for index in indices:
-        row = _core_list_get(rows, index, None)
-        subset.append(row)
-    return subset
-
-
 def _flow_project_returns(state: Any, returns: Any) -> Any:
     _core_coverage_mark("_flow_project_returns")
     empty_map = {}
@@ -4188,6 +4696,74 @@ def _flow_project_returns(state: Any, returns: Any) -> Any:
     return output
 
 
+def _flow_project_output(flow: Any, state: Any, returns: Any) -> Any:
+    _core_coverage_mark("_flow_project_output")
+    result = _flow_project_returns(state, returns)
+    signature = _flow_contract(flow)
+    untyped = _core_is_none(signature)
+    if untyped:
+        return result
+    else:
+        pass
+    fields = _core_get(signature, "output_fields", None)
+    for field in fields:
+        optional = _core_get(field, "is_optional", False)
+        if optional:
+            name = _core_get(field, "name", None)
+            path = _core_get(returns, name, None)
+            single = _core_type_is(path, "string")
+            if single:
+                present = _flow_path_present(state, path)
+                if present:
+                    pass
+                else:
+                    _core_map_delete(result, name)
+            else:
+                pass
+        else:
+            pass
+    out = _flow_project_fields(fields, result, "output")
+    return out
+
+
+def _flow_path_present(state: Any, path: str) -> bool:
+    _core_coverage_mark("_flow_path_present")
+    parts = _core_string_split(path, ".")
+    current = state
+    for key in parts:
+        present = _core_map_contains(current, key)
+        if present:
+            pass
+        else:
+            return False
+        current = _core_get(current, key, None)
+    return True
+
+
+def _flow_execution_subset(rows: list[Any], indices: list[Any]) -> list[Any]:
+    _core_coverage_mark("_flow_execution_subset")
+    subset = []
+    for index in indices:
+        row = _core_list_get(rows, index, None)
+        subset.append(row)
+    return subset
+
+
+def _flow_get_path(state: Any, path: Any) -> Any:
+    _core_coverage_mark("_flow_get_path")
+    none = _core_none()
+    path_text = _core_string_str(path)
+    parts = _core_string_split(path_text, ".")
+    current = state
+    for part in parts:
+        is_object = _core_type_is(current, "object")
+        if is_object:
+            current = _core_get(current, part, none)
+        else:
+            current = none
+    return current
+
+
 def _flow_execution_router_leaf(baseline: Any, trials: list[Any], indices: list[Any], plan: Any) -> Any:
     _core_coverage_mark("_flow_execution_router_leaf")
     source = _core_get(baseline, "observations", None)
@@ -4222,6 +4798,29 @@ def _flow_execution_router_leaf(baseline: Any, trials: list[Any], indices: list[
     keep = _core_eq(reason, "unchanged")
     if keep:
         return baseline
+    else:
+        pass
+    return None
+
+
+def _flow_progress(flow: Any, options: Any, event: Any) -> None:
+    _core_coverage_mark("_flow_progress")
+    empty = []
+    events = _core_get(flow, "run_events", empty)
+    events.append(event)
+    flow["run_events"] = events
+    owned = _core_get(flow, "_ax_owned_node", False)
+    if owned:
+        return None
+    else:
+        pass
+    snake = _core_get(options, "on_progress", None)
+    callback = _core_get(options, "onProgress", snake)
+    notify = _core_is_not_none(callback)
+    if notify:
+        empty_map = {}
+        copy = _core_map_merge(empty_map, event)
+        _core_object_call_method(callback, "call", copy)
     else:
         pass
     return None
@@ -4378,88 +4977,6 @@ def _flow_execution_fit_router(baseline: Any, trials: list[Any], data: list[Any]
     return result
 
 
-def _flow_project_output(flow: Any, state: Any, returns: Any) -> Any:
-    _core_coverage_mark("_flow_project_output")
-    result = _flow_project_returns(state, returns)
-    signature = _flow_contract(flow)
-    untyped = _core_is_none(signature)
-    if untyped:
-        return result
-    else:
-        pass
-    fields = _core_get(signature, "output_fields", None)
-    for field in fields:
-        optional = _core_get(field, "is_optional", False)
-        if optional:
-            name = _core_get(field, "name", None)
-            path = _core_get(returns, name, None)
-            single = _core_type_is(path, "string")
-            if single:
-                present = _flow_path_present(state, path)
-                if present:
-                    pass
-                else:
-                    _core_map_delete(result, name)
-            else:
-                pass
-        else:
-            pass
-    out = _flow_project_fields(fields, result, "output")
-    return out
-
-
-def _flow_path_present(state: Any, path: str) -> bool:
-    _core_coverage_mark("_flow_path_present")
-    parts = _core_string_split(path, ".")
-    current = state
-    for key in parts:
-        present = _core_map_contains(current, key)
-        if present:
-            pass
-        else:
-            return False
-        current = _core_get(current, key, None)
-    return True
-
-
-def _flow_get_path(state: Any, path: Any) -> Any:
-    _core_coverage_mark("_flow_get_path")
-    none = _core_none()
-    path_text = _core_string_str(path)
-    parts = _core_string_split(path_text, ".")
-    current = state
-    for part in parts:
-        is_object = _core_type_is(current, "object")
-        if is_object:
-            current = _core_get(current, part, none)
-        else:
-            current = none
-    return current
-
-
-def _flow_progress(flow: Any, options: Any, event: Any) -> None:
-    _core_coverage_mark("_flow_progress")
-    empty = []
-    events = _core_get(flow, "run_events", empty)
-    events.append(event)
-    flow["run_events"] = events
-    owned = _core_get(flow, "_ax_owned_node", False)
-    if owned:
-        return None
-    else:
-        pass
-    snake = _core_get(options, "on_progress", None)
-    callback = _core_get(options, "onProgress", snake)
-    notify = _core_is_not_none(callback)
-    if notify:
-        empty_map = {}
-        copy = _core_map_merge(empty_map, event)
-        _core_object_call_method(callback, "call", copy)
-    else:
-        pass
-    return None
-
-
 def _flow_usage_rows(usage: Any) -> list[Any]:
     _core_coverage_mark("_flow_usage_rows")
     rows = []
@@ -4498,6 +5015,92 @@ def _flow_merge_usage(prev: Any, added: Any) -> Any:
             rows.append(row)
         usage[node] = rows
     return usage
+
+
+def _flow_node_progress(flow: Any, prepared: Any, status: str, started: int) -> None:
+    _core_coverage_mark("_flow_node_progress")
+    options = _core_get(prepared, "options", None)
+    program = _core_get(prepared, "program", None)
+    event = {}
+    path = _core_get(options, "executionPath", "root")
+    identity = _core_get(options, "stageIdentity", None)
+    turn = _core_get(identity, "turn", 0)
+    route = _core_get(prepared, "route", "primary")
+    event["path"] = path
+    event["status"] = status
+    event["turn"] = turn
+    event["route"] = route
+    running = _core_eq(status, "started")
+    if running:
+        pass
+    else:
+        now = _core_flow_now()
+        negated = _core_mul(started, -1)
+        duration = _core_add(now, negated)
+        event["durationMs"] = duration
+        usage = _core_agent_stage_usage(program)
+        rows = _flow_usage_rows(usage)
+        total = 0
+        model = _core_get(options, "model", None)
+        for item in rows:
+            direct = _core_get(item, "total_tokens", 0)
+            direct = _core_get(item, "totalTokens", direct)
+            tokens = _core_get(item, "tokens", None)
+            snake = _core_get(tokens, "total_tokens", direct)
+            count = _core_get(tokens, "totalTokens", snake)
+            total = _core_add(total, count)
+            model = _core_get(item, "model", model)
+        event["tokens"] = total
+        named = _core_is_not_none(model)
+        if named:
+            event["model"] = model
+        else:
+            pass
+    _flow_progress(flow, options, event)
+    return None
+
+
+def _flow_publish_report(owner: Any, run: Any, options: Any, started: int, status: str) -> None:
+    _core_coverage_mark("_flow_publish_report")
+    empty = []
+    events = _core_get(run, "run_events", empty)
+    usage = _core_get(run, "usage", None)
+    rows = _flow_usage_rows(usage)
+    now = _core_flow_now()
+    negated = _core_mul(started, -1)
+    duration = _core_add(now, negated)
+    context_snake = _core_get(options, "usage_context", None)
+    context = _core_get(options, "usageContext", context_snake)
+    run_id = _core_get(context, "runId", None)
+    generate = _core_is_none(run_id)
+    if generate:
+        random = _core_math_random()
+        run_id = _core_string_format("flow-{}-{}", started, random)
+    else:
+        pass
+    report = {}
+    report["runId"] = run_id
+    report["durationMs"] = duration
+    report["status"] = status
+    report["events"] = events
+    report["usage"] = rows
+    keys = []
+    keys.append("usage")
+    keys.append("traces")
+    keys.append("chat_log")
+    keys.append("completed_state")
+    for key in keys:
+        value = _core_get(run, key, None)
+        owner[key] = value
+    owner["last_run_report"] = report
+    snake = _core_get(options, "on_run", None)
+    callback = _core_get(options, "onRun", snake)
+    notify = _core_is_not_none(callback)
+    if notify:
+        _core_object_call_method(callback, "call", report)
+    else:
+        pass
+    return None
 
 
 def _flow_execution_validate_leaves(plan: Any, base: Any, measure: Any) -> bool:
@@ -4561,47 +5164,39 @@ def _flow_execution_validate_leaves(plan: Any, base: Any, measure: Any) -> bool:
     return True
 
 
-def _flow_node_progress(flow: Any, prepared: Any, status: str, started: int) -> None:
-    _core_coverage_mark("_flow_node_progress")
-    options = _core_get(prepared, "options", None)
-    program = _core_get(prepared, "program", None)
-    event = {}
-    path = _core_get(options, "executionPath", "root")
-    identity = _core_get(options, "stageIdentity", None)
-    turn = _core_get(identity, "turn", 0)
-    route = _core_get(prepared, "route", "primary")
-    event["path"] = path
-    event["status"] = status
-    event["turn"] = turn
-    event["route"] = route
-    running = _core_eq(status, "started")
-    if running:
-        pass
-    else:
-        now = _core_flow_now()
-        negated = _core_mul(started, -1)
-        duration = _core_add(now, negated)
-        event["durationMs"] = duration
-        usage = _core_agent_stage_usage(program)
-        rows = _flow_usage_rows(usage)
-        total = 0
-        model = _core_get(options, "model", None)
-        for item in rows:
-            direct = _core_get(item, "total_tokens", 0)
-            direct = _core_get(item, "totalTokens", direct)
-            tokens = _core_get(item, "tokens", None)
-            snake = _core_get(tokens, "total_tokens", direct)
-            count = _core_get(tokens, "totalTokens", snake)
-            total = _core_add(total, count)
-            model = _core_get(item, "model", model)
-        event["tokens"] = total
-        named = _core_is_not_none(model)
-        if named:
-            event["model"] = model
+def _flow_record_child_chat_log(flow: Any, node: str, program: Any) -> Any:
+    _core_coverage_mark("_flow_record_child_chat_log")
+    empty_list = []
+    chat_log = _core_get(flow, "chat_log", empty_list)
+    child_log = _core_agent_stage_chat_log(program)
+    for entry in child_log:
+        entry_name = _core_get(entry, "name", "")
+        has_entry_name = _core_truthy(entry_name)
+        if has_entry_name:
+            prefixed_entry_name = _core_string_format("{}.{}", node, entry_name)
+            entry["name"] = prefixed_entry_name
         else:
-            pass
-    _flow_progress(flow, options, event)
-    return None
+            entry["name"] = node
+        chat_log.append(entry)
+    flow["chat_log"] = chat_log
+    return chat_log
+
+
+def _flow_record_child_usage(flow: Any, node: str, program: Any) -> Any:
+    _core_coverage_mark("_flow_record_child_usage")
+    empty_map = {}
+    previous = _core_get(flow, "usage", empty_map)
+    usage = previous
+    child_usage = _core_agent_stage_usage(program)
+    has_usage = _core_truthy(child_usage)
+    if has_usage:
+        addition = {}
+        addition[node] = child_usage
+        usage = _flow_merge_usage(previous, addition)
+    else:
+        pass
+    flow["usage"] = usage
+    return usage
 
 
 def _flow_execution_rewrite_specs(logical: Any, bindings: Any, limits: Any, kind: str) -> list[Any]:
@@ -4741,84 +5336,6 @@ def _flow_execution_rewrite_specs(logical: Any, bindings: Any, limits: Any, kind
     return specs
 
 
-def _flow_publish_report(owner: Any, run: Any, options: Any, started: int, status: str) -> None:
-    _core_coverage_mark("_flow_publish_report")
-    empty = []
-    events = _core_get(run, "run_events", empty)
-    usage = _core_get(run, "usage", None)
-    rows = _flow_usage_rows(usage)
-    now = _core_flow_now()
-    negated = _core_mul(started, -1)
-    duration = _core_add(now, negated)
-    context_snake = _core_get(options, "usage_context", None)
-    context = _core_get(options, "usageContext", context_snake)
-    run_id = _core_get(context, "runId", None)
-    generate = _core_is_none(run_id)
-    if generate:
-        random = _core_math_random()
-        run_id = _core_string_format("flow-{}-{}", started, random)
-    else:
-        pass
-    report = {}
-    report["runId"] = run_id
-    report["durationMs"] = duration
-    report["status"] = status
-    report["events"] = events
-    report["usage"] = rows
-    keys = []
-    keys.append("usage")
-    keys.append("traces")
-    keys.append("chat_log")
-    keys.append("completed_state")
-    for key in keys:
-        value = _core_get(run, key, None)
-        owner[key] = value
-    owner["last_run_report"] = report
-    snake = _core_get(options, "on_run", None)
-    callback = _core_get(options, "onRun", snake)
-    notify = _core_is_not_none(callback)
-    if notify:
-        _core_object_call_method(callback, "call", report)
-    else:
-        pass
-    return None
-
-
-def _flow_record_child_chat_log(flow: Any, node: str, program: Any) -> Any:
-    _core_coverage_mark("_flow_record_child_chat_log")
-    empty_list = []
-    chat_log = _core_get(flow, "chat_log", empty_list)
-    child_log = _core_agent_stage_chat_log(program)
-    for entry in child_log:
-        entry_name = _core_get(entry, "name", "")
-        has_entry_name = _core_truthy(entry_name)
-        if has_entry_name:
-            prefixed_entry_name = _core_string_format("{}.{}", node, entry_name)
-            entry["name"] = prefixed_entry_name
-        else:
-            entry["name"] = node
-        chat_log.append(entry)
-    flow["chat_log"] = chat_log
-    return chat_log
-
-
-def _flow_record_child_usage(flow: Any, node: str, program: Any) -> Any:
-    _core_coverage_mark("_flow_record_child_usage")
-    empty_map = {}
-    previous = _core_get(flow, "usage", empty_map)
-    usage = previous
-    child_usage = _core_agent_stage_usage(program)
-    has_usage = _core_truthy(child_usage)
-    if has_usage:
-        addition = {}
-        addition[node] = child_usage
-        usage = _flow_merge_usage(previous, addition)
-    else:
-        pass
-    flow["usage"] = usage
-    return usage
-
-
 def _flow_record_child_traces(flow: Any, node: str, program: Any) -> Any:
     _core_coverage_mark("_flow_record_child_traces")
     empty_list = []
@@ -4832,29 +5349,6 @@ def _flow_record_child_traces(flow: Any, node: str, program: Any) -> Any:
         traces.append(entry)
     flow["traces"] = traces
     return traces
-
-
-def _flow_execution_synthetic_spec(name: str, signature: Any, bindings: Any) -> Any:
-    _core_coverage_mark("_flow_execution_synthetic_spec")
-    spec = {}
-    text = signature_to_string(signature)
-    decision = decision_signature_compatible(signature)
-    outputs = _core_get(signature, "output_fields", None)
-    fields = []
-    for output in outputs:
-        internal = _core_get(output, "is_internal", False)
-        if internal:
-            pass
-        else:
-            field = _core_get(output, "name", None)
-            fields.append(field)
-    spec["name"] = name
-    spec["signature"] = text
-    spec["bindings"] = bindings
-    spec["outputs"] = fields
-    spec["pinned"] = False
-    spec["decisionEligible"] = decision
-    return spec
 
 
 def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, options: Any) -> Any:
@@ -5083,6 +5577,29 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
         pass
     _core_map_delete(runtime_options, "_ax_flow_stream_sink")
     return prepared
+
+
+def _flow_execution_synthetic_spec(name: str, signature: Any, bindings: Any) -> Any:
+    _core_coverage_mark("_flow_execution_synthetic_spec")
+    spec = {}
+    text = signature_to_string(signature)
+    decision = decision_signature_compatible(signature)
+    outputs = _core_get(signature, "output_fields", None)
+    fields = []
+    for output in outputs:
+        internal = _core_get(output, "is_internal", False)
+        if internal:
+            pass
+        else:
+            field = _core_get(output, "name", None)
+            fields.append(field)
+    spec["name"] = name
+    spec["signature"] = text
+    spec["bindings"] = bindings
+    spec["outputs"] = fields
+    spec["pinned"] = False
+    spec["decisionEligible"] = decision
+    return spec
 
 
 def _flow_execution_synthetic_targets(specs: list[Any]) -> Any:
@@ -5898,6 +6415,13 @@ def _flow_forward(flow: Any, client: Any, values: Any, options: Any) -> Any:
     planned = _core_is_not_none(execution_plan)
     if planned:
         out = _flow_run_execution_plan(flow, client, values, options, execution_plan)
+        return out
+    else:
+        pass
+    agent = _core_get(flow, "execution_agent", None)
+    adapts_agent = _core_is_not_none(agent)
+    if adapts_agent:
+        out = _flow_forward_agent_adapter(flow, agent, client, values, options)
         return out
     else:
         pass

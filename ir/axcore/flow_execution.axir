@@ -180,6 +180,13 @@ module @ax.flow_execution version "0.1" {
       %trimmed = core.string_trim %revision
       %nonempty = core.call intrinsic.ne(%trimmed, "")
       core.call @flow_execution_require(%nonempty, "An execution revision is required")
+      %agent = core.get %flow["execution_agent"]
+      %adapts_agent = core.call intrinsic.is_not_none(%agent)
+      core.if %adapts_agent {
+        %state = core.call intrinsic.flow.agent_state(%agent)
+        %logical = core.call @flow_agent_logical_plan(%state, %revision)
+        core.return %logical
+      }
       %contract = core.call @flow_contract(%flow)
       %explicit = core.call intrinsic.is_not_none(%contract)
       %signature = core.let ""
@@ -417,7 +424,9 @@ module @ax.flow_execution version "0.1" {
         %available = core.call intrinsic.not(%pinned)
         %target = core.get %node["target"] default "generator"
         %generator = core.call intrinsic.eq(%target, "generator")
-        %available = core.call intrinsic.and(%available, %generator)
+        %agent_stage = core.call intrinsic.eq(%target, "agentStage")
+        %runnable = core.call intrinsic.or(%generator, %agent_stage)
+        %available = core.call intrinsic.and(%available, %runnable)
         %message = core.call intrinsic.string.format("Invalid execution binding at {}", %path)
         core.call @flow_execution_require(%available, %message)
         core.if %restricted {
@@ -437,6 +446,10 @@ module @ax.flow_execution version "0.1" {
         %service = core.get %services[%name]
         %bound_service = core.call intrinsic.truthy(%service)
         core.call @flow_execution_require(%bound_service, %message)
+        core.if %agent_stage {
+          %keyed = core.type_is %service type "string"
+          core.call @flow_execution_require(%keyed, "Agent stage assignments require a model key")
+        }
         core.set %bound[%path] = %service
       }
       core.return %bound
@@ -468,7 +481,9 @@ module @ax.flow_execution version "0.1" {
       %reduce = core.call intrinsic.eq(%kind, "reduce")
       %fuse = core.call intrinsic.eq(%kind, "fuse")
       %split = core.call intrinsic.eq(%kind, "split")
-      %synthetic = core.call intrinsic.or(%fuse, %split)
+      %specialize = core.call intrinsic.eq(%kind, "specialize")
+      %structural = core.call intrinsic.or(%fuse, %split)
+      %synthetic = core.call intrinsic.or(%structural, %specialize)
       %preserves_steps = core.call intrinsic.or(%original, %reduce)
       %permitted = core.call intrinsic.or(%preserves_steps, %synthetic)
       core.call @flow_execution_require(%permitted, "Unauthorized execution rewrite")
@@ -493,7 +508,11 @@ module @ax.flow_execution version "0.1" {
       %decision_names = core.get %strategy["decisions"] default %empty
       %specs = core.list
       core.if %synthetic {
-        %specs = core.call @flow_execution_rewrite_specs(%logical, %bindings, %limits, %kind)
+        core.if %specialize {
+          %specs = core.call @flow_execution_specialist_spec(%logical, %bindings, %limits, %rewrite)
+        } else {
+          %specs = core.call @flow_execution_rewrite_specs(%logical, %bindings, %limits, %kind)
+        }
         %rewrites_allowed = core.call intrinsic.truthy(%specs)
         core.call @flow_execution_require(%rewrites_allowed, "Unauthorized execution rewrite")
         %targets = core.call @flow_execution_synthetic_targets(%specs)
@@ -903,12 +922,17 @@ module @ax.flow_execution version "0.1" {
     attr emit_module = "flow"
     attr private = true
     tag "src/ax/flow/optimization.ts#assignments"
-    type signature = "(json, json, json, json, i64) -> list<json> throws"
-    body @entry(%logical: json, %targets: json, %bindings: json, %limits: json, %max: i64) {
+    type signature = "(json, json, json, json, i64, json) -> list<json> throws"
+    body @entry(%logical: json, %targets: json, %bindings: json, %limits: json, %max: i64, %specialist: json) {
       %strategies = core.list
+      %trained = core.call intrinsic.is_not_none(%specialist)
+      core.if %trained { core.append %strategies, %specialist }
       %routing = core.call @flow_execution_decision_metadata(%bindings)
       %choices = core.call intrinsic.is_not_none(%routing)
-      core.if %choices {
+      %existing = core.call intrinsic.len(%strategies)
+      %capacity = core.call intrinsic.lt(%existing, %max)
+      %try_route = core.call intrinsic.and(%choices, %capacity)
+      core.if %try_route {
         %strategy = core.call @flow_execution_original()
         core.set %strategy["routing"] = %routing
         core.call @flow_execution_prepare(%strategy, %bindings, %logical, %targets, %limits)
@@ -970,7 +994,9 @@ module @ax.flow_execution version "0.1" {
             core.if %pinned { core.continue }
             %target = core.get %node["target"] default "generator"
             %generator = core.call intrinsic.eq(%target, "generator")
-            core.if %generator {} else { core.continue }
+            %agent_stage = core.call intrinsic.eq(%target, "agentStage")
+            %runnable = core.call intrinsic.or(%generator, %agent_stage)
+            core.if %runnable {} else { core.continue }
             %decision = core.get %node["decisionEligible"] default false
             %route_valid = core.call intrinsic.or(%models, %decision)
             core.if %route_valid {} else { core.continue }
@@ -1056,13 +1082,15 @@ module @ax.flow_execution version "0.1" {
     attr core_kind = "func"
     attr emit_module = "flow"
     attr private = true
-    type signature = "(list<json>, list<json>) -> void throws"
-    body @entry(%train: list<json>, %validation: list<json>) {
+    type signature = "(list<json>, list<json>, list<json>) -> void throws"
+    body @entry(%train: list<json>, %validation: list<json>, %teacher: list<json>) {
       %seen = core.map
       %ids = core.map
       %partitions = core.list
       core.append %partitions, %train
       core.append %partitions, %validation
+      %teaching = core.call intrinsic.is_not_none(%teacher)
+      core.if %teaching { core.append %partitions, %teacher }
       core.for %partition in %partitions {
         %list = core.type_is %partition type "list"
         %nonempty = core.call intrinsic.truthy(%partition)
@@ -1110,12 +1138,19 @@ module @ax.flow_execution version "0.1" {
       %forward = core.get %options["forwardOptions"] default %empty
       %objective = core.get %plan["objective"]
       %needs_tokens = core.call intrinsic.eq(%objective, "tokens")
+      %factory = core.get %options["createProgram"]
+      %agent = core.get %flow["execution_agent"]
+      %adapts_agent = core.call intrinsic.is_not_none(%agent)
+      %teacher = core.get %options["_ax_capture_teacher"] default false
       %observations = core.list
       core.for %example in %data {
         core.call @flow_check_abort(%forward, "execution evaluation")
         %call = core.call intrinsic.map.merge(%empty, %forward)
         %isolated = core.call intrinsic.map.merge(%empty, %flow)
         %input = core.get %example["input"]
+        core.if %adapts_agent {
+          %isolated = core.call @flow_execution_fresh_agent(%factory, %input, %counter)
+        }
         %values = core.call @flow_execution_copy(%input)
         %reports = core.list
         %observation = core.map
@@ -1180,6 +1215,13 @@ module @ax.flow_execution version "0.1" {
         core.set %observation["tokens"] = %token_sum
         core.set %observation["duration"] = %elapsed
         core.set %observation["events"] = %events
+        core.if %teacher {
+          %teacher_input = core.call @flow_project_contract(%flow, %input, "input")
+          %teacher_output = core.call @flow_project_contract(%flow, %output, "output")
+          %demo = core.call intrinsic.map.merge(%teacher_input, %teacher_output)
+          %demo = core.call @flow_execution_copy(%demo)
+          core.set %observation["demo"] = %demo
+        }
         core.if %has_price { core.set %observation["cost"] = %cost_sum }
         core.append %observations, %observation
       }
@@ -1289,14 +1331,43 @@ module @ax.flow_execution version "0.1" {
       %limits = core.get %options["constraints"]
       %training = core.get %options["examples"]
       %validation = core.get %options["validationExamples"]
-      core.call @flow_execution_partitions(%training, %validation)
       %bindings = core.get %options["bindings"] default %options
+      %no_options = core.map
+      %options = core.call intrinsic.map.merge(%no_options, %options)
+      %bindings = core.call intrinsic.map.merge(%no_options, %bindings)
+      core.set %options["bindings"] = %bindings
+      %specialize = core.get %bindings["specialize"]
+      %teaching = core.call intrinsic.is_not_none(%specialize)
+      %teacher = core.call intrinsic.none()
+      core.if %teaching {
+        %teacher = core.get %options["specializationExamples"]
+        %provided = core.call intrinsic.truthy(%teacher)
+        core.call @flow_execution_require(%provided, "Specialization requires independent teacher examples")
+      }
+      core.call @flow_execution_partitions(%training, %validation, %teacher)
       %verification_hash = core.call @flow_execution_verification_hash(%bindings)
       %verification = core.get %bindings["verification"]
       %failure = core.get %verification["onFailure"]
       %replay = core.call intrinsic.eq(%failure, "escalate")
       %revision = core.get %bindings["revision"]
       %logical = core.call @flow_logical_execution_plan(%flow, %revision)
+      %agent = core.get %flow["execution_agent"]
+      %adapts_agent = core.call intrinsic.is_not_none(%agent)
+      %instances = core.map
+      core.if %adapts_agent {
+        %factory = core.get %options["createProgram"]
+        %available = core.call intrinsic.is_not_none(%factory)
+        core.call @flow_execution_require(%available, "Use a fresh evaluation agent factory")
+        %state = core.call intrinsic.flow.agent_state(%agent)
+        %identity = core.get %state["_execution_instance"]
+        core.set %instances[%identity] = true
+      }
+      %bounds = core.map
+      %teacher_cost = core.let 0
+      core.if %teaching {
+        %bounds = core.call @flow_execution_specialization_limits(%logical, %bindings, %limits)
+        %teacher_cost = core.call intrinsic.len(%teacher)
+      }
       %operations = core.get %logical["operations"]
       %targets = core.call @flow_execution_targets(%operations)
       core.call @flow_execution_constraints(%objective, %limits, %targets)
@@ -1328,6 +1399,7 @@ module @ax.flow_execution version "0.1" {
       %integer = core.call intrinsic.math.floor(%max)
       %whole = core.call intrinsic.eq(%max, %integer)
       %overhead = core.call intrinsic.add(%batch, %reserve)
+      %overhead = core.call intrinsic.add(%overhead, %teacher_cost)
       %min = core.call intrinsic.add(%candidate_cost, %overhead)
       %enough = core.call intrinsic.gte(%max, %min)
       %fixed = core.call intrinsic.and(%whole, %enough)
@@ -1336,7 +1408,6 @@ module @ax.flow_execution version "0.1" {
       %available = core.call intrinsic.add(%max, %negative)
       %quotient = core.call intrinsic.div(%available, %candidate_cost)
       %max_candidates = core.call intrinsic.math.floor(%quotient)
-      %candidates = core.call @flow_execution_candidates(%logical, %targets, %bindings, %limits, %max_candidates)
       %min_leaf = core.get %options["minLeafSize"] default 2
       %valid_leaf = core.call @flow_execution_number(%min_leaf, 9007199254740991.0, "minimum leaf size")
       %whole_leaf = core.call intrinsic.math.floor(%valid_leaf)
@@ -1347,11 +1418,22 @@ module @ax.flow_execution version "0.1" {
       %counter = core.map
       core.set %counter["evaluations"] = 0
       core.set %counter["max"] = %max
+      core.set %counter["agentInstances"] = %instances
       %original = core.call @flow_execution_original()
       %base = core.call @flow_execution_artifact(%logical, %original, %objective, %limits, %guarded, %verification_hash)
       %baseline_sample = core.call @flow_execution_measure(%flow, %client, %base, %options, %training, %counter)
       core.set %baseline_sample["strategy"] = %original
       %reference = core.get %baseline_sample["score"]
+      %specialist = core.call intrinsic.none()
+      %demos = core.call intrinsic.none()
+      core.if %teaching {
+        %learned = core.call @flow_execution_teacher_candidate(%flow, %client, %base, %options, %teacher, %counter, %bounds)
+        %specialist = core.get %learned["strategy"]
+        %demos = core.get %learned["demos"]
+        %present = core.call intrinsic.is_not_none(%specialist)
+        core.if %present { core.set %bindings["demos"] = %demos }
+      }
+      %candidates = core.call @flow_execution_candidates(%logical, %targets, %bindings, %limits, %max_candidates, %specialist)
       %training_summary = core.map
       core.set %training_summary["baseline"] = %reference
       %out = core.map
@@ -1447,6 +1529,21 @@ module @ax.flow_execution version "0.1" {
         core.if %accepted {
           core.set %out["status"] = "recommended"
           core.set %out["plan"] = %winner
+          %physical = core.get %winner["physical"]
+          %router = core.get %physical["router"]
+          %strategies = core.list
+          %default_strategy = core.get %physical["default"]
+          core.append %strategies, %default_strategy
+          %low = core.get %router["low"]
+          core.append %strategies, %low
+          %high = core.get %router["high"]
+          core.append %strategies, %high
+          core.for %strategy in %strategies {
+            %rewrite = core.get %strategy["rewrite"]
+            %kind = core.get %rewrite["kind"]
+            %needs_demos = core.call intrinsic.eq(%kind, "specialize")
+            core.if %needs_demos { core.set %out["demos"] = %demos }
+          }
         }
         %reason = core.get %choice["reason"]
         core.if %covered {} else { %reason = core.let "unobserved path" }

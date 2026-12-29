@@ -4517,8 +4517,17 @@ static void run_flow(Value fixture) {
   if (display(Core::get(fixture, "operation")) == "execution_search") {
     std::vector<std::unique_ptr<AxGen>> programs;
     std::vector<std::unique_ptr<AxFlow>> flows;
+    std::vector<std::unique_ptr<ScriptedCodeRuntime>> runtimes;
     std::vector<std::unique_ptr<AxAgent>> agents;
-    AxFlow program = build_flow(fixture, programs, flows, agents);
+    const auto agent_spec = Core::get(fixture, "agent_execution");
+    auto create_program = [&](Value) {
+      Value config = Core::map_merge(Value::object(), Core::get(agent_spec, "options"));
+      runtimes.push_back(std::make_unique<ScriptedCodeRuntime>(Core::get(agent_spec, "runtime_script")));
+      Core::set(config, "runtime", Core::code_runtime_ref(*runtimes.back()));
+      agents.push_back(std::make_unique<AxAgent>(display(Core::get(agent_spec, "signature")), config));
+      return agents.back()->execution_flow();
+    };
+    AxFlow program = agent_spec.is_null() ? build_flow(fixture, programs, flows, agents) : create_program(Value());
     ConformanceScriptedAI client(Core::get(fixture, "responses"), Core::get(fixture, "client_features"));
     Value bindings = Core::map_merge(Value::object(), Core::get(fixture, "execution_search"));
     if (Core::truthy(Core::get(fixture, "search_features"))) {
@@ -4545,6 +4554,12 @@ static void run_flow(Value fixture) {
       Core::set(bindings, "verification", verification);
     }
     Value options = Core::map_merge(Value::object(), bindings);
+    if (!agent_spec.is_null()) {
+      Core::set(options, "createProgram", flow_callback([&](Value input) {
+        flows.push_back(std::make_unique<AxFlow>(create_program(input)));
+        return Core::agent_stage_ref(*flows.back());
+      }));
+    }
     Core::set(options, "metric", flow_callback([](Value row) {
       return display(Core::get(Core::get(row, "output"), "answer")) == "correct" ? 1 : 0;
     }));
@@ -4562,6 +4577,7 @@ static void run_flow(Value fixture) {
       Value saved = Core::json_parse_strict(Core::json_stable_stringify(Core::get(result, "plan")));
       assert_equal(program.get_logical_execution_plan(display(Core::get(bindings, "revision"))),
           Core::get(saved, "logical"), "logical plan");
+      if (!agent_spec.is_null()) Core::set(bindings, "demos", Core::get(result, "demos"));
       Value call = object({{"model", "scripted-chat"}, {"executionPlan", saved}, {"executionBindings", bindings}});
       Value expected_deltas = Core::get(fixture, "expected_deltas");
       if (!expected_deltas.is_null()) {
@@ -4600,6 +4616,15 @@ static void run_flow(Value fixture) {
         const auto& request = client.requests.at(std::stoul(display(index)));
         if (stringify(request).find(display(Core::get(excluded, "text"))) != std::string::npos) {
           throw AxError("fixture", "local data leaked into a model request");
+        }
+      }
+    }
+    const auto required = Core::get(fixture, "expected_request_includes");
+    if (!required.is_null()) {
+      for (const auto& index : Core::iter(Core::get(required, "indices"))) {
+        const auto& request = client.requests.at(std::stoul(display(index)));
+        if (stringify(request).find(display(Core::get(required, "text"))) == std::string::npos) {
+          throw AxError("fixture", "private demonstrations missing from the specialist request");
         }
       }
     }

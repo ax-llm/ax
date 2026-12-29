@@ -85,6 +85,7 @@ const (
 	IntrinsicFlowGeneratorOptions      CoreIntrinsic = "intrinsic.flow.generator_options"
 	IntrinsicFlowProgramRevision       CoreIntrinsic = "intrinsic.flow.program_revision"
 	IntrinsicFlowNestedState           CoreIntrinsic = "intrinsic.flow.nested_state"
+	IntrinsicFlowAgentState            CoreIntrinsic = "intrinsic.flow.agent_state"
 	IntrinsicFlowRunPreparedNode       CoreIntrinsic = "intrinsic.flow.run_prepared_node"
 	IntrinsicFlowForwardRewrite        CoreIntrinsic = "intrinsic.flow.forward_rewrite"
 	IntrinsicFlowNow                   CoreIntrinsic = "intrinsic.flow.now"
@@ -272,6 +273,7 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicFlowGeneratorOptions:      "_core_flow_generator_options",
 	IntrinsicFlowProgramRevision:       "_core_flow_program_revision",
 	IntrinsicFlowNestedState:           "_core_flow_nested_state",
+	IntrinsicFlowAgentState:            "_core_flow_agent_state",
 	IntrinsicFlowRunPreparedNode:       "_core_flow_run_prepared_node",
 	IntrinsicFlowForwardRewrite:        "_core_flow_forward_rewrite",
 	IntrinsicFlowNow:                   "_core_flow_now",
@@ -560,6 +562,7 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.run_control.aborted":                   true,
 	"intrinsic.flow.program_revision":                 true,
 	"intrinsic.flow.nested_state":                     true,
+	"intrinsic.flow.agent_state":                      true,
 	"intrinsic.flow.run_prepared_node":                true,
 	"intrinsic.flow.forward_rewrite":                  true,
 	"intrinsic.flow.now":                              true,
@@ -877,6 +880,7 @@ var coreIntrinsicInfo = map[string]CoreIntrinsicInfo{
 	"intrinsic.run_control.aborted":                 intrinsicInfo("intrinsic.run_control.aborted", 1, 1, false, "bool"),
 	"intrinsic.flow.program_revision":               intrinsicInfo("intrinsic.flow.program_revision", 1, 1, true, "json"),
 	"intrinsic.flow.nested_state":                   intrinsicInfo("intrinsic.flow.nested_state", 1, 1, false, "json"),
+	"intrinsic.flow.agent_state":                    intrinsicInfo("intrinsic.flow.agent_state", 1, 1, false, "json"),
 	"intrinsic.flow.run_prepared_node":              intrinsicInfo("intrinsic.flow.run_prepared_node", 4, 4, true, "json"),
 	"intrinsic.flow.forward_rewrite":                intrinsicInfo("intrinsic.flow.forward_rewrite", 5, 5, true, "json"),
 	"intrinsic.flow.now":                            intrinsicInfo("intrinsic.flow.now", 0, 0, false, "i64"),

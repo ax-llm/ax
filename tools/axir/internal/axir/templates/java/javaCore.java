@@ -999,6 +999,10 @@ final class Core {
     return program instanceof AxFlow flow ? flow.state : null;
   }
 
+  static Object flowAgentState(Object program) {
+    return program instanceof AxAgent agent ? agent.state : null;
+  }
+
   static Object flowNow() {
     return System.nanoTime() / 1_000_000L;
   }
@@ -1007,7 +1011,13 @@ final class Core {
     List<Object> nodes = new ArrayList<>();
     for (Object spec : asList(specs)) {
       var node = new LinkedHashMap<>(asMap(spec));
-      node.put("program", Ax.ax(String.valueOf(node.get("signature"))));
+      var program = Ax.ax(String.valueOf(node.get("signature")));
+      if (node.containsKey("examples")) {
+        var examples = new ArrayList<Map<String, Object>>();
+        for (var example : asList(node.get("examples"))) examples.add(asMap(example));
+        program.setExamples(examples);
+      }
+      node.put("program", program);
       nodes.add(node);
     }
     return _flow_execution_synthetic_forward(owner, client, values, options, nodes);

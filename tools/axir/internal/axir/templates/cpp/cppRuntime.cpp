@@ -2346,6 +2346,18 @@ Value Core::flow_nested_state(Value program) {
   auto* flow = dynamic_cast<AxFlow*>(stage);
   return flow ? flow->value() : Value();
 }
+Value Core::flow_agent_state(Value program) {
+  auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
+  auto* agent = dynamic_cast<AxAgent*>(stage);
+  return agent ? agent->state_ : Value();
+}
+
+AxFlow AxAgent::execution_flow() & {
+  Value owner = Core::_flow_execution_agent_owner(Core::agent_stage_ref(*this));
+  AxFlow flow(Core::get(owner, "options"));
+  flow.state_ = std::move(owner);
+  return flow;
+}
 Value Core::flow_now() {
   auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
   return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
@@ -2355,6 +2367,8 @@ Value Core::flow_forward_rewrite(Value owner, Value client, Value values, Value 
   Value nodes = Value::array();
   for (const auto& spec : Core::iter(specs)) {
     programs.push_back(std::make_unique<AxGen>(Core::parse_signature(Core::get(spec, "signature"))));
+    const auto examples = Core::get(spec, "examples");
+    if (Core::truthy(examples)) programs.back()->set_examples(examples);
     Value node = Core::map_merge(Value::object(), spec);
     Core::set(node, "program", Core::agent_stage_ref(*programs.back()));
     Core::append(nodes, node);
