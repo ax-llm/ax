@@ -3322,6 +3322,15 @@ def _run_agent_forward(fixture):
         for item in fixture.get("expected_request_contains") or []:
             if str(item) not in request_text:
                 raise FixtureError(f"agent request missing {item!r}: {request_text}")
+    if "expected_stage_report" in fixture:
+        report = ag.get_last_run_report()
+        expected = fixture["expected_stage_report"]
+        _assert_equal(report["status"], expected["status"], "agent stage report status")
+        _assert_equal(
+            [{key: event[key] for key in ("path", "status")} for event in report["events"]],
+            expected["events"],
+            "agent stage report events",
+        )
     if "expected_decision_requests" in fixture:
         _assert_equal(len(decision_client.requests), fixture["expected_decision_requests"], "advisory requests")
     if "expected_stage_request_not_contains" in fixture:

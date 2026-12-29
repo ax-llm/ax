@@ -191,6 +191,18 @@ public final class AxAgent implements AxProgram {
     return forward(client, values, Map.of());
   }
 
+  public Map<String, Object> getExecutionPlan(Map<String, Object> options) {
+    return Core.asMap(Core._agent_execution_plan(state, options));
+  }
+
+  public Map<String, Object> getExecutionPlan() {
+    return getExecutionPlan(Map.of());
+  }
+
+  public Map<String, Object> getLastRunReport() {
+    return Core.asMap(Core.get(state, "last_run_report", Map.of()));
+  }
+
   public AxFlow executionFlow() {
     var owner = Core.asMap(Core._flow_execution_agent_owner(this));
     var flow = new AxFlow(Core.asMap(owner.get("options")));

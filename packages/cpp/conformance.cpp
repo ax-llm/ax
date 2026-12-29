@@ -2856,6 +2856,16 @@ static void run_agent_forward(Value fixture) {
     }
     assert_equal(Value(actual), Core::get(spec, "messages"), stage + " first request");
   }
+  const auto expected_report = Core::get(fixture, "expected_stage_report");
+  if (!expected_report.is_null()) {
+    const auto report = ag->get_last_run_report();
+    assert_equal(Core::get(report, "status"), Core::get(expected_report, "status"), "agent stage report status");
+    Array events;
+    for (const auto& event : Core::iter(Core::get(report, "events"))) {
+      events.push_back(object({{"path", Core::get(event, "path")}, {"status", Core::get(event, "status")}}));
+    }
+    assert_equal(Value(events), Core::get(expected_report, "events"), "agent stage report events");
+  }
   const auto expected_decisions = Core::get(fixture, "expected_decision_requests");
   if (!expected_decisions.is_null()) {
     assert_equal(Value(static_cast<double>(decision->requests.size())), expected_decisions, "advisory requests");

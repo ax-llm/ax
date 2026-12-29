@@ -22,6 +22,7 @@ module @ax.root version "0.1" {
   import @ax.decisions from "decisions.axir"
   import @ax.google_decisions from "google_decisions.axir"
   import @ax.agent_decision_ranking from "agent_decision_ranking.axir"
+  import @ax.agent_stage_reporting from "agent_stage_reporting.axir"
   import @ax.agent from "agent.axir"
   import @ax.environment from "environment.axir"
   import @ax.optimize from "optimize.axir"

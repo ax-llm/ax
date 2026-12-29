@@ -5091,7 +5091,7 @@
     },
     {
       "id": "axir-2026-12-15-stream-axagent-through-the-shared-stage-graph",
-      "status": "open",
+      "status": "done",
       "title": "Stream AxAgent through the shared stage graph",
       "createdAt": "2026-12-15",
       "sourcePR": null,
@@ -5110,9 +5110,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "11988180ccc50eddf5a63f5a79041411bfc1d7f1",
+      "verification": "All five generated SDK release suites passed with 2453 fixtures each. TypeScript-derived cases verify direct executor skip, guarded distiller skip, preserved context and an aborted responder when streaming stops early. Live Python streaming reported each stage and completed with a cited answer. Website link and quality checks passed."
     },
     {
       "id": "axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate",

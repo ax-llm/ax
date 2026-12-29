@@ -101,6 +101,13 @@ from .agent import (
     _optimization_component,
 )
 from .mcp import resolve_execution_context
+from .agent import (
+    _flow_agent_logical_plan,
+    _flow_agent_stage_config,
+    _flow_progress,
+    _flow_publish_report,
+    _flow_usage_rows,
+)
 from .ai import (
     merge_attributed_options,
     model_options_for_service,
@@ -1289,89 +1296,10 @@ def _program_trace_event(program_id: str, kind: str, payload: Any) -> Any:
     return event
 
 
-def _flow_agent_stage_config(state: Any, stage: str) -> Any:
-    _core_coverage_mark("_flow_agent_stage_config")
-    options = _core_get(state, "options", None)
-    camel = "contextOptions"
-    snake = "context_options"
-    executor = _core_eq(stage, "executor")
-    if executor:
-        camel = "executorOptions"
-        snake = "executor_options"
-    else:
-        pass
-    responder = _core_eq(stage, "responder")
-    if responder:
-        camel = "responderOptions"
-        snake = "responder_options"
-    else:
-        pass
-    legacy = _core_get(options, snake, None)
-    configured = _core_get(options, camel, legacy)
-    return configured
-
-
 def _program_child_component_prefix(owner: str, node: str) -> str:
     _core_coverage_mark("_program_child_component_prefix")
     path = _core_string_format("{}.{}::", owner, node)
     return path
-
-
-def _flow_agent_logical_plan(state: Any, revision: str) -> Any:
-    _core_coverage_mark("_flow_agent_logical_plan")
-    signature = _core_get(state, "signature", None)
-    text = signature_to_string(signature)
-    stages = []
-    stages.append("distiller")
-    stages.append("executor")
-    stages.append("responder")
-    operations = []
-    for stage in stages:
-        operation = {}
-        options = _flow_agent_stage_config(state, stage)
-        model = _core_get(options, "model", None)
-        service = _core_get(options, "ai", None)
-        has_model = _core_is_not_none(model)
-        has_service = _core_is_not_none(service)
-        pinned = _core_or(has_model, has_service)
-        path = _core_string_format("root/{}", stage)
-        key = _core_string_format("{}_signature", stage)
-        contract = _core_get(state, key, None)
-        exists = _core_is_not_none(contract)
-        if exists:
-            is_text = _core_type_is(contract, "string")
-            if is_text:
-                pass
-            else:
-                contract = signature_to_string(contract)
-            operation["signature"] = contract
-        else:
-            pass
-        if has_model:
-            operation["model"] = model
-        else:
-            pass
-        operation["kind"] = "execute"
-        operation["name"] = stage
-        operation["target"] = "agentStage"
-        operation["path"] = path
-        operation["pinned"] = pinned
-        operations.append(operation)
-    logical = {}
-    options = _core_get(state, "options", None)
-    legacy = _core_get(options, "direct_response", None)
-    direct = _core_get(options, "directResponse", legacy)
-    context = _core_get(state, "context_fields", None)
-    logical["directResponse"] = direct
-    logical["contextFields"] = context
-    logical["version"] = 1
-    logical["kind"] = "agent"
-    logical["revision"] = revision
-    logical["signature"] = text
-    logical["operations"] = operations
-    logical["autoParallel"] = False
-    logical["declarative"] = False
-    return logical
 
 
 def _flow_select_execution(baseline: Any, candidates: Any, objective: Any, constraints: Any) -> Any:
@@ -1481,7 +1409,11 @@ def _flow_forward_agent_adapter(owner: Any, agent: Any, client: Any, values: Any
     _flow_check_abort(options, "agent execution")
     input = _flow_project_contract(owner, values, "input")
     started = _core_flow_now()
-    output = _core_agent_stage_forward(agent, client, input, options)
+    empty = {}
+    agent_options = _core_map_merge(empty, options)
+    _core_map_delete(agent_options, "onRun")
+    _core_map_delete(agent_options, "on_run")
+    output = _core_agent_stage_forward(agent, client, input, agent_options)
     _flow_check_abort(options, "agent execution")
     projected = _flow_project_contract(owner, output, "output")
     state = _core_flow_agent_state(agent)
@@ -2257,6 +2189,40 @@ def _flow_step(kind: str, name: str, program: Any, options: Any) -> Any:
     return step
 
 
+def _flow_execution_verification_hash(binding: Any) -> Any:
+    _core_coverage_mark("_flow_execution_verification_hash")
+    verification = _core_get(binding, "verification", None)
+    exists = _core_is_not_none(verification)
+    if exists:
+        pass
+    else:
+        return None
+    model = _core_get(binding, "decisionModel", None)
+    configured = _core_truthy(model)
+    evidence = _core_get(verification, "evidence", None)
+    callback = _core_is_not_none(evidence)
+    failure = _core_get(verification, "onFailure", None)
+    reject = _core_eq(failure, "reject")
+    escalate = _core_eq(failure, "escalate")
+    safe = _core_get(verification, "replaySafe", None)
+    authorized = _core_eq(safe, True)
+    replay = _core_and(escalate, authorized)
+    policy = _core_or(reject, replay)
+    bound = _core_and(configured, callback)
+    valid = _core_and(bound, policy)
+    _flow_execution_require(valid, "Verification requires a decision model, evidence callback, and failure policy")
+    criteria = _core_get(verification, "checks", None)
+    threshold = _core_get(verification, "minProbability", 0.5)
+    _flow_check_decision_criteria(criteria, threshold)
+    payload = []
+    payload.append(criteria)
+    payload.append(threshold)
+    payload.append(failure)
+    serialized = _core_json_stable_stringify(payload)
+    hash = _core_crypto_sha256_hex(serialized)
+    return hash
+
+
 def _flow_execution_teacher_candidate(flow: Any, client: Any, plan: Any, options: Any, teacher: list[Any], counter: Any, bounds: Any) -> Any:
     _core_coverage_mark("_flow_execution_teacher_candidate")
     empty = {}
@@ -2350,40 +2316,6 @@ def _flow_execution_teacher_candidate(flow: Any, client: Any, plan: Any, options
     best["strategy"] = strategy
     best["demos"] = demos
     return best
-
-
-def _flow_execution_verification_hash(binding: Any) -> Any:
-    _core_coverage_mark("_flow_execution_verification_hash")
-    verification = _core_get(binding, "verification", None)
-    exists = _core_is_not_none(verification)
-    if exists:
-        pass
-    else:
-        return None
-    model = _core_get(binding, "decisionModel", None)
-    configured = _core_truthy(model)
-    evidence = _core_get(verification, "evidence", None)
-    callback = _core_is_not_none(evidence)
-    failure = _core_get(verification, "onFailure", None)
-    reject = _core_eq(failure, "reject")
-    escalate = _core_eq(failure, "escalate")
-    safe = _core_get(verification, "replaySafe", None)
-    authorized = _core_eq(safe, True)
-    replay = _core_and(escalate, authorized)
-    policy = _core_or(reject, replay)
-    bound = _core_and(configured, callback)
-    valid = _core_and(bound, policy)
-    _flow_execution_require(valid, "Verification requires a decision model, evidence callback, and failure policy")
-    criteria = _core_get(verification, "checks", None)
-    threshold = _core_get(verification, "minProbability", 0.5)
-    _flow_check_decision_criteria(criteria, threshold)
-    payload = []
-    payload.append(criteria)
-    payload.append(threshold)
-    payload.append(failure)
-    serialized = _core_json_stable_stringify(payload)
-    hash = _core_crypto_sha256_hex(serialized)
-    return hash
 
 
 def _flow_execution_artifact(logical: Any, strategy: Any, objective: Any, constraints: Any, guarded: bool, verification: Any) -> Any:
@@ -4959,29 +4891,6 @@ def _flow_execution_router_leaf(baseline: Any, trials: list[Any], indices: list[
     return None
 
 
-def _flow_progress(flow: Any, options: Any, event: Any) -> None:
-    _core_coverage_mark("_flow_progress")
-    empty = []
-    events = _core_get(flow, "run_events", empty)
-    events.append(event)
-    flow["run_events"] = events
-    owned = _core_get(flow, "_ax_owned_node", False)
-    if owned:
-        return None
-    else:
-        pass
-    snake = _core_get(options, "on_progress", None)
-    callback = _core_get(options, "onProgress", snake)
-    notify = _core_is_not_none(callback)
-    if notify:
-        empty_map = {}
-        copy = _core_map_merge(empty_map, event)
-        _core_object_call_method(callback, "call", copy)
-    else:
-        pass
-    return None
-
-
 def _flow_execution_fit_router(baseline: Any, trials: list[Any], data: list[Any], plan: Any, features: Any, min_leaf: int) -> Any:
     _core_coverage_mark("_flow_execution_fit_router")
     feature_rows = []
@@ -5133,27 +5042,6 @@ def _flow_execution_fit_router(baseline: Any, trials: list[Any], data: list[Any]
     return result
 
 
-def _flow_usage_rows(usage: Any) -> list[Any]:
-    _core_coverage_mark("_flow_usage_rows")
-    rows = []
-    list = _core_type_is(usage, "list")
-    if list:
-        return usage
-    else:
-        pass
-    object = _core_type_is(usage, "object")
-    if object:
-        keys = _core_map_keys(usage)
-        for key in keys:
-            value = _core_get(usage, key, None)
-            children = _flow_usage_rows(value)
-            for row in children:
-                rows.append(row)
-    else:
-        pass
-    return rows
-
-
 def _flow_merge_usage(prev: Any, added: Any) -> Any:
     _core_coverage_mark("_flow_merge_usage")
     empty = {}
@@ -5213,49 +5101,6 @@ def _flow_node_progress(flow: Any, prepared: Any, status: str, started: int) -> 
         else:
             pass
     _flow_progress(flow, options, event)
-    return None
-
-
-def _flow_publish_report(owner: Any, run: Any, options: Any, started: int, status: str) -> None:
-    _core_coverage_mark("_flow_publish_report")
-    empty = []
-    events = _core_get(run, "run_events", empty)
-    usage = _core_get(run, "usage", None)
-    rows = _flow_usage_rows(usage)
-    now = _core_flow_now()
-    negated = _core_mul(started, -1)
-    duration = _core_add(now, negated)
-    context_snake = _core_get(options, "usage_context", None)
-    context = _core_get(options, "usageContext", context_snake)
-    run_id = _core_get(context, "runId", None)
-    generate = _core_is_none(run_id)
-    if generate:
-        random = _core_math_random()
-        run_id = _core_string_format("flow-{}-{}", started, random)
-    else:
-        pass
-    report = {}
-    report["runId"] = run_id
-    report["durationMs"] = duration
-    report["status"] = status
-    report["events"] = events
-    report["usage"] = rows
-    keys = []
-    keys.append("usage")
-    keys.append("traces")
-    keys.append("chat_log")
-    keys.append("completed_state")
-    for key in keys:
-        value = _core_get(run, key, None)
-        owner[key] = value
-    owner["last_run_report"] = report
-    snake = _core_get(options, "on_run", None)
-    callback = _core_get(options, "onRun", snake)
-    notify = _core_is_not_none(callback)
-    if notify:
-        _core_object_call_method(callback, "call", report)
-    else:
-        pass
     return None
 
 

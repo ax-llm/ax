@@ -64,3 +64,5 @@ An agent can keep track of earlier results with a context map, look up a saved p
 When your app gives an agent many tools or skills, an optional decision model can suggest which ones to look at first. Your app still decides what the agent can access. [Try the Python example](https://github.com/ax-llm/ax/blob/main/src/examples/python/long-agents/rank-agent-hints.py).
 
 Could a smaller model read the results while a stronger one plans the work? [See how Ax tested different models at each stage](/building-blocks/workflows/benchmark/) and what happened to cost and speed.
+
+You can inspect the stages an agent is set up to run and see which stages ran or were skipped afterward. [The streaming example prints both](/python/examples/short-agents/streaming-agent/).

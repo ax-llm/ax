@@ -1,0 +1,87 @@
+{
+  "expected_output": {
+    "answer": "Refunds take 30 days."
+  },
+  "expected_request_count": 2,
+  "expected_request_roles": [
+    [
+      "system",
+      "user"
+    ],
+    [
+      "system",
+      "user"
+    ]
+  ],
+  "expected_stage_report": {
+    "events": [
+      {
+        "path": "root/distiller",
+        "status": "skipped"
+      },
+      {
+        "path": "root/executor",
+        "status": "started"
+      },
+      {
+        "path": "root/executor",
+        "status": "completed"
+      },
+      {
+        "path": "root/responder",
+        "status": "started"
+      },
+      {
+        "path": "root/responder",
+        "status": "completed"
+      }
+    ],
+    "status": "completed"
+  },
+  "expected_transcript": [
+    "request:executor",
+    "request:responder"
+  ],
+  "features": {
+    "functions": false,
+    "streaming": true,
+    "structured_outputs": false
+  },
+  "forward_options": {
+    "skipDistiller": true
+  },
+  "input": {
+    "question": "How long do refunds take?"
+  },
+  "kind": "agent_forward",
+  "name": "agent-forward-stage-graph-skip-distiller",
+  "options": {
+    "directResponse": "off",
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {policy: \\\"Refunds take 30 days.\\\"})\"}"
+    },
+    {
+      "content": "Answer: Refunds take 30 days."
+    }
+  ],
+  "runtime_script": [
+    {
+      "expected_code": "final(\"Answer the question\", {policy: \"Refunds take 30 days.\"})",
+      "result": {
+        "args": [
+          "Refunds take 30 days.",
+          {
+            "policy": "Refunds take 30 days."
+          }
+        ],
+        "type": "final"
+      }
+    }
+  ],
+  "signature": "question:string -> answer:string"
+}

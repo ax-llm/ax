@@ -27,6 +27,7 @@ from .ai import (
     _coerce_runtime_hooks,
     _core_math_abs,
     _core_math_floor,
+    _core_math_random,
     _merge_runtime_hooks,
     _runtime_hook_scope,
     _runtime_hooks_from_options,
@@ -47,6 +48,7 @@ from .gen import (
     _core_exception_is_aborted,
     _core_exception_is_denied,
     _core_flow_now,
+    _core_object_call_method,
     _core_exception_message,
     _core_string_index_of,
     _core_string_str,
@@ -102,6 +104,7 @@ from .schema import (
 )
 from .signature import (
     _signature_render_field_impl,
+    signature_to_string,
 )
 
 
@@ -1932,6 +1935,12 @@ class AxAgent:
     def get_instruction(self):
         return _core_get(self.state, "stage_instruction", "") or ""
 
+    def get_execution_plan(self, options=None):
+        return _agent_execution_plan(self.state, options or {})
+
+    def get_last_run_report(self):
+        return _core_get(self.state, "last_run_report")
+
     def execution_flow(self):
         """Use the shared execution plan API for this agent."""
         from .flow import AxFlow
@@ -3118,6 +3127,23 @@ def _agent_advisory_shortlist(catalog: list[Any], local: list[Any], id_key: str)
     return out
 
 
+def _agent_execution_plan(state: Any, options: Any) -> Any:
+    _core_coverage_mark("_agent_execution_plan")
+    plan = _flow_agent_logical_plan(state, "axagent-v1")
+    detail = _core_get(options, "detail", False)
+    if detail:
+        can_skip = _agent_can_skip_distiller(state)
+        config = _core_get(state, "options", None)
+        selection = _core_get(config, "decision_options", None)
+        selection = _core_get(config, "decisionOptions", selection)
+        context_pinned = _core_is_not_none(selection)
+        plan["canSkipDistiller"] = can_skip
+        plan["contextPinned"] = context_pinned
+    else:
+        pass
+    return plan
+
+
 def _agent_factory(signature: Any, options: Any) -> Any:
     _core_coverage_mark("_agent_factory")
     empty_list = []
@@ -3406,6 +3432,28 @@ def _optimization_component(id: str, owner: str, kind: str, current: Any, descri
     return out
 
 
+def _agent_can_skip_distiller(state: Any) -> bool:
+    _core_coverage_mark("_agent_can_skip_distiller")
+    context = _core_get(state, "context_fields", None)
+    has_context = _core_truthy(context)
+    if has_context:
+        return False
+    else:
+        pass
+    config = _core_get(state, "options", None)
+    stage = _core_get(config, "context_options", None)
+    stage = _core_get(config, "contextOptions", stage)
+    configured = _core_is_not_none(stage)
+    if configured:
+        return False
+    else:
+        pass
+    flags = _core_get(state, "policy_flags", None)
+    direct = _core_get(flags, "directRespondOnly", False)
+    skip = _core_not(direct)
+    return skip
+
+
 def _optimized_artifact(optimizer_name: str, optimizer_version: str, component_map: Any, metadata: Any) -> Any:
     _core_coverage_mark("_optimized_artifact")
     empty_map = {}
@@ -3428,6 +3476,28 @@ def _optimized_artifact(optimizer_name: str, optimizer_version: str, component_m
     return out
 
 
+def _flow_agent_stage_config(state: Any, stage: str) -> Any:
+    _core_coverage_mark("_flow_agent_stage_config")
+    options = _core_get(state, "options", None)
+    camel = "contextOptions"
+    snake = "context_options"
+    executor = _core_eq(stage, "executor")
+    if executor:
+        camel = "executorOptions"
+        snake = "executor_options"
+    else:
+        pass
+    responder = _core_eq(stage, "responder")
+    if responder:
+        camel = "responderOptions"
+        snake = "responder_options"
+    else:
+        pass
+    legacy = _core_get(options, snake, None)
+    configured = _core_get(options, camel, legacy)
+    return configured
+
+
 def _agent_advisory_candidate(kind: str, id: str, preview: str, hint: Any) -> Any:
     _core_coverage_mark("_agent_advisory_candidate")
     entry = {}
@@ -3437,6 +3507,94 @@ def _agent_advisory_candidate(kind: str, id: str, preview: str, hint: Any) -> An
     entry["kind"] = kind
     entry["hint"] = hint
     return entry
+
+
+def _agent_skip_distiller_for_run(state: Any, options: Any) -> bool:
+    _core_coverage_mark("_agent_skip_distiller_for_run")
+    requested = _core_get(options, "skip_distiller", False)
+    requested = _core_get(options, "skipDistiller", requested)
+    enabled = _core_eq(requested, True)
+    if enabled:
+        pass
+    else:
+        return False
+    saved = _core_get(state, "runtime_state", None)
+    resuming = _core_truthy(saved)
+    if resuming:
+        return False
+    else:
+        pass
+    session = _core_get(state, "runtime_session_state", None)
+    resuming = _core_truthy(session)
+    if resuming:
+        return False
+    else:
+        pass
+    actions = _core_get(state, "action_log", None)
+    resuming = _core_truthy(actions)
+    if resuming:
+        return False
+    else:
+        pass
+    skip = _agent_can_skip_distiller(state)
+    return skip
+
+
+def _flow_agent_logical_plan(state: Any, revision: str) -> Any:
+    _core_coverage_mark("_flow_agent_logical_plan")
+    signature = _core_get(state, "signature", None)
+    text = signature_to_string(signature)
+    stages = []
+    stages.append("distiller")
+    stages.append("executor")
+    stages.append("responder")
+    operations = []
+    for stage in stages:
+        operation = {}
+        options = _flow_agent_stage_config(state, stage)
+        model = _core_get(options, "model", None)
+        service = _core_get(options, "ai", None)
+        has_model = _core_is_not_none(model)
+        has_service = _core_is_not_none(service)
+        pinned = _core_or(has_model, has_service)
+        path = _core_string_format("root/{}", stage)
+        key = _core_string_format("{}_signature", stage)
+        contract = _core_get(state, key, None)
+        exists = _core_is_not_none(contract)
+        if exists:
+            is_text = _core_type_is(contract, "string")
+            if is_text:
+                pass
+            else:
+                contract = signature_to_string(contract)
+            operation["signature"] = contract
+        else:
+            pass
+        if has_model:
+            operation["model"] = model
+        else:
+            pass
+        operation["kind"] = "execute"
+        operation["name"] = stage
+        operation["target"] = "agentStage"
+        operation["path"] = path
+        operation["pinned"] = pinned
+        operations.append(operation)
+    logical = {}
+    options = _core_get(state, "options", None)
+    legacy = _core_get(options, "direct_response", None)
+    direct = _core_get(options, "directResponse", legacy)
+    context = _core_get(state, "context_fields", None)
+    logical["directResponse"] = direct
+    logical["contextFields"] = context
+    logical["version"] = 1
+    logical["kind"] = "agent"
+    logical["revision"] = revision
+    logical["signature"] = text
+    logical["operations"] = operations
+    logical["autoParallel"] = False
+    logical["declarative"] = False
+    return logical
 
 
 def _agent_advisory_candidates(state: Any, local: Any) -> list[Any]:
@@ -3542,6 +3700,53 @@ def _environment_verify_pair(snapshots: Any, scenario: Any, input: Any, referenc
             raise error
         else:
             pass
+    return None
+
+
+def _agent_begin_stage_report(state: Any, distiller: Any, executor: Any, responder: Any, options: Any) -> None:
+    _core_coverage_mark("_agent_begin_stage_report")
+    report = {}
+    empty = []
+    started = _core_flow_now()
+    distiller_rows = _core_agent_stage_usage(distiller)
+    executor_rows = _core_agent_stage_usage(executor)
+    responder_rows = _core_agent_stage_usage(responder)
+    distiller_count = _core_len(distiller_rows)
+    executor_count = _core_len(executor_rows)
+    responder_count = _core_len(responder_rows)
+    report["started"] = started
+    report["options"] = options
+    report["run_events"] = empty
+    report["distiller_count"] = distiller_count
+    report["executor_count"] = executor_count
+    report["responder_count"] = responder_count
+    state["stage_report"] = report
+    state["decision_usage"] = empty
+    return None
+
+
+def _agent_report_stage_event(report: Any, stage: str, status: str) -> None:
+    _core_coverage_mark("_agent_report_stage_event")
+    options = _core_get(report, "options", None)
+    parent = _core_get(options, "execution_path", "root")
+    parent = _core_get(options, "executionPath", parent)
+    path = _core_string_format("{}/{}", parent, stage)
+    event = {}
+    event["path"] = path
+    event["status"] = status
+    started = _core_eq(status, "started")
+    now = _core_flow_now()
+    if started:
+        report["stage_started"] = now
+    else:
+        since = _core_get(report, "stage_started", now)
+        negative = _core_mul(since, -1)
+        duration = _core_add(now, negative)
+        event["durationMs"] = duration
+    try:
+        _flow_progress(report, options, event)
+    except Exception as observer_error:
+        pass
     return None
 
 
@@ -3671,6 +3876,43 @@ def _environment_compare_row(name: str, runs: list[Any], baseline: list[Any], ve
     return result
 
 
+def _agent_track_stage_transition(state: Any, kind: str, payload: Any) -> None:
+    _core_coverage_mark("_agent_track_stage_transition")
+    request = _core_eq(kind, "stage_request")
+    skipped = _core_eq(kind, "stage_skipped")
+    transition = _core_or(request, skipped)
+    if transition:
+        pass
+    else:
+        return None
+    report = _core_get(state, "stage_report", None)
+    ongoing = _core_is_not_none(report)
+    if ongoing:
+        pass
+    else:
+        return None
+    stage = _core_get(payload, "stage", None)
+    previous = _core_get(report, "active_stage", None)
+    same = _core_eq(previous, stage)
+    if same:
+        return None
+    else:
+        pass
+    known = _core_is_not_none(previous)
+    if known:
+        _agent_report_stage_event(report, previous, "completed")
+    else:
+        pass
+    if skipped:
+        _core_map_delete(report, "stage_started")
+        _core_map_delete(report, "active_stage")
+        _agent_report_stage_event(report, stage, "skipped")
+    else:
+        report["active_stage"] = stage
+        _agent_report_stage_event(report, stage, "started")
+    return None
+
+
 def _agent_advisory_apply(ranked: list[Any], limit: Any) -> Any:
     _core_coverage_mark("_agent_advisory_apply")
     hints = {}
@@ -3719,6 +3961,64 @@ def _agent_advisory_apply(ranked: list[Any], limit: Any) -> Any:
             tool["text"] = preview
             tools.append(tool)
     return hints
+
+
+def _agent_stage_usage_since(rows: Any, stage: Any, baseline: int) -> None:
+    _core_coverage_mark("_agent_stage_usage_since")
+    usage = _core_agent_stage_usage(stage)
+    index = 0
+    for row in usage:
+        included = _core_gte(index, baseline)
+        if included:
+            rows.append(row)
+        else:
+            pass
+        index = _core_add(index, 1)
+    return None
+
+
+def _agent_finish_stage_report(state: Any, distiller: Any, executor: Any, responder: Any, status: str) -> None:
+    _core_coverage_mark("_agent_finish_stage_report")
+    report = _core_get(state, "stage_report", None)
+    known = _core_is_not_none(report)
+    if known:
+        pass
+    else:
+        return None
+    _core_map_delete(state, "stage_report")
+    stage = _core_get(report, "active_stage", None)
+    has_stage = _core_is_not_none(stage)
+    if has_stage:
+        _agent_report_stage_event(report, stage, status)
+    else:
+        pass
+    usage = []
+    distiller_count = _core_get(report, "distiller_count", 0)
+    executor_count = _core_get(report, "executor_count", 0)
+    responder_count = _core_get(report, "responder_count", 0)
+    _agent_stage_usage_since(usage, distiller, distiller_count)
+    _agent_stage_usage_since(usage, executor, executor_count)
+    _agent_stage_usage_since(usage, responder, responder_count)
+    empty = []
+    decisions = _core_get(state, "decision_usage", empty)
+    for row in decisions:
+        usage.append(row)
+    report["usage"] = usage
+    options = _core_get(report, "options", None)
+    started = _core_get(report, "started", None)
+    owner = {}
+    empty = {}
+    publish = _core_map_merge(empty, options)
+    _core_map_delete(publish, "onRun")
+    _core_map_delete(publish, "on_run")
+    try:
+        _flow_publish_report(owner, report, publish, started, status)
+        summary = _core_get(owner, "last_run_report", None)
+        state["last_run_report"] = summary
+        _flow_notify_run(options, summary)
+    except Exception as observer_error:
+        pass
+    return None
 
 
 def _agent_rank_decision_hints(state: Any, values: Any, options: Any) -> None:
@@ -3870,6 +4170,19 @@ def _environment_wilson_interval(rate: number, count: number) -> list[Any]:
     interval.append(lo)
     interval.append(hi)
     return interval
+
+
+def _agent_stage_error_status(error: Any, options: Any) -> str:
+    _core_coverage_mark("_agent_stage_error_status")
+    aborted_error = _core_exception_is_aborted(error)
+    control = _core_get(options, "control", None)
+    aborted_control = _core_run_control_aborted(control)
+    aborted = _core_or(aborted_error, aborted_control)
+    if aborted:
+        return "aborted"
+    else:
+        pass
+    return "failed"
 
 
 def _agent_reserved_runtime_names() -> list[Any]:
@@ -5389,6 +5702,29 @@ def _render_agent_modules_list(callable_split: Any) -> str:
     return out
 
 
+def _flow_progress(flow: Any, options: Any, event: Any) -> None:
+    _core_coverage_mark("_flow_progress")
+    empty = []
+    events = _core_get(flow, "run_events", empty)
+    events.append(event)
+    flow["run_events"] = events
+    owned = _core_get(flow, "_ax_owned_node", False)
+    if owned:
+        return None
+    else:
+        pass
+    snake = _core_get(options, "on_progress", None)
+    callback = _core_get(options, "onProgress", snake)
+    notify = _core_is_not_none(callback)
+    if notify:
+        empty_map = {}
+        copy = _core_map_merge(empty_map, event)
+        _core_object_call_method(callback, "call", copy)
+    else:
+        pass
+    return None
+
+
 def _render_agent_skills_catalog_list(skills_catalog: Any) -> str:
     _core_coverage_mark("_render_agent_skills_catalog_list")
     ids = []
@@ -5423,6 +5759,27 @@ def _render_agent_skills_catalog_list(skills_catalog: Any) -> str:
                     pass
     out = _core_string_join("\n", lines)
     return out
+
+
+def _flow_usage_rows(usage: Any) -> list[Any]:
+    _core_coverage_mark("_flow_usage_rows")
+    rows = []
+    list = _core_type_is(usage, "list")
+    if list:
+        return usage
+    else:
+        pass
+    object = _core_type_is(usage, "object")
+    if object:
+        keys = _core_map_keys(usage)
+        for key in keys:
+            value = _core_get(usage, key, None)
+            children = _flow_usage_rows(value)
+            for row in children:
+                rows.append(row)
+    else:
+        pass
+    return rows
 
 
 def _rlm_render_template(template: str, vars: Any, context: str) -> str:
@@ -5511,6 +5868,43 @@ def _render_rlm_executor_description(state: Any, options: Any) -> str:
     return out
 
 
+def _flow_publish_report(owner: Any, run: Any, options: Any, started: int, status: str) -> None:
+    _core_coverage_mark("_flow_publish_report")
+    empty = []
+    events = _core_get(run, "run_events", empty)
+    usage = _core_get(run, "usage", None)
+    rows = _flow_usage_rows(usage)
+    now = _core_flow_now()
+    negated = _core_mul(started, -1)
+    duration = _core_add(now, negated)
+    context_snake = _core_get(options, "usage_context", None)
+    context = _core_get(options, "usageContext", context_snake)
+    run_id = _core_get(context, "runId", None)
+    generate = _core_is_none(run_id)
+    if generate:
+        random = _core_math_random()
+        run_id = _core_string_format("flow-{}-{}", started, random)
+    else:
+        pass
+    report = {}
+    report["runId"] = run_id
+    report["durationMs"] = duration
+    report["status"] = status
+    report["events"] = events
+    report["usage"] = rows
+    keys = []
+    keys.append("usage")
+    keys.append("traces")
+    keys.append("chat_log")
+    keys.append("completed_state")
+    for key in keys:
+        value = _core_get(run, key, None)
+        owner[key] = value
+    owner["last_run_report"] = report
+    _flow_notify_run(options, report)
+    return None
+
+
 def _render_rlm_responder_description(state: Any, options: Any) -> str:
     _core_coverage_mark("_render_rlm_responder_description")
     context_fields = _agent_context_input_fields(state)
@@ -5535,6 +5929,18 @@ def _render_rlm_responder_description(state: Any, options: Any) -> str:
     else:
         pass
     return out
+
+
+def _flow_notify_run(options: Any, report: Any) -> None:
+    _core_coverage_mark("_flow_notify_run")
+    snake = _core_get(options, "on_run", None)
+    callback = _core_get(options, "onRun", snake)
+    notify = _core_is_not_none(callback)
+    if notify:
+        _core_object_call_method(callback, "call", report)
+    else:
+        pass
+    return None
 
 
 def _render_rlm_distiller_description(state: Any, options: Any) -> str:
@@ -9903,6 +10309,7 @@ def _agent_record_trace_event(state: Any, kind: str, payload: Any) -> Any:
     events.append(event)
     trace["events"] = events
     state["trace"] = trace
+    _agent_track_stage_transition(state, kind, payload)
     return event
 
 
@@ -13822,6 +14229,12 @@ def _agent_stage_options(state: Any, stage: str, forward_options: Any) -> Any:
         pass
     out = {}
     host_keys = []
+    host_keys.append("onProgress")
+    host_keys.append("on_progress")
+    host_keys.append("onRun")
+    host_keys.append("on_run")
+    host_keys.append("skipDistiller")
+    host_keys.append("skip_distiller")
     host_keys.append("nodeModels")
     host_keys.append("node_models")
     host_keys.append("executionContext")
@@ -15023,6 +15436,7 @@ def _agent_forward(state: Any, distiller: Any, executor: Any, responder: Any, cl
     run_calls_before = _core_get(state, "function_call_traces", run_calls_empty)
     run_calls_start = _core_len(run_calls_before)
     state["run_function_call_start"] = run_calls_start
+    _agent_begin_stage_report(state, distiller, executor, responder, options)
     output = {}
     try:
         output = _agent_forward_impl(state, distiller, executor, responder, client, values, options)
@@ -15035,6 +15449,8 @@ def _agent_forward(state: Any, distiller: Any, executor: Any, responder: Any, cl
             _agent_runtime_close_session(state, session)
         except Exception as close_error:
             pass
+        status = _agent_stage_error_status(forward_error, options)
+        _agent_finish_stage_report(state, distiller, executor, responder, status)
         if child_eval:
             failed_child = _agent_swap_conversation(state, parent_conversation)
             children[key] = failed_child
@@ -15044,6 +15460,7 @@ def _agent_forward(state: Any, distiller: Any, executor: Any, responder: Any, cl
     state["forward_active"] = False
     state["active_client"] = none
     state["active_forward_options"] = none
+    _agent_finish_stage_report(state, distiller, executor, responder, "completed")
     if child_eval:
         completed_child = _agent_swap_conversation(state, parent_conversation)
         children[key] = completed_child
@@ -16026,7 +16443,18 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
     _core_map_delete(executor_options, "ai")
     responder_options = _agent_stage_options(state, "responder", options)
     distiller_payload = _core_none()
-    if runtime_enabled:
+    skip_distiller = _agent_skip_distiller_for_run(state, options)
+    if skip_distiller:
+        skip_event = {}
+        skip_event["stage"] = "distiller"
+        skip_event["reason"] = "execution_plan"
+        skip_event["component_id"] = "agent.stage.distiller"
+        _agent_record_trace_event(state, "stage_skipped", skip_event)
+    else:
+        pass
+    run_distiller = _core_not(skip_distiller)
+    distiller_with_runtime = _core_and(run_distiller, runtime_enabled)
+    if distiller_with_runtime:
         distiller_empty_log = []
         distiller_saved_action_log = _core_get(state, "action_log", distiller_empty_log)
         state["action_log"] = distiller_saved_action_log
@@ -16152,6 +16580,10 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         _agent_save_stage_actions(state, "distiller")
         state["action_log"] = distiller_saved_action_log
     else:
+        pass
+    without_runtime = _core_not(runtime_enabled)
+    distiller_without_runtime = _core_and(run_distiller, without_runtime)
+    if distiller_without_runtime:
         distiller_values = _build_distiller_inputs(state, values)
         distiller_request_event = {}
         distiller_request_event["stage"] = "distiller"
@@ -16176,6 +16608,8 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         distiller_response_event["component_id"] = "agent.stage.distiller"
         _agent_record_trace_event(state, "stage_response", distiller_response_event)
         distiller_payload = _normalize_agent_completion_payload(distiller_output)
+    else:
+        pass
     _throw_agent_clarification(distiller_payload, state)
     distiller_skills_after = _core_get(state, "distiller_loaded_skill_docs", empty_list)
     executor_skills_after = _core_get(state, "loaded_skill_docs", empty_list)
@@ -16623,6 +17057,7 @@ def _agent_streaming_forward(state: Any, distiller: Any, executor: Any, responde
     run_calls_before = _core_get(state, "function_call_traces", run_calls_empty)
     run_calls_start = _core_len(run_calls_before)
     state["run_function_call_start"] = run_calls_start
+    _agent_begin_stage_report(state, distiller, executor, responder, options)
     output = {}
     try:
         output = _agent_streaming_forward_impl(state, distiller, executor, responder, client, values, options, sink)
@@ -16635,10 +17070,13 @@ def _agent_streaming_forward(state: Any, distiller: Any, executor: Any, responde
             _agent_runtime_close_session(state, session)
         except Exception as close_error:
             pass
+        status = _agent_stage_error_status(forward_error, options)
+        _agent_finish_stage_report(state, distiller, executor, responder, status)
         raise forward_error
     state["forward_active"] = False
     state["active_client"] = none
     state["active_forward_options"] = none
+    _agent_finish_stage_report(state, distiller, executor, responder, "completed")
     return output
 
 
