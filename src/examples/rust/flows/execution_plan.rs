@@ -6,7 +6,7 @@
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
 // ax-example:end
-use axllm::{ai, ax, flow, AxError, AxExecutionCallbacks, AxResult};
+use axllm::{ai, ax, flow, AxError, AxExecutionBindings, AxResult};
 use serde_json::{json, Value};
 use std::env;
 
@@ -34,7 +34,7 @@ fn main() -> AxResult<()> {
             "onFailure": "reject"
         }
     });
-    let callbacks = || AxExecutionCallbacks {
+    let callbacks = || AxExecutionBindings {
         verification_evidence: Some(Box::new(|row| json!(row.to_string()))),
         ..Default::default()
     };

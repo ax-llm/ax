@@ -8222,20 +8222,29 @@ pub struct AxExecutionCallbacks {
     pub features: Option<AxExecutionCallback>,
     pub accept: Option<AxExecutionCallback>,
     pub on_escalate: Option<AxExecutionCallback>,
+}
+
+#[derive(Default)]
+pub struct AxExecutionBindings {
+    pub execution: AxExecutionCallbacks,
     pub routing_query: Option<AxExecutionCallback>,
     pub verification_evidence: Option<AxExecutionCallback>,
     pub on_route: Option<AxExecutionCallback>,
 }
 
-fn attach_execution_callbacks(bindings: &CoreValue, callbacks: AxExecutionCallbacks) -> AxResult<()> {
-    if let Some(features) = callbacks.features {
+impl From<AxExecutionCallbacks> for AxExecutionBindings {
+    fn from(execution: AxExecutionCallbacks) -> Self { Self { execution, ..Self::default() } }
+}
+
+fn attach_execution_callbacks(bindings: &CoreValue, callbacks: AxExecutionBindings) -> AxResult<()> {
+    if let Some(features) = callbacks.execution.features {
         core_set(bindings, CoreValue::from("features"), flow_callback(features))?;
     }
-    if let Some(accept) = callbacks.accept {
+    if let Some(accept) = callbacks.execution.accept {
         let guard = core_get(bindings, &CoreValue::from("escalation"), CoreValue::Null);
         core_set(&guard, CoreValue::from("accept"), flow_callback(accept))?;
     }
-    if let Some(on_escalate) = callbacks.on_escalate {
+    if let Some(on_escalate) = callbacks.execution.on_escalate {
         core_set(bindings, CoreValue::from("onEscalate"), flow_callback(on_escalate))?;
     }
     if let Some(query) = callbacks.routing_query {
@@ -8619,7 +8628,7 @@ impl AxFlow {
         options: &Value,
         metric: impl Fn(Value) -> Value + 'static,
         price: Option<AxExecutionCallback>,
-        callbacks: AxExecutionCallbacks,
+        callbacks: impl Into<AxExecutionBindings>,
     ) -> AxResult<Value> {
         let options = core_value_from_json(options);
         core_set(&options, CoreValue::from("metric"), flow_callback(metric))?;
@@ -8627,7 +8636,7 @@ impl AxFlow {
             core_set(&options, CoreValue::from("price"), flow_callback(price))?;
         }
         let bindings = core_get(&options, &CoreValue::from("bindings"), options.clone());
-        attach_execution_callbacks(&bindings, callbacks)?;
+        attach_execution_callbacks(&bindings, callbacks.into())?;
         let result = with_flow_client(client, || {
             _flow_optimize_execution(&[self.state.clone(), CoreValue::Null, options])
         })?;
@@ -8679,11 +8688,11 @@ impl AxFlow {
         client: &mut C,
         input: Value,
         options: impl Into<AxForwardOptions>,
-        callbacks: AxExecutionCallbacks,
+        callbacks: impl Into<AxExecutionBindings>,
     ) -> AxResult<Value> {
         let options = options.into();
         let bindings = core_value_from_json(&options.options["executionBindings"]);
-        attach_execution_callbacks(&bindings, callbacks)?;
+        attach_execution_callbacks(&bindings, callbacks.into())?;
         let attached = CoreValue::new_map();
         core_set(&attached, CoreValue::from("executionBindings"), bindings)?;
         self.forward_with_bindings(client, input, options, attached)
@@ -8823,12 +8832,12 @@ impl AxFlow {
         client: &mut C,
         input: Value,
         options: impl Into<AxForwardOptions>,
-        callbacks: AxExecutionCallbacks,
+        callbacks: impl Into<AxExecutionBindings>,
         sink: impl FnMut(Value) -> AxResult<()> + 'static,
     ) -> AxResult<Value> {
         let options = options.into();
         let bindings = core_value_from_json(&options.options["executionBindings"]);
-        attach_execution_callbacks(&bindings, callbacks)?;
+        attach_execution_callbacks(&bindings, callbacks.into())?;
         let attached = CoreValue::new_map();
         core_set(&attached, CoreValue::from("executionBindings"), bindings)?;
         self.streaming_forward_with_bindings(client, input, options, attached, sink)
@@ -13598,8 +13607,9 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
         let mut client = FixtureClient::scripted(
             fixture["responses"].as_array().cloned().unwrap_or_default(), features);
         let bindings = &fixture["execution_search"];
-        let callbacks = || AxExecutionCallbacks {
-            features: if fixture["search_features"] == true {
+        let callbacks = || AxExecutionBindings {
+            execution: AxExecutionCallbacks {
+              features: if fixture["search_features"] == true {
                 Some(Box::new(|input| {
                     let question = input["question"].as_str().unwrap_or("");
                     json!({"length": if question.starts_with("short") { 1 } else if question.starts_with("long") { 9 } else { 100 }})
@@ -13608,7 +13618,8 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
             accept: if bindings.get("escalation").is_some() {
                 Some(Box::new(|row| json!(row["output"]["answer"] == "correct")))
             } else { None },
-            on_escalate: None,
+              on_escalate: None,
+            },
             routing_query: if bindings.get("routing").is_some() {
                 Some(Box::new(|row| row["question"].clone()))
             } else { None },
