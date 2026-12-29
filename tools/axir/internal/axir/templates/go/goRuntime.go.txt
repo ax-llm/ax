@@ -5757,7 +5757,36 @@ func (c *OpenAICompatibleClient) Speak(ctx context.Context, request map[string]V
 	if err := contextCancellationError(ctx); err != nil { return nil, err }
 	value, err := safeValue(func() Value {
         errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
-        if err := checkExecution(ctx, "speak", errorOptions, Object("provider", c.Name, "model", coreGet(request,"model",nil))); err != nil { panic(err) }
+		descriptor := mustCore(provider_resolve_speak_operation(c.Profile, request, errorOptions))
+		model := coreGet(request, "model", coreGet(descriptor, "defaultModel", nil))
+		if err := checkExecution(ctx, "speak", errorOptions, Object("provider", c.Name, "model", model)); err != nil {
+			panic(err)
+		}
+		if coreGet(descriptor, "dialect", nil) == "openai-realtime-speech" {
+			turn := mustCore(provider_build_speak_request(c.Profile, request))
+			transport, _ := errorOptions["_realtime_transport"].(RealtimeTransport)
+			response, err := c.RealtimeChat(ctx, asMap(turn), options, transport)
+			if cancelled := contextCancellationError(ctx); cancelled != nil {
+				panic(cancelled)
+			}
+			if err != nil {
+				panic(err)
+			}
+			result := mustCore(_openai_realtime_speech_result(response, request))
+			if coreGet(result, "format", nil) == "wav" {
+				pcm, err := base64.StdEncoding.DecodeString(display(coreGet(result, "data", "")))
+				if err != nil {
+					panic(err)
+				}
+				header := mustCore(_openai_realtime_wav_header(len(pcm)))
+				audio := make([]byte, 0, 44+len(pcm))
+				for _, value := range asSlice(header) {
+					audio = append(audio, byte(num(value)))
+				}
+				coreSet(result, "data", base64.StdEncoding.EncodeToString(append(audio, pcm...)))
+			}
+			return result
+		}
 		transportReq := c.requestJSON(ctx, "speak", request, false, options)
 		raw, err := c.Transport.Call(ctx, transportReq)
 		if err != nil {
@@ -6273,6 +6302,22 @@ func (c *OpenAICompatibleClient) realtimeChat(ctx context.Context, request map[s
 			for _, key := range orderedKeys(headers) {
 				header.Set(key, display(coreGet(headers, key, "")))
 			}
+			if coreTruthy(request["_ax_realtime_speech"]) {
+				credential := coreGet(opts, "credential_provider", coreGet(opts, "credentialProvider", nil))
+				if credential != nil {
+					provider, ok := credential.(AxCredentialProvider)
+					if !ok {
+						panic(AxError{Category: "authentication", Message: "credential_provider must implement AxCredentialProvider"})
+					}
+					fresh, err := provider.Credentials(ctx, AxCredentialRequest{Profile: c.Profile, Operation: "speak", Method: "GET", URL: wsURL})
+					if err != nil {
+						panic(err)
+					}
+					for key, value := range fresh {
+						header.Set(key, value)
+					}
+				}
+			}
 			conn, err := dialRealtimeWebSocket(ctx, wsURL, header)
 			if err != nil {
 				panic(err)
@@ -6294,7 +6339,7 @@ func (c *OpenAICompatibleClient) realtimeChat(ctx context.Context, request map[s
 		inputSent := false
 		var endStreamSent atomic.Bool
 		events := []Value{}
-		state := Object("partial_mode", coreGet(setup, "partialMode", nil))
+		state := Object("partial_mode", coreGet(setup, "partialMode", nil), "_ax_realtime_speech", request["_ax_realtime_speech"])
 		for {
 			event, ok := transport.Recv()
 			if !ok {
@@ -17300,9 +17345,19 @@ func runConformanceProviderOperation(fixture map[string]Value, op string) {
 				}
 				return out
 			}
-			out, err := client.Speak(context.Background(), asMap(coreGet(fixture, "request", Object())), asMap(coreGet(fixture, "options", Object())))
+			options := asMap(coreGet(fixture, "options", Object()))
+			var socket *ScriptedRealtimeTransport
+			if inbound := coreGet(fixture, "realtime_events", nil); inbound != nil {
+				socket = NewScriptedRealtimeTransport(asSlice(inbound))
+				options["_realtime_transport"] = socket
+			}
+			out, err := client.Speak(context.Background(), asMap(coreGet(fixture, "request", Object())), options)
 			if err != nil {
 				panic(err)
+			}
+			if socket != nil {
+				assertSubset(socket.Sent[0], fixture["expected_realtime_setup"], "Realtime speech setup")
+				assertSubset(socket.Sent[1], fixture["expected_realtime_input"], "Realtime speech input")
 			}
 			return out
 		}, fixture, nil)

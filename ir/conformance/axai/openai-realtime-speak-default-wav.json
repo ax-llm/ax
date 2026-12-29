@@ -1,0 +1,75 @@
+{
+  "expected_output": {
+    "channels": 1,
+    "data": "UklGRigAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQQAAAABAgME",
+    "format": "wav",
+    "mimeType": "audio/wav",
+    "sampleRate": 24000,
+    "transcript": "Hello"
+  },
+  "expected_realtime_input": {
+    "item": {
+      "content": [
+        {
+          "text": "Read the following text aloud exactly as written.\n\nHello",
+          "type": "input_text"
+        }
+      ],
+      "role": "user",
+      "type": "message"
+    },
+    "type": "conversation.item.create"
+  },
+  "expected_realtime_setup": {
+    "session": {
+      "audio": {
+        "output": {
+          "format": {
+            "rate": 24000,
+            "type": "audio/pcm"
+          },
+          "speed": 1.25,
+          "voice": {
+            "id": "voice_1"
+          }
+        }
+      },
+      "model": "gpt-realtime-2.1-mini"
+    },
+    "type": "session.update"
+  },
+  "expected_transport_request_count": 0,
+  "kind": "ai_speak",
+  "name": "openai-realtime-speak-default-wav",
+  "provider": "openai",
+  "realtime_events": [
+    {
+      "type": "session.updated"
+    },
+    {
+      "delta": "AQI=",
+      "type": "response.output_audio.delta"
+    },
+    {
+      "delta": "AwQ=",
+      "type": "response.output_audio.delta"
+    },
+    {
+      "transcript": "Hello",
+      "type": "response.output_audio_transcript.done"
+    },
+    {
+      "response": {
+        "status": "completed"
+      },
+      "type": "response.done"
+    }
+  ],
+  "request": {
+    "speed": 1.25,
+    "text": "Hello",
+    "voice": {
+      "id": "voice_1"
+    }
+  }
+}

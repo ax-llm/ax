@@ -1119,6 +1119,7 @@ class OpenAICompatibleClient : public AxBaseAI {
   std::vector<Value> realtime(Value events);
   Value realtime_audio_setup(Value request);
   Value realtime_audio_input(Value request);
+  Value speak_with_realtime_transport(Value request, Value options, RealtimeTransport* transport);
   Value realtime_chat(Value request, RealtimeTransport* transport = nullptr, AxStreamHandler handler = {});
   Value get_features(Value model = Value()) override;
   void validate_chat_request(Value request) const override;

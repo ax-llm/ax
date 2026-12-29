@@ -6033,10 +6033,27 @@ Value OpenAICompatibleClient::speak(Value request) {
 }
 
 Value OpenAICompatibleClient::speak(Value request, Value options) {
+  return speak_with_realtime_transport(std::move(request), std::move(options), nullptr);
+}
+
+Value OpenAICompatibleClient::speak_with_realtime_transport(Value request, Value options, RealtimeTransport* transport) {
   Value descriptor = Core::provider_resolve_speak_operation(profile_, request, merge_usage_options(options_, options));
   Value model = Core::get(request, "model", Core::get(descriptor, "defaultModel", model_));
   check_execution("speak", merge_usage_options(options_, options), object({{"provider", name_}, {"model", model}}));
   Value payload = Core::provider_build_speak_request(profile_, request);
+  if (str(Core::get(descriptor, "dialect", "")) == "openai-realtime-speech") {
+    auto response = realtime_chat(payload, transport);
+    auto result = Core::_openai_realtime_speech_result(response, request);
+    if (str(Core::get(result, "format", "")) == "wav") {
+      auto pcm = axir_base64_decode(str(Core::get(result, "data")));
+      auto header = Core::_openai_realtime_wav_header(static_cast<double>(pcm.size()));
+      std::string bytes;
+      bytes.reserve(44 + pcm.size());
+      for (const auto& value : Core::iter(header)) bytes.push_back(static_cast<char>(num(value)));
+      Core::set(result, "data", axir_base64_encode(bytes + pcm));
+    }
+    return result;
+  }
   std::string body_key = str(Core::get(descriptor, "body", "json")) == "multipart" ? "data" : "json";
   // OpenAI /audio/speech returns raw binary audio (mp3); the transport returns
   // it as base64 with its Content-Type, as TS's axFetchJsonSpeech reads it,
@@ -6463,20 +6480,37 @@ Value OpenAICompatibleClient::realtime_chat(Value request, RealtimeTransport* tr
     for (const auto& [key, value] : credential_provider_(AxCredentialRequest{profile_, "realtime", "WS", str(Core::get(target, "url"))})) Core::set(fresh, key, value);
     setup = Core::provider_apply_realtime_credentials(setup, fresh);
   }
-  std::unique_ptr<RealtimeTransport> owned;
+  const auto* cancellation = current_cancellation_token();
+  if (cancellation) cancellation->throw_if_cancelled();
+  std::shared_ptr<RealtimeTransport> owned;
   if (transport == nullptr) {
 #if defined(AXLLM_ENABLE_REALTIME)
     RealtimeWsTarget target = realtime_ws_target(profile_, api_key_, model, options_);
-    owned = std::make_unique<WsRealtimeTransport>(target.url, target.headers);
+    if (Core::truthy(Core::get(request, "_ax_realtime_speech")) && credential_provider_) {
+      auto encoded = Value::object();
+      auto fresh = Value::object();
+      for (const auto& [key, value] : target.headers) Core::set(encoded, key, value);
+      for (const auto& [key, value] : credential_provider_(AxCredentialRequest{profile_, "speak", "GET", target.url})) Core::set(fresh, key, value);
+      auto merged = Core::provider_merge_headers(encoded, fresh);
+      target.headers.clear();
+      for (const auto& key : Core::iter(Core::map_keys(merged))) {
+        target.headers.push_back({str(key), str(Core::get(merged, key, ""))});
+      }
+    }
+    owned = std::make_shared<WsRealtimeTransport>(target.url, target.headers);
     transport = owned.get();
 #else
     throw Core::as_error(Core::ai_error_unsupported("C++ realtime audio requires the built-in IXWebSocket transport. Build with CMake and AXLLM_ENABLE_REALTIME=ON, or pass a custom RealtimeTransport."));
 #endif
   }
+  auto close_owned = [owned, closed = std::make_shared<std::atomic<bool>>(false)] {
+    if (owned && !closed->exchange(true)) owned->close();
+  };
+  auto subscription = cancellation && owned ? cancellation->subscribe(close_owned) : AxCancellationToken::Subscription();
   std::vector<Value> events;
   Value event;
   bool input_sent = false;
-  Value state = object({{"partial_mode", Core::get(setup, "partialMode")}});
+  Value state = object({{"partial_mode", Core::get(setup, "partialMode")}, {"_ax_realtime_speech", Core::get(request, "_ax_realtime_speech", false)}});
   std::atomic<bool> stop_sending{false};
   std::atomic<bool> end_stream_sent{false};
   bool output_cancelled = false;
@@ -6487,12 +6521,13 @@ Value OpenAICompatibleClient::realtime_chat(Value request, RealtimeTransport* tr
   auto stop_sender = [&] {
     stop_sending = true;
     pacing_cv.notify_all();
-    if (owned) transport->close();
+    close_owned();
     if (sender.joinable()) sender.join();
   };
   try {
     transport->send(setup);
     while (transport->recv(event)) {
+      if (cancellation) cancellation->throw_if_cancelled();
       if (str(Core::get(event, "type", Value(""))) == "error") {
         Value error = Core::get(event, "error");
         std::string nested = error.is_null() ? "realtime error" : str(Core::get(error, "message", Value("realtime error")));
@@ -6544,10 +6579,12 @@ Value OpenAICompatibleClient::realtime_chat(Value request, RealtimeTransport* tr
     }
   } catch (...) {
     stop_sender();
+    if (cancellation) cancellation->throw_if_cancelled();
     if (send_error) std::rethrow_exception(send_error);
     throw;
   }
   stop_sender();
+  if (cancellation) cancellation->throw_if_cancelled();
   if (send_error) std::rethrow_exception(send_error);
 
   if (!Core::get(setup, "audioEncoding").is_null() && !input_sent) throw Core::as_error(Core::ai_error_response("Meta Voice closed before acknowledging setup"));
