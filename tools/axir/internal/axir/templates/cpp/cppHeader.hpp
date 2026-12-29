@@ -1987,6 +1987,9 @@ AxFlow flow(Value options = Value::object());
 AxFlow flow(Value options, AxRuntimeHooks hooks);
 AxFlow flow(const std::string& mermaid, Value bindings = Value::object());
 AxFlow flow(const std::string& mermaid, Value bindings, AxRuntimeHooks hooks);
+Value ax_decision_checks(AIClient& client, std::string evidence, Value checks, Value options = Value::object());
+Value ax_rerank(AIClient& client, std::string query, Value candidates, Value options = Value::object());
+
 // Search for a saved execution plan using separate search and validation examples.
 Value optimize_execution(AxFlow& program, AIClient& client, Value options);
 Value optimize_execution(AxAgent& program, AIClient& client, Value options);

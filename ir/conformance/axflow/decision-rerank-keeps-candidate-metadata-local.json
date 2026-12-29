@@ -1,0 +1,173 @@
+{
+  "kind": "flow",
+  "name": "decision-rerank-keeps-candidate-metadata-local",
+  "operation": "rerank",
+  "query": "Find the invoice with the matching total",
+  "candidates": [
+    {
+      "id": "private-id-0",
+      "text": "Preview 0",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-1",
+      "text": "Preview 1",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-2",
+      "text": "Preview 2",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-3",
+      "text": "Preview 3",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-4",
+      "text": "Preview 4",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-5",
+      "text": "Preview 5",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-6",
+      "text": "Preview 6",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-7",
+      "text": "Preview 7",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-8",
+      "text": "Preview 8",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-9",
+      "text": "Preview 9",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-10",
+      "text": "Preview 10",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-11",
+      "text": "Preview 11",
+      "internal": "hidden note"
+    },
+    {
+      "id": "private-id-12",
+      "text": "Preview 12",
+      "internal": "hidden note"
+    }
+  ],
+  "decision_options": {
+    "minProbability": 0.8,
+    "topK": 4
+  },
+  "client_features": {
+    "structured_outputs": true
+  },
+  "responses": [
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.9},\"check1\":{\"status\":\"answered\",\"probability\":0.2},\"check2\":{\"status\":\"refused\"},\"check3\":{\"status\":\"answered\",\"probability\":0.83},\"check4\":{\"status\":\"answered\",\"probability\":0.1},\"check5\":{\"status\":\"answered\",\"probability\":0.1},\"check6\":{\"status\":\"answered\",\"probability\":0.1},\"check7\":{\"status\":\"answered\",\"probability\":0.1},\"check8\":{\"status\":\"answered\",\"probability\":0.1},\"check9\":{\"status\":\"answered\",\"probability\":0.1},\"check10\":{\"status\":\"answered\",\"probability\":0.9},\"check11\":{\"status\":\"answered\",\"probability\":0.88}}"
+    },
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.93}}"
+    }
+  ],
+  "expected_output": [
+    {
+      "item": {
+        "id": "private-id-12",
+        "text": "Preview 12",
+        "internal": "hidden note"
+      },
+      "probability": 0.93
+    },
+    {
+      "item": {
+        "id": "private-id-0",
+        "text": "Preview 0",
+        "internal": "hidden note"
+      },
+      "probability": 0.9
+    },
+    {
+      "item": {
+        "id": "private-id-10",
+        "text": "Preview 10",
+        "internal": "hidden note"
+      },
+      "probability": 0.9
+    },
+    {
+      "item": {
+        "id": "private-id-11",
+        "text": "Preview 11",
+        "internal": "hidden note"
+      },
+      "probability": 0.88
+    }
+  ],
+  "expected_request_count": 2,
+  "private_text": [
+    "private-id-",
+    "hidden note"
+  ],
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/decisions.ts",
+      "src/ax/flow/decisions.test.ts"
+    ],
+    "name": "decision-rerank-keeps-candidate-metadata-local",
+    "observed": {
+      "output": [
+        {
+          "item": {
+            "id": "private-id-12",
+            "text": "Preview 12",
+            "internal": "hidden note"
+          },
+          "probability": 0.93
+        },
+        {
+          "item": {
+            "id": "private-id-0",
+            "text": "Preview 0",
+            "internal": "hidden note"
+          },
+          "probability": 0.9
+        },
+        {
+          "item": {
+            "id": "private-id-10",
+            "text": "Preview 10",
+            "internal": "hidden note"
+          },
+          "probability": 0.9
+        },
+        {
+          "item": {
+            "id": "private-id-11",
+            "text": "Preview 11",
+            "internal": "hidden note"
+          },
+          "probability": 0.88
+        }
+      ],
+      "count": 2
+    }
+  }
+}

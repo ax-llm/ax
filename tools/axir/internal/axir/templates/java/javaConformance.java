@@ -2115,7 +2115,26 @@ public final class Conformance {
   }
 
   static void runFlow(Map<String, Object> fixture) {
-    if ("execution_search".equals(fixture.get("operation"))) {
+    Object operation = fixture.get("operation");
+    if ("decision_checks".equals(operation) || "rerank".equals(operation)) {
+      var client = new ConformanceScriptedAI(Core.asList(fixture.get("responses")), List.of(), Core.asMap(fixture.get("client_features")));
+      var options = Core.asMap(fixture.get("decision_options"));
+      Object result = "decision_checks".equals(operation)
+          ? Ax.decisionChecks(client, String.valueOf(fixture.get("evidence")), Core.asMap(fixture.get("checks")), options)
+          : Ax.rerank(client, String.valueOf(fixture.get("query")), Core.asList(fixture.get("candidates")), options);
+      if ("decision_checks".equals(operation)) {
+        assertSubset(result, fixture.get("expected_output"), "decision result");
+      } else {
+        assertEqual(result, fixture.get("expected_output"), "rerank result");
+      }
+      assertEqual(client.requests.size(), fixture.get("expected_request_count"), "decision requests");
+      String requests = Json.stableStringify(client.requests);
+      for (var forbidden : Core.asList(fixture.get("private_text"))) {
+        if (requests.contains(String.valueOf(forbidden))) throw new FixtureError("private decision data leaked into a model request");
+      }
+      return;
+    }
+    if ("execution_search".equals(operation)) {
       var agentSpec = Core.asMap(fixture.get("agent_execution"));
       AxFlow.Mapper createProgram = ignored -> {
         var config = new LinkedHashMap<>(Core.asMap(agentSpec.get("options")));

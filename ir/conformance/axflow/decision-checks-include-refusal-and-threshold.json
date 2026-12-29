@@ -1,0 +1,75 @@
+{
+  "kind": "flow",
+  "name": "decision-checks-include-refusal-and-threshold",
+  "operation": "decision_checks",
+  "evidence": "Invoice total is USD 12.00. The payer is unknown.",
+  "checks": {
+    "amountPrivateKey": "Is the amount supported?",
+    "datePrivateKey": "Is the invoice date supported?",
+    "payerPrivateKey": "Is the payer supported?"
+  },
+  "decision_options": {
+    "minProbability": 0.8,
+    "topK": 4
+  },
+  "client_features": {
+    "structured_outputs": true
+  },
+  "responses": [
+    {
+      "content": "{\"check0\":{\"status\":\"answered\",\"probability\":0.98},\"check1\":{\"status\":\"refused\"},\"check2\":{\"status\":\"answered\",\"probability\":0.2}}"
+    }
+  ],
+  "expected_output": {
+    "amountPrivateKey": {
+      "status": "answered",
+      "value": true,
+      "probability": 0.98,
+      "threshold": 0.8
+    },
+    "datePrivateKey": {
+      "status": "refused"
+    },
+    "payerPrivateKey": {
+      "status": "answered",
+      "value": false,
+      "probability": 0.2,
+      "threshold": 0.8
+    }
+  },
+  "expected_request_count": 1,
+  "private_text": [
+    "amountPrivateKey",
+    "datePrivateKey",
+    "payerPrivateKey"
+  ],
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/decisions.ts",
+      "src/ax/flow/decisions.test.ts"
+    ],
+    "name": "decision-checks-include-refusal-and-threshold",
+    "observed": {
+      "output": {
+        "amountPrivateKey": {
+          "status": "answered",
+          "value": true,
+          "probability": 0.98,
+          "threshold": 0.8
+        },
+        "datePrivateKey": {
+          "status": "refused"
+        },
+        "payerPrivateKey": {
+          "status": "answered",
+          "value": false,
+          "probability": 0.2,
+          "threshold": 0.8
+        }
+      },
+      "count": 1
+    }
+  }
+}

@@ -637,6 +637,16 @@ def ax_flow_policy(version, decide):
     return AxFlowPolicy(version, decide)
 
 
+def ax_decision_checks(client, evidence: str, checks, options=None):
+    """Ask several independent questions about the supplied evidence."""
+    return _flow_public_decision_checks(client, evidence, checks, options or {})
+
+
+def ax_rerank(client, query: str, candidates, options=None):
+    """Rank previews by relevance while keeping their IDs and metadata local."""
+    return _flow_public_rerank(client, query, candidates, options or {})
+
+
 def ax_compare_flow_models(program, ai, *, path, candidates, examples, score, price, accept, forward_options=None):
     """Compare explicit model choices using held-out examples and caller scoring."""
     return _flow_compare_models(program.state, ai, {

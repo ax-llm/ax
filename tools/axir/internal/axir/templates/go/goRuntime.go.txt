@@ -9931,6 +9931,18 @@ func (f *AxFlow) OptimizeExecution(ctx context.Context, client AIClient, options
 	return publicValue(result), err
 }
 
+// DecisionChecks asks a model several independent questions about evidence.
+func DecisionChecks(ctx context.Context, client AIClient, evidence string, checks, options map[string]Value) (Value, error) {
+	result, err := _flow_public_decision_checks(bindAIClientContext(ctx, client), evidence, checks, options)
+	return publicValue(result), err
+}
+
+// Rerank orders relevant previews while keeping candidate IDs and metadata local.
+func Rerank(ctx context.Context, client AIClient, query string, candidates Value, options map[string]Value) (Value, error) {
+	result, err := _flow_public_rerank(bindAIClientContext(ctx, client), query, candidates, options)
+	return publicValue(result), err
+}
+
 type AxFlowPolicy struct {
 	Version string
 	Decide func(Value) Value
@@ -17453,6 +17465,31 @@ func runConformanceProgramContract(fixture map[string]Value) {
 var conformanceNodeControl Value
 
 func runConformanceFlow(fixture map[string]Value) {
+	operation := display(coreGet(fixture, "operation", ""))
+	if operation == "decision_checks" || operation == "rerank" {
+		client := &conformanceScriptedAI{Responses: asSlice(fixture["responses"]), Features: asMap(fixture["client_features"])}
+		options := asMap(fixture["decision_options"])
+		ctx := context.Background()
+		var result Value
+		if operation == "decision_checks" {
+			result = mustCore(DecisionChecks(ctx, client, display(fixture["evidence"]), asMap(fixture["checks"]), options))
+		} else {
+			result = mustCore(Rerank(ctx, client, display(fixture["query"]), fixture["candidates"], options))
+		}
+		if operation == "decision_checks" {
+			assertSubset(result, fixture["expected_output"], "decision result")
+		} else {
+			assertEqual(result, fixture["expected_output"], "rerank result")
+		}
+		assertEqual(len(client.Requests), fixture["expected_request_count"], "decision requests")
+		requests := stableStringify(client.Requests)
+		for _, forbidden := range coreIter(fixture["private_text"]) {
+			if strings.Contains(requests, display(forbidden)) {
+				panic("private decision data leaked into a model request")
+			}
+		}
+		return
+	}
 	if display(coreGet(fixture, "operation", "")) == "execution_search" {
 		var flow *AxFlow
 		var createProgram func(Value) Value

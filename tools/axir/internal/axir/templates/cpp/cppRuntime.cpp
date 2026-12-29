@@ -10280,6 +10280,14 @@ Value optimize_execution(AxAgent& program, AIClient& client, Value options) {
   return optimize_execution(flow, client, std::move(options));
 }
 
+Value ax_decision_checks(AIClient& client, std::string evidence, Value checks, Value options) {
+  return Core::_flow_public_decision_checks(Core::client_ref(client), std::move(evidence), std::move(checks), std::move(options));
+}
+
+Value ax_rerank(AIClient& client, std::string query, Value candidates, Value options) {
+  return Core::_flow_public_rerank(Core::client_ref(client), std::move(query), std::move(candidates), std::move(options));
+}
+
 Value optimize(AxGen& program, AIClient& student, Value dataset, Value options, AIClient* teacher) {
   return optimize_impl(program, student, std::move(dataset), std::move(options), teacher);
 }
