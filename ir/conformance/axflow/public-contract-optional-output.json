@@ -1,0 +1,47 @@
+{
+  "kind": "flow",
+  "name": "public-contract-optional-output",
+  "flow_options": {
+    "signature": "ticket:string -> escalate:boolean, reply?:string"
+  },
+  "steps": [
+    {
+      "kind": "map",
+      "name": "result",
+      "output": {
+        "escalate": true,
+        "privateNote": "internal"
+      }
+    }
+  ],
+  "returns": {
+    "escalate": "escalate",
+    "reply": "writerResult.reply"
+  },
+  "input": {
+    "ticket": "checkout cannot proceed"
+  },
+  "expected_output": {
+    "escalate": true
+  },
+  "expected_request_count": 0,
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "public-contract-optional-output",
+    "observed": {
+      "output": {
+        "escalate": true
+      }
+    }
+  }
+}

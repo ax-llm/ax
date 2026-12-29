@@ -10,10 +10,14 @@ import type {
   AxChatLogEntry,
   AxProgramUsage,
 } from '../../../src/ax/dsp/types.js';
-import { axSelectExecution } from '../../../src/ax/flow/optimization.js';
+import {
+  axCompareFlowModels,
+  axFlowPolicy,
+} from '../../../src/ax/flow/evaluation.js';
 import { AxFlowExecutionPlanner } from '../../../src/ax/flow/executionPlanner.js';
 import { executeFlowSteps } from '../../../src/ax/flow/executor.js';
 import { flow } from '../../../src/ax/flow/flow.js';
+import { axSelectExecution } from '../../../src/ax/flow/optimization.js';
 import { createFlowStep, toPlanStep } from '../../../src/ax/flow/steps.js';
 import { AxAIServiceResponseError } from '../../../src/ax/util/apicall.js';
 
@@ -2218,6 +2222,351 @@ const writeMermaidForwardFixtures = async () => {
   }
 };
 
+const writePublicRuntimeFixtures = async () => {
+  const signature = 'caseId:string -> answer:string';
+  const nodeSignature = 'question:string -> answer:string';
+  const ticket = { caseId: 'AX-142', diagnostic: 'private metadata' };
+  const attempts: string[] = [];
+  const responses = [{ content: 'Answer: checked' }];
+  const mock = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async () => {
+      const response = responses.at(attempts.length);
+      attempts.push('chat');
+      if (!response) throw new Error('scripted client exhausted');
+      return { results: [{ index: 0, content: response.content }] };
+    },
+  });
+  const publicFlow = flow({ signature })
+    .node('qa', nodeSignature)
+    .executeFields('qa', { question: 'caseId' })
+    .returnsNode('qa');
+  const scope = { runId: 'contract-run' };
+  let status: string | undefined;
+  const events: { path: string; status: string }[] = [];
+  const output = await publicFlow.forward(mock, ticket, {
+    usageContext: scope,
+    onRun: (report) => {
+      status = report.status;
+    },
+    onProgress: (event) => {
+      events.push({ path: event.path, status: event.status });
+    },
+  });
+  const contractSpec = {
+    kind: 'flow',
+    flow_options: { signature },
+    steps: [
+      {
+        name: 'qa',
+        signature: nodeSignature,
+        options: { bindings: { question: 'caseId' } },
+      },
+    ],
+    returns_node: 'qa',
+  };
+  const name = 'public-contract-and-report';
+  writeFixture(flowDir, `${name}.json`, {
+    ...contractSpec,
+    name,
+    input: ticket,
+    responses,
+    forward_options: { usageContext: scope },
+    expected_report_subset: { status, runId: scope.runId },
+    expected_progress: events,
+    expected_output: output,
+    expected_request_count: attempts.length,
+    expected_request_contains: ['AX-142'],
+    source: source(name, { output, events }),
+  });
+  const missingName = 'public-contract-missing-input';
+  let missingError: string | undefined;
+  try {
+    await publicFlow.forward(mock, {} as typeof ticket);
+  } catch (error) {
+    missingError = (error as Error).message;
+  }
+  if (!missingError)
+    throw new Error('expected the flow contract to reject missing input');
+  writeFixture(flowDir, `${missingName}.json`, {
+    ...contractSpec,
+    name: missingName,
+    input: {},
+    expected_error_contains: missingError,
+    expected_request_count: 0,
+    source: source(missingName, { error: missingError }),
+  });
+
+  const items = [
+    { id: 'case / 2', question: 'Second?' },
+    { id: 'case 1', question: 'First?' },
+  ];
+  const itemReplies = ['Second', 'First'];
+  let itemRequests = 0;
+  const itemAI = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async () => ({
+      results: [
+        { index: 0, content: `Answer: ${itemReplies[itemRequests++]}` },
+      ],
+    }),
+  });
+  const itemFlow = flow<{ items: typeof items }>({ autoParallel: false })
+    .node('answer', nodeSignature)
+    .executeEach('answer', (s) => s.items, {
+      id: (item) => item.id,
+      input: (item) => ({ question: item.question }),
+      concurrency: 2,
+    })
+    .returns(({ answerResult }) => ({ answers: answerResult }));
+  const itemEvents: { path: string; status: string }[] = [];
+  const itemOutput = await itemFlow.forward(
+    itemAI,
+    { items },
+    {
+      onProgress: ({ path, status: eventStatus }) => {
+        itemEvents.push({ path, status: eventStatus });
+      },
+    }
+  );
+  const itemsSpec = {
+    kind: 'flow',
+    flow_options: { autoParallel: false },
+    steps: [
+      {
+        kind: 'each',
+        name: 'answer',
+        signature: nodeSignature,
+        options: {
+          items: 'items',
+          itemId: 'id',
+          itemBindings: { question: 'question' },
+          concurrency: 2,
+        },
+      },
+    ],
+    returns: { answers: 'answerResult' },
+  };
+  const itemName = 'public-execute-each';
+  writeFixture(flowDir, `${itemName}.json`, {
+    ...itemsSpec,
+    name: itemName,
+    input: { items },
+    responses: itemReplies.map((reply) => ({ content: `Answer: ${reply}` })),
+    expected_output: itemOutput,
+    expected_request_count: itemRequests,
+    expected_progress: itemEvents,
+    source: source(itemName, { output: itemOutput, events: itemEvents }),
+  });
+  const duplicateName = 'public-execute-each-duplicate';
+  const duplicateInputs = { items: [items[0]!, items[0]!] };
+  let duplicateError: string | undefined;
+  try {
+    await itemFlow.forward(itemAI, duplicateInputs);
+  } catch (error) {
+    duplicateError = (error as Error).message;
+  }
+  if (!duplicateError) throw new Error('expected duplicate item IDs to fail');
+  writeFixture(flowDir, `${duplicateName}.json`, {
+    ...itemsSpec,
+    name: duplicateName,
+    input: duplicateInputs,
+    expected_error_contains: duplicateError,
+    expected_request_count: 0,
+    source: source(duplicateName, { error: duplicateError }),
+  });
+
+  const chunks = ['Answer: Hello from the ', 'checkout desk.'];
+  const streamAI = new AxMockAIService({
+    features: { functions: false, streaming: true },
+    chatResponse: async () =>
+      new ReadableStream({
+        start(controller) {
+          for (const [index, content] of chunks.entries()) {
+            controller.enqueue({
+              results: [
+                {
+                  index: 0,
+                  content,
+                  ...(index === chunks.length - 1
+                    ? { finishReason: 'stop' }
+                    : {}),
+                },
+              ],
+            });
+          }
+          controller.close();
+        },
+      }),
+  });
+  const streamOutput = [];
+  for await (const delta of publicFlow.streamingForward(streamAI, ticket)) {
+    streamOutput.push(delta);
+  }
+  const streamName = 'public-terminal-stream';
+  const streamEvents = chunks.map((content, index) => ({
+    results: [
+      {
+        index: 0,
+        content,
+        ...(index === chunks.length - 1 ? { finish_reason: 'stop' } : {}),
+      },
+    ],
+  }));
+  writeFixture(flowDir, `${streamName}.json`, {
+    ...contractSpec,
+    name: streamName,
+    input: ticket,
+    operation: 'streaming',
+    responses: [{ stream: streamEvents }],
+    stream_events: streamEvents,
+    expected_streaming_output: streamOutput,
+    expected_request_count: 1,
+    source: source(streamName, { streamOutput }),
+  });
+
+  const optionalName = 'public-contract-optional-output';
+  const optionalSignature = 'ticket:string -> escalate:boolean, reply?:string';
+  const optionalFlow = flow({ signature: optionalSignature })
+    .map(() => ({ escalate: true }))
+    .returns(({ escalate }) => ({ escalate }));
+  const optionalInput = { ticket: 'checkout cannot proceed' };
+  const optionalOutput = await optionalFlow.forward(mock, optionalInput);
+  writeFixture(flowDir, `${optionalName}.json`, {
+    kind: 'flow',
+    name: optionalName,
+    flow_options: { signature: optionalSignature },
+    steps: [
+      {
+        kind: 'map',
+        name: 'result',
+        output: { escalate: true, privateNote: 'internal' },
+      },
+    ],
+    returns: { escalate: 'escalate', reply: 'writerResult.reply' },
+    input: optionalInput,
+    expected_output: optionalOutput,
+    expected_request_count: 0,
+    source: source(optionalName, { output: optionalOutput }),
+  });
+
+  const carryName = 'public-mermaid-loop-carry';
+  const document = [
+    'flowchart TD',
+    '  %%ax draft: caseId:string, prior?:string -> draftText:string',
+    '  %%ax check: draftText:string -> verdict:class "approve, revise"',
+    '  %%ax publish: draftText:string -> answer:string',
+    '  draft --> check{verdict}',
+    '  check -->|revise, max 2| draft',
+    '  check -->|approve| publish',
+  ].join('\n');
+  const carry = { draft: { prior: 'draft.draftText' } };
+  const carryResponses = [
+    { content: 'Draft Text: first draft' },
+    { content: 'Verdict: revise' },
+    { content: 'Draft Text: revised draft' },
+    { content: 'Verdict: approve' },
+    { content: 'Answer: sent' },
+  ];
+  const carryRequests: unknown[] = [];
+  const carryAI = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async (request) => {
+      const response = carryResponses[carryRequests.length]!;
+      carryRequests.push(request);
+      return { results: [{ index: 0, content: response.content }] };
+    },
+  });
+  const carryFlow = flow(document, { carry });
+  const carryInput = { caseId: 'revise this case' };
+  const carryOutput = await carryFlow.forward(carryAI, carryInput);
+  if (!JSON.stringify(carryRequests[2]).includes('Prior: first draft'))
+    throw new Error('expected the revised draft to receive the previous draft');
+  writeFixture(flowDir, `${carryName}.json`, {
+    kind: 'flow_mermaid',
+    name: carryName,
+    operation: 'forward',
+    document,
+    carry,
+    input: carryInput,
+    responses: carryResponses,
+    expected_rendered: String(carryFlow),
+    expected_rerendered: String(flow(String(carryFlow), { carry })),
+    expected_output: carryOutput,
+    expected_request_count: carryRequests.length,
+    expected_carry_request: { index: 2, text: 'Prior: first draft' },
+    source: source(carryName, { output: carryOutput }),
+  });
+
+  const compareName = 'public-compare-models';
+  const examples = [{ id: 'held-out', input: ticket, label: 'checked' }];
+  const scripted = (content: string) =>
+    new AxMockAIService({
+      features: { functions: false, streaming: false },
+      chatResponse: async () => ({ results: [{ index: 0, content }] }),
+    });
+  const comparisons = await axCompareFlowModels(publicFlow, {
+    ai: mock,
+    path: 'root/qa',
+    candidates: {
+      quality: scripted('Answer: checked'),
+      economy: scripted('Answer: wrong'),
+    },
+    examples,
+    score: (answer, label) => ({
+      correct: answer.answer === label,
+      resolved: answer.answer === label,
+    }),
+    price: (report) => (report.runId.startsWith('quality/') ? 2 : 1),
+    accept: (summary) => summary.correct === summary.cases,
+  });
+  const stableComparisons = comparisons.map(
+    ({ p95Ms: _duration, ...summary }) => summary
+  );
+  writeFixture(flowDir, `${compareName}.json`, {
+    ...contractSpec,
+    name: compareName,
+    operation: 'compare_models',
+    comparisons: {
+      path: 'root/qa',
+      candidates: { economy: 'economy-model', quality: 'quality-model' },
+      examples,
+    },
+    responses: [{ content: 'Answer: wrong' }, { content: 'Answer: checked' }],
+    expected_comparisons: stableComparisons,
+    source: {
+      ...source(compareName, { comparisons: stableComparisons }),
+      reference: ['src/ax/flow/evaluation.ts'],
+    },
+  });
+
+  const cases = [
+    { id: 'borderline', input: { risk: 2 } },
+    { id: 'critical', input: { risk: 5 } },
+  ];
+  const prior = axFlowPolicy('before', (input: { risk: number }) =>
+    input.risk >= 4 ? 'review' : 'accept'
+  );
+  const current = axFlowPolicy('after', (input: { risk: number }) =>
+    input.risk >= 2 ? 'review' : 'accept'
+  );
+  const records = cases.map(({ id, input }) => prior.record(id, input));
+  const replay = current.replay(records);
+  const policyName = 'public-policy-replay';
+  writeFixture(flowDir, `${policyName}.json`, {
+    kind: 'flow',
+    name: policyName,
+    operation: 'policy_replay',
+    policy_cases: cases,
+    expected_policy_records: records,
+    expected_policy_replay: replay,
+    source: {
+      ...source(policyName, { records, replay }),
+      reference: ['src/ax/flow/evaluation.ts'],
+    },
+  });
+};
+
 writeProgramFixtures();
 writePlanFixtures();
 await runSimpleForward();
@@ -2230,5 +2579,6 @@ writeDemoFixture();
 writeMermaidFixtures();
 await writeNodeControlPathFixtures();
 await writeMermaidForwardFixtures();
+await writePublicRuntimeFixtures();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

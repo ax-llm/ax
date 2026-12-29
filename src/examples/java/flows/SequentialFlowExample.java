@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Java Sequential Flow
 // group: flows
-// description: Runs a two-step Ax flow against OpenAI.
+// description: Uses a public flow signature, explicit field bindings, and a run report.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: beginner
@@ -30,16 +30,17 @@ public final class SequentialFlowExample {
   public static void main(String[] args) throws Exception {
     AxGen step = Ax.ax("documentText:string -> summaryText:string");
     AxFlow program =
-        Ax.flow(Map.of("id", "examples.sequentialFlow"))
-            .execute("step", step)
+        Ax.flow(Map.of("id", "examples.sequentialFlow", "signature", "documentText:string -> summary:string, note:string"))
+            .executeFields("step", step, Map.of("documentText", "documentText"))
             .map("note", state -> Map.of("note", "Mapped flow state after the provider-backed step."))
-            .returns(Map.of("summary", "summaryText", "note", "note"));
+            .returns(Map.of("summary", "stepResult.summaryText", "note", "note"));
     Map<String, Object> output = program.forward(client(), Map.of("documentText", "Ax gives developers signatures, provider clients, agents, flows, tracing, and optimization."));
     for (String key : List.of("summary", "note")) {
       if (List.of("null", "\"\"", "[]").contains(Json.stringify(output.get(key)))) {
         throw new AssertionError("flow output field " + key + " is empty: " + Json.stringify(output));
       }
     }
+    if (!"completed".equals(program.getLastRunReport().get("status"))) throw new AssertionError("expected a completed flow report");
     System.out.println(Json.stringify(output));
   }
 }

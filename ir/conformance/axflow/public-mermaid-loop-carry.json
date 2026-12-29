@@ -1,0 +1,60 @@
+{
+  "kind": "flow_mermaid",
+  "name": "public-mermaid-loop-carry",
+  "operation": "forward",
+  "document": "flowchart TD\n  %%ax draft: caseId:string, prior?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve, revise\"\n  %%ax publish: draftText:string -> answer:string\n  draft --> check{verdict}\n  check -->|revise, max 2| draft\n  check -->|approve| publish",
+  "carry": {
+    "draft": {
+      "prior": "draft.draftText"
+    }
+  },
+  "input": {
+    "caseId": "revise this case"
+  },
+  "responses": [
+    {
+      "content": "Draft Text: first draft"
+    },
+    {
+      "content": "Verdict: revise"
+    },
+    {
+      "content": "Draft Text: revised draft"
+    },
+    {
+      "content": "Verdict: approve"
+    },
+    {
+      "content": "Answer: sent"
+    }
+  ],
+  "expected_rendered": "flowchart TD\n  %%ax draft: caseId:string, prior?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\"\n  %%ax publish: draftText:string -> answer:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n",
+  "expected_rerendered": "flowchart TD\n  %%ax draft: caseId:string, prior?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\"\n  %%ax publish: draftText:string -> answer:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n",
+  "expected_output": {
+    "answer": "sent"
+  },
+  "expected_request_count": 5,
+  "expected_carry_request": {
+    "index": 2,
+    "text": "Prior: first draft"
+  },
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "public-mermaid-loop-carry",
+    "observed": {
+      "output": {
+        "answer": "sent"
+      }
+    }
+  }
+}

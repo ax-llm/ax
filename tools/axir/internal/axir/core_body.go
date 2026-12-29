@@ -85,6 +85,8 @@ const (
 	IntrinsicFlowGeneratorOptions      CoreIntrinsic = "intrinsic.flow.generator_options"
 	IntrinsicFlowProgramRevision       CoreIntrinsic = "intrinsic.flow.program_revision"
 	IntrinsicFlowRunPreparedNode       CoreIntrinsic = "intrinsic.flow.run_prepared_node"
+	IntrinsicFlowNow                   CoreIntrinsic = "intrinsic.flow.now"
+	IntrinsicFlowChildReport           CoreIntrinsic = "intrinsic.flow.child_report"
 	IntrinsicProgramSignature          CoreIntrinsic = "intrinsic.program.signature"
 	IntrinsicAICompleteOnce            CoreIntrinsic = "intrinsic.ai.complete_once"
 	IntrinsicAIControlTakePending      CoreIntrinsic = "intrinsic.ai.control_take_pending"
@@ -268,6 +270,8 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicFlowGeneratorOptions:      "_core_flow_generator_options",
 	IntrinsicFlowProgramRevision:       "_core_flow_program_revision",
 	IntrinsicFlowRunPreparedNode:       "_core_flow_run_prepared_node",
+	IntrinsicFlowNow:                   "_core_flow_now",
+	IntrinsicFlowChildReport:           "_core_flow_child_report",
 	IntrinsicProgramSignature:          "_core_program_signature",
 	IntrinsicAICompleteOnce:            "_core_ai_complete_once",
 	IntrinsicAIControlTakePending:      "_core_ai_control_take_pending",
@@ -552,6 +556,8 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.run_control.aborted":                   true,
 	"intrinsic.flow.program_revision":                 true,
 	"intrinsic.flow.run_prepared_node":                true,
+	"intrinsic.flow.now":                              true,
+	"intrinsic.flow.child_report":                     true,
 	"intrinsic.flow.dispatch_group":                   true,
 	"intrinsic.flow.caching_function":                 true,
 	"intrinsic.agent.stage_forward":                   true,
@@ -865,6 +871,8 @@ var coreIntrinsicInfo = map[string]CoreIntrinsicInfo{
 	"intrinsic.run_control.aborted":                 intrinsicInfo("intrinsic.run_control.aborted", 1, 1, false, "bool"),
 	"intrinsic.flow.program_revision":               intrinsicInfo("intrinsic.flow.program_revision", 1, 1, true, "json"),
 	"intrinsic.flow.run_prepared_node":              intrinsicInfo("intrinsic.flow.run_prepared_node", 4, 4, true, "json"),
+	"intrinsic.flow.now":                            intrinsicInfo("intrinsic.flow.now", 0, 0, false, "i64"),
+	"intrinsic.flow.child_report":                   intrinsicInfo("intrinsic.flow.child_report", 1, 1, false, "json"),
 	"intrinsic.flow.dispatch_group":                 intrinsicInfo("intrinsic.flow.dispatch_group", 5, 5, true, "json"),
 	"intrinsic.flow.caching_function":               intrinsicInfo("intrinsic.flow.caching_function", 1, 1, true, "json"),
 	"intrinsic.agent.stage_forward":                 intrinsicInfo("intrinsic.agent.stage_forward", 4, 4, true, "json"),

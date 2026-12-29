@@ -3473,6 +3473,7 @@ module @ax.gen version "0.1" {
         core.append %entry, %description
         core.append %tool_revisions, %entry
       }
+      core.set %revision["kind"] = "axgen"
       core.set %revision["signature"] = %signature_text
       core.set %revision["instruction"] = %instruction
       core.set %revision["examples"] = %examples

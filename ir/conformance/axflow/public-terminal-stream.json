@@ -1,0 +1,115 @@
+{
+  "kind": "flow",
+  "flow_options": {
+    "signature": "caseId:string -> answer:string"
+  },
+  "steps": [
+    {
+      "name": "qa",
+      "signature": "question:string -> answer:string",
+      "options": {
+        "bindings": {
+          "question": "caseId"
+        }
+      }
+    }
+  ],
+  "returns_node": "qa",
+  "name": "public-terminal-stream",
+  "input": {
+    "caseId": "AX-142",
+    "diagnostic": "private metadata"
+  },
+  "operation": "streaming",
+  "responses": [
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "index": 0,
+              "content": "Answer: Hello from the "
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "index": 0,
+              "content": "checkout desk.",
+              "finish_reason": "stop"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "stream_events": [
+    {
+      "results": [
+        {
+          "index": 0,
+          "content": "Answer: Hello from the "
+        }
+      ]
+    },
+    {
+      "results": [
+        {
+          "index": 0,
+          "content": "checkout desk.",
+          "finish_reason": "stop"
+        }
+      ]
+    }
+  ],
+  "expected_streaming_output": [
+    {
+      "version": 0,
+      "index": 0,
+      "delta": {
+        "answer": "Hello from the"
+      }
+    },
+    {
+      "version": 0,
+      "index": 0,
+      "delta": {
+        "answer": " checkout desk."
+      }
+    }
+  ],
+  "expected_request_count": 1,
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "public-terminal-stream",
+    "observed": {
+      "streamOutput": [
+        {
+          "version": 0,
+          "index": 0,
+          "delta": {
+            "answer": "Hello from the"
+          }
+        },
+        {
+          "version": 0,
+          "index": 0,
+          "delta": {
+            "answer": " checkout desk."
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 import os
+import time
 import uuid
 from .session import _core_run_control_aborted
 
@@ -11,6 +12,12 @@ from typing import Any, Callable
 from .ai import (
     AIClient,
     _check_program_execution,
+    _core_div,
+    _core_math_floor,
+    _core_math_is_finite,
+    _core_math_random,
+    _core_mul,
+    _core_url_encode_component,
     AxMeter,
     AxRateLimiter,
     AxRuntimeHooks,
@@ -24,6 +31,7 @@ from .ai import (
 )
 from .gen import (
     _gen_cache_revision,
+    _stream_program_deltas,
     AxGen,
     ax,
     _core_axgen_cache_read,
@@ -33,6 +41,7 @@ from .gen import (
     _core_eq,
     _core_gte,
     _core_json_parse,
+    _core_json_parse_strict,
     _core_lt,
     _core_lte,
     _core_ne,
@@ -65,6 +74,7 @@ from .gen import (
     _validate_optimization_component_map,
     _validate_optimized_artifact,
 )
+from .schema import _core_field_item, _core_validation_error
 from .signature import (
     _js_text,
     _core_string_extract_leading_group,
@@ -82,6 +92,7 @@ from .agent import (
     _call_optimizer_engine,
     _core_agent_stage_chat_log,
     _core_agent_stage_forward,
+    _core_agent_stage_streaming_forward,
     _core_agent_stage_traces,
     _core_agent_stage_usage,
     _optimization_component,
@@ -237,6 +248,7 @@ class AxFlow(AxProgram):
             self.options = _strip_runtime_hooks(normalized.get("options"))
             self.execution_context = resolve_execution_context(self.options)
             self.state = _flow_from_mermaid(options, normalized)
+            _flow_contract(self.state)
             self.state["cache_namespace"] = uuid.uuid4().hex
             self.state["mermaidPercent"] = "%"
             self.state["mermaidOpenBrace"] = "{"
@@ -247,6 +259,7 @@ class AxFlow(AxProgram):
         self.options = _strip_runtime_hooks(options)
         self.execution_context = resolve_execution_context(self.options)
         self.state = _flow_factory(self.options)
+        _flow_contract(self.state)
         self.state["cache_namespace"] = uuid.uuid4().hex
         self.state["mermaidPercent"] = "%"
         self.state["mermaidOpenBrace"] = "{"
@@ -310,6 +323,27 @@ class AxFlow(AxProgram):
         if isinstance(program, AxGen):
             opts.setdefault("signatureText", str(program.signature))
         return self._add_step("execute", name, program, opts)
+
+    def execute_fields(self, name, program, fields, options=None):
+        """Bind a node's inputs to named paths in the flow state."""
+        return self.execute(name, program, {**(options or {}), "bindings": dict(fields)})
+
+    def execute_each(self, name, program, items, *, id_field="id", fields=None, concurrency=10, options=None):
+        """Run the node once per item and save ordered id/output pairs."""
+        opts = {**(options or {}), "items": items, "itemId": id_field, "concurrency": concurrency}
+        if fields is not None:
+            opts["itemBindings"] = dict(fields)
+        return self._add_step("each", name, program, opts)
+
+    def returns_node(self, name):
+        _flow_returns_node(self.state, name)
+        return self
+
+    def get_signature(self):
+        return _flow_contract(self.state)
+
+    def get_last_run_report(self):
+        return copy.deepcopy(self.state.get("last_run_report"))
 
     def derive(self, name: str, program, options: dict[str, Any] | None = None):
         if callable(program):
@@ -475,7 +509,7 @@ class AxFlow(AxProgram):
         run_options["_ax_global_decision"] = _decision_model
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
-            return lookup.get("value")
+            return _flow_forward(self.state, client, values or {}, {**run_options, "_ax_flow_cache_lookup": lookup})
         call_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(options))
         # As TypeScript's AxFlow.forward does, a run control hears the flow's
         # own lifecycle at its path; each node reports at <path>/<node>.
@@ -510,7 +544,23 @@ class AxFlow(AxProgram):
         return _flow_forward(self.state, client, values or {}, call_options)
 
     def streaming_forward(self, client: AIClient, values: dict[str, Any], options: dict[str, Any] | None = None):
-        yield {"version": 1, "index": 0, "delta": self.forward(client, values or {}, options or {})}
+        if not self.state.get("terminal_node"):
+            yield {"version": 1, "index": 0, "delta": self.forward(client, values, options)}
+            return
+
+        def produce(sink):
+            emitted = False
+
+            def deliver(envelope):
+                nonlocal emitted
+                emitted = True
+                sink(envelope)
+
+            result = self.forward(client, values, {**(options or {}), "_ax_flow_stream_sink": deliver})
+            if not emitted:
+                sink({"version": 1, "index": 0, "delta": result})
+
+        yield from _stream_program_deltas(produce)
 
     def to_string(self, options: dict[str, Any] | None = None) -> str:
         return _flow_to_mermaid(self.state, options or {})
@@ -551,6 +601,32 @@ def _hydrate_mermaid_steps(steps, bindings):
         nested = (step.get("options") or {}).get("steps")
         if isinstance(nested, list):
             _hydrate_mermaid_steps(nested, bindings)
+
+
+class AxFlowPolicy:
+    """Record inputs and replay a synchronous routing rule without running a flow."""
+    def __init__(self, version, decide):
+        self.version = version
+        self.decide = decide
+
+    def record(self, id, input):
+        return _flow_policy_record(self.version, self.decide, id, input)
+
+    def replay(self, records):
+        return _flow_policy_replay(self.version, self.decide, records)
+
+
+def ax_flow_policy(version, decide):
+    return AxFlowPolicy(version, decide)
+
+
+def ax_compare_flow_models(program, ai, *, path, candidates, examples, score, price, accept, forward_options=None):
+    """Compare explicit model choices using held-out examples and caller scoring."""
+    return _flow_compare_models(program.state, ai, {
+        "path": path, "candidates": candidates, "examples": examples,
+        "score": lambda row: score(row["output"], row["label"], row["report"]),
+        "price": price, "accept": accept, "forwardOptions": forward_options or {},
+    })
 
 
 def flow(options: dict[str, Any] | str | None = None, bindings: dict[str, Any] | None = None, *, hooks: AxRuntimeHooks | None = None) -> AxFlow:
@@ -697,6 +773,14 @@ def _core_flow_program_revision(program):
     if isinstance(program, AxFlow):
         return _flow_cache_revision(program.state)
     return _core_program_signature(program)
+
+
+def _core_flow_child_report(program):
+    return program.state.get("last_run_report") if isinstance(program, AxFlow) else None
+
+
+def _core_flow_now():
+    return time.monotonic_ns() // 1_000_000
 
 
 def _core_flow_run_prepared_node(flow, prepared, client, state):

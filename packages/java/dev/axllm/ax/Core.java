@@ -966,6 +966,15 @@ final class Core {
       Map<String, Object> payload = asMap(args.length > 0 ? args[0] : null);
       return picker.pick(asMapList(payload.get("results")));
     }
+    if ("call".equals(String.valueOf(methodName)) && target instanceof java.util.function.Function<?, ?> function) {
+      @SuppressWarnings("unchecked") var callback = (java.util.function.Function<Object, Object>) function;
+      return callback.apply(args[0]);
+    }
+    if ("call".equals(String.valueOf(methodName)) && target instanceof java.util.function.Consumer<?> consumer) {
+      @SuppressWarnings("unchecked") var callback = (java.util.function.Consumer<Object>) consumer;
+      callback.accept(args[0]);
+      return null;
+    }
     throw new RuntimeException("unsupported method call: " + methodName);
   }
   static Object programComponents(Object program) {
@@ -980,6 +989,14 @@ final class Core {
     if (program instanceof AxGen gen) return _gen_cache_revision(gen);
     if (program instanceof AxFlow flow) return _flow_cache_revision(flow.state);
     return programSignature(program);
+  }
+
+  static Object flowChildReport(Object program) {
+    return program instanceof AxFlow flow ? flow.state.get("last_run_report") : null;
+  }
+
+  static Object flowNow() {
+    return System.nanoTime() / 1_000_000L;
   }
 
   static Object flowRunPreparedNode(Object flow, Object prepared, Object client, Object state) {
@@ -38524,6 +38541,7 @@ final class Core {
       Core.append(entry, description);
       Core.append(tool_revisions, entry);
     }
+    Core.set(revision, "kind", "axgen");
     Core.set(revision, "signature", signature_text);
     Core.set(revision, "instruction", instruction);
     Core.set(revision, "examples", examples);
@@ -56825,14 +56843,36 @@ final class Core {
     Core.set(step, "nodeName", trimmed);
     Core.set(step, "program", program);
     Core.set(step, "options", opts);
+    Object bindings = Core.get(opts, "bindings", null);
+    Object wired = Core.isNotNone(bindings);
+    if (Core.truthy(wired)) {
+      Object reads = Core._flow_binding_reads(bindings, program);
+      opts = Core.mapMerge(empty_map, opts);
+      Core.set(opts, "reads", reads);
+      Core.set(step, "options", opts);
+    }
     Object reads_empty = new java.util.ArrayList<Object>();
     Object reads = Core.get(opts, "reads", reads_empty);
     Object writes_default = new java.util.ArrayList<Object>();
     Object is_execute = Core.eq(kind, "execute");
+    Object is_each = Core.eq(kind, "each");
+    if (Core.truthy(is_each)) {
+      Object item_bindings = Core.get(opts, "itemBindings", null);
+      Object bound = Core.isNotNone(item_bindings);
+      if (Core.truthy(bound)) {
+        Core._flow_binding_reads(item_bindings, program);
+      }
+      Object path = Core.get(opts, "items", null);
+      Object source = Core.stringSplit(path, ".");
+      Object read = Core.listGet(source, 0, "");
+      reads = new java.util.ArrayList<Object>();
+      Core.append(reads, read);
+    }
     Object is_derive = Core.eq(kind, "derive");
     Object is_parallel = Core.eq(kind, "parallel");
     Object is_parallel_merge = Core.eq(kind, "parallelMerge");
-    if (Core.truthy(is_execute)) {
+    Object has_result = Core.or(is_execute, is_each);
+    if (Core.truthy(has_result)) {
       Object execute_write = Core.stringFormat("{}Result", trimmed);
       Core.append(writes_default, execute_write);
     }
@@ -56889,6 +56929,7 @@ final class Core {
     }
     Core.append(steps, step);
     Core.set(flow, "steps", steps);
+    Core.mapDelete(flow, "terminal_node");
     return flow;
   }
 
@@ -56901,7 +56942,101 @@ final class Core {
       spec = empty_map;
     }
     Core.set(flow, "returns", spec);
+    Core.mapDelete(flow, "terminal_node");
     return flow;
+  }
+
+  static Object _flow_returns_node(Object flow, Object node) {
+    axirCoverageMark("_flow_returns_node");
+    Object steps = Core.get(flow, "steps", null);
+    Object count = Core.len(steps);
+    Object index = Core.add(count, -1);
+    Object step = Core.listGet(steps, index, null);
+    Object name = Core.get(step, "name", null);
+    Object actual = Core.eq(name, node);
+    Object kind = Core.get(step, "kind", null);
+    Object executed = Core.eq(kind, "execute");
+    Object matches = Core.and(actual, executed);
+    if (Core.truthy(matches)) {
+      // empty
+    }
+    if (!Core.truthy(matches)) {
+      Object error = Core.validationError("Expected the final flow step to execute the terminal node");
+      throw Core.asRuntime(error);
+    }
+    Object program = Core.get(step, "program", null);
+    Object revision = Core.flowProgramRevision(program);
+    Object program_kind = Core.get(revision, "kind", null);
+    Object gen = Core.eq(program_kind, "axgen");
+    if (Core.truthy(gen)) {
+      // empty
+    }
+    if (!Core.truthy(gen)) {
+      Object error = Core.validationError("Expected the terminal step to execute an AxGen");
+      throw Core.asRuntime(error);
+    }
+    Object text = Core.get(revision, "signature", null);
+    Object has_signature = Core.truthyValue(text);
+    if (Core.truthy(has_signature)) {
+      // empty
+    }
+    if (!Core.truthy(has_signature)) {
+      Object error = Core.validationError("Expected a terminal node signature");
+      throw Core.asRuntime(error);
+    }
+    Object signature = Core.parse_signature(text);
+    Object outputs = Core.get(signature, "output_fields", null);
+    Object contract = Core._flow_contract(flow);
+    Object declared = Core.isNotNone(contract);
+    if (Core.truthy(declared)) {
+      Object fields = Core.get(contract, "output_fields", null);
+      Object public_types = Core._flow_public_output_types(fields);
+      Object node_output = Core._flow_public_output_types(outputs);
+      Object same = Core.eq(public_types, node_output);
+      if (Core.truthy(same)) {
+        // empty
+      }
+      if (!Core.truthy(same)) {
+        Object error = Core.validationError("Terminal node outputs must match the public signature");
+        throw Core.asRuntime(error);
+      }
+    }
+    Object returns = new java.util.LinkedHashMap<String, Object>();
+    for (Object field : Core.iter(outputs)) {
+      Object internal = Core.get(field, "is_internal", Boolean.FALSE);
+      if (Core.truthy(internal)) {
+        continue;
+      }
+      Object key = Core.get(field, "name", null);
+      Object path = Core.stringFormat("{}Result.{}", node, key);
+      Object paths = new java.util.ArrayList<Object>();
+      Core.append(paths, path);
+      Core.set(returns, key, paths);
+    }
+    Core.set(step, "isBarrier", Boolean.TRUE);
+    Core.set(flow, "returns", returns);
+    Core.set(flow, "terminal_node", node);
+    return flow;
+  }
+
+  static Object _flow_public_output_types(Object fields) {
+    axirCoverageMark("_flow_public_output_types");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    for (Object field : Core.iter(fields)) {
+      Object internal = Core.get(field, "is_internal", Boolean.FALSE);
+      if (Core.truthy(internal)) {
+        continue;
+      }
+      Object name = Core.get(field, "name", null);
+      Object type = Core.get(field, "type", null);
+      Object optional = Core.get(field, "is_optional", Boolean.FALSE);
+      Object entry = new java.util.ArrayList<Object>();
+      Object rendered = Core._signature_render_type_impl(type, Boolean.FALSE);
+      Core.append(entry, rendered);
+      Core.append(entry, optional);
+      Core.set(out, name, entry);
+    }
+    return out;
   }
 
   static Object _flow_plan_entry(Object step, Object step_index) {
@@ -57122,6 +57257,9 @@ final class Core {
     Core.set(revision, "plan", plan);
     Core.set(revision, "nodes", revisions);
     Core.set(revision, "returns", returns);
+    Object options = Core.get(flow, "options", null);
+    Object signature = Core.get(options, "signature", null);
+    Core.set(revision, "signature", signature);
     return revision;
   }
 
@@ -57137,6 +57275,572 @@ final class Core {
     Object text = Core.stringJoin("\n", parts);
     Object key = Core.cryptoSha256Hex(text);
     return key;
+  }
+
+  static Object _flow_policy_record(Object version, Object decide, Object id, Object input) {
+    axirCoverageMark("_flow_policy_record");
+    Object serialized = Core.jsonStableStringify(input);
+    Object isolated = Core.jsonParseStrict(serialized);
+    Object route = Core.objectCallMethod(decide, "call", isolated);
+    Object label = Core.typeIs(route, "string");
+    if (Core.truthy(label)) {
+      // empty
+    }
+    if (!Core.truthy(label)) {
+      Object error = Core.validationError("Expected a synchronous route label");
+      throw Core.asRuntime(error);
+    }
+    Object record = new java.util.LinkedHashMap<String, Object>();
+    Object snapshot = Core.jsonParseStrict(serialized);
+    Core.set(record, "id", id);
+    Core.set(record, "version", version);
+    Core.set(record, "input", snapshot);
+    Core.set(record, "route", route);
+    return record;
+  }
+
+  static Object _flow_policy_replay(Object version, Object decide, Object records) {
+    axirCoverageMark("_flow_policy_replay");
+    Object cases = new java.util.ArrayList<Object>();
+    Object changed_ids = new java.util.ArrayList<Object>();
+    Object covered = 0;
+    for (Object previous : Core.iter(records)) {
+      Object id = Core.get(previous, "id", null);
+      Object input = Core.get(previous, "input", null);
+      Object old = Core.get(previous, "route", null);
+      Object next = Core._flow_policy_record(version, decide, id, input);
+      Object route = Core.get(next, "route", null);
+      Object changed = Core.ne(route, old);
+      Object row = new java.util.LinkedHashMap<String, Object>();
+      Core.set(row, "id", id);
+      Core.set(row, "previous", old);
+      Core.set(row, "route", route);
+      Core.set(row, "changed", changed);
+      if (Core.truthy(changed)) {
+        Core.set(row, "outcome", "unknown");
+        Core.append(changed_ids, id);
+      }
+      if (!Core.truthy(changed)) {
+        Core.set(row, "outcome", "observed");
+        covered = Core.add(covered, 1);
+      }
+      Core.append(cases, row);
+    }
+    Object report = new java.util.LinkedHashMap<String, Object>();
+    Object count = Core.len(cases);
+    Core.set(report, "version", version);
+    Core.set(report, "cases", cases);
+    Core.set(report, "changed", changed_ids);
+    Core.set(report, "covered", covered);
+    Core.set(report, "total", count);
+    return report;
+  }
+
+  static Object _flow_compare_models(Object flow, Object client, Object options) {
+    axirCoverageMark("_flow_compare_models");
+    Object examples = Core.get(options, "examples", null);
+    Object choices = Core.get(options, "candidates", null);
+    Object names = Core.mapKeys(choices);
+    Object has_examples = Core.truthyValue(examples);
+    Object has_choices = Core.truthyValue(names);
+    Object valid = Core.and(has_examples, has_choices);
+    if (Core.truthy(valid)) {
+      // empty
+    }
+    if (!Core.truthy(valid)) {
+      Object error = Core.validationError("Expected held-out examples and at least one candidate");
+      throw Core.asRuntime(error);
+    }
+    Object results = new java.util.ArrayList<Object>();
+    for (Object name : Core.iter(names)) {
+      Object candidate = Core.get(choices, name, null);
+      Object summary = Core._flow_compare_candidate(flow, client, options, name, candidate);
+      Object ordered = new java.util.ArrayList<Object>();
+      Object inserted = Boolean.FALSE;
+      for (Object old : Core.iter(results)) {
+        Object before = Core._flow_comparison_before(summary, old);
+        Object pending = Core.not(inserted);
+        Object insert = Core.and(pending, before);
+        if (Core.truthy(insert)) {
+          Core.append(ordered, summary);
+          inserted = Boolean.TRUE;
+        }
+        Core.append(ordered, old);
+      }
+      if (Core.truthy(inserted)) {
+        // empty
+      }
+      if (!Core.truthy(inserted)) {
+        Core.append(ordered, summary);
+      }
+      results = ordered;
+    }
+    return results;
+  }
+
+  static Object _flow_compare_candidate(Object flow, Object client, Object options, Object name, Object candidate) {
+    axirCoverageMark("_flow_compare_candidate");
+    Object score = Core.get(options, "score", null);
+    Object price = Core.get(options, "price", null);
+    Object accept = Core.get(options, "accept", null);
+    Object path = Core.get(options, "path", null);
+    Object examples = Core.get(options, "examples", null);
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object routes = new java.util.LinkedHashMap<String, Object>();
+    Core.set(routes, path, candidate);
+    Object summary = new java.util.LinkedHashMap<String, Object>();
+    Object cases = Core.len(examples);
+    Core.set(summary, "candidate", name);
+    Core.set(summary, "cases", cases);
+    Object failed = new java.util.ArrayList<Object>();
+    Object times = new java.util.ArrayList<Object>();
+    Object scored = new java.util.LinkedHashMap<String, Object>();
+    Core.set(scored, "correct", "correct");
+    Core.set(scored, "stageCorrect", "stageCorrect");
+    Core.set(scored, "reviews", "review");
+    Core.set(scored, "missedIncidents", "missedIncident");
+    Core.set(scored, "falseEscalations", "falseEscalation");
+    Core.set(scored, "resolved", "resolved");
+    Object metrics = Core.mapKeys(scored);
+    for (Object metric : Core.iter(metrics)) {
+      Core.set(summary, metric, 0);
+    }
+    Core.set(summary, "stageScored", 0);
+    Core.set(summary, "evaluated", 0);
+    Core.set(summary, "cost", 0);
+    for (Object example : Core.iter(examples)) {
+      Object configured = Core.get(options, "forwardOptions", empty);
+      Object call = Core.mapMerge(empty, configured);
+      Object context = new java.util.LinkedHashMap<String, Object>();
+      Object id = Core.get(example, "id", null);
+      Object run_id = Core.stringFormat("{}/{}", name, id);
+      Core.set(context, "runId", run_id);
+      Core.set(call, "usageContext", context);
+      Core.set(call, "nodeModels", routes);
+      Core.set(call, "_ax_bypass_result_cache", Boolean.TRUE);
+      Core._flow_check_abort(call, "flow-model-evaluation");
+      Object input = Core.get(example, "input", null);
+      Object normalized = Core.jsonStableStringify(input);
+      Object copy = Core.jsonParseStrict(normalized);
+      Object output = Core._flow_forward(flow, client, copy, call);
+      Object report = Core.get(flow, "last_run_report", null);
+      Object routed = Core._flow_comparison_exercised(report, path);
+      if (Core.truthy(routed)) {
+        Object evaluated = Core.get(summary, "evaluated", null);
+        evaluated = Core.add(evaluated, 1);
+        Core.set(summary, "evaluated", evaluated);
+      }
+      Object assessment = new java.util.LinkedHashMap<String, Object>();
+      Object label = Core.get(example, "label", null);
+      Core.set(assessment, "output", output);
+      Core.set(assessment, "label", label);
+      Core.set(assessment, "report", report);
+      Object judgment = Core.objectCallMethod(score, "call", assessment);
+      for (Object metric : Core.iter(metrics)) {
+        Object key = Core.get(scored, metric, null);
+        Object passed = Core.get(judgment, key, Boolean.FALSE);
+        if (Core.truthy(passed)) {
+          Object total = Core.get(summary, metric, null);
+          total = Core.add(total, 1);
+          Core.set(summary, metric, total);
+        }
+      }
+      Object stage = Core.mapContains(judgment, "stageCorrect");
+      if (Core.truthy(stage)) {
+        Object stage_count = Core.get(summary, "stageScored", null);
+        stage_count = Core.add(stage_count, 1);
+        Core.set(summary, "stageScored", stage_count);
+      }
+      Object correct = Core.get(judgment, "correct", Boolean.FALSE);
+      if (Core.truthy(correct)) {
+        // empty
+      }
+      if (!Core.truthy(correct)) {
+        Core.append(failed, id);
+      }
+      Object cost = Core.objectCallMethod(price, "call", report);
+      Object number = Core.typeIs(cost, "number");
+      Object valid_price = Boolean.FALSE;
+      if (Core.truthy(number)) {
+        Object finite = Core.mathIsFinite(cost);
+        Object nonnegative = Core.gte(cost, 0);
+        valid_price = Core.and(finite, nonnegative);
+      }
+      if (Core.truthy(valid_price)) {
+        // empty
+      }
+      if (!Core.truthy(valid_price)) {
+        Object error = Core.validationError("Invalid flow price");
+        throw Core.asRuntime(error);
+      }
+      Object total_cost = Core.get(summary, "cost", null);
+      total_cost = Core.add(total_cost, cost);
+      Core.set(summary, "cost", total_cost);
+      Object duration = Core.get(report, "durationMs", 0);
+      Core.append(times, duration);
+    }
+    Object evaluated = Core.get(summary, "evaluated", null);
+    Object unused = Core.eq(evaluated, 0);
+    if (Core.truthy(unused)) {
+      Object message = Core.stringFormat("No candidate ran at {}. Check the path, pins and example coverage.", path);
+      Object error = Core.validationError(message);
+      throw Core.asRuntime(error);
+    }
+    Object resolved = Core.get(summary, "resolved", null);
+    Object usable = Core.gt(resolved, 0);
+    Object per_resolved = Core.none();
+    if (Core.truthy(usable)) {
+      Object cost = Core.get(summary, "cost", null);
+      per_resolved = Core.div(cost, resolved);
+    }
+    Object p95 = Core._flow_p95(times);
+    Core.set(summary, "costPerResolved", per_resolved);
+    Core.set(summary, "p95Ms", p95);
+    Core.set(summary, "failedIds", failed);
+    Object eligible = Core.objectCallMethod(accept, "call", summary);
+    Core.set(summary, "eligible", eligible);
+    return summary;
+  }
+
+  static Object _flow_comparison_exercised(Object report, Object path) {
+    axirCoverageMark("_flow_comparison_exercised");
+    Object events = Core.get(report, "events", null);
+    for (Object event : Core.iter(events)) {
+      Object visit = Core.get(event, "path", null);
+      Object route = Core.get(event, "route", null);
+      Object status = Core.get(event, "status", null);
+      Object same = Core.eq(visit, path);
+      Object candidate = Core.eq(route, "candidate");
+      Object completed = Core.eq(status, "completed");
+      Object used = Core.and(same, candidate);
+      used = Core.and(used, completed);
+      if (Core.truthy(used)) {
+        return Boolean.TRUE;
+      }
+    }
+    return Boolean.FALSE;
+  }
+
+  static Object _flow_p95(Object times) {
+    axirCoverageMark("_flow_p95");
+    Object count = Core.len(times);
+    Object rank = Core.mul(count, 0.95);
+    Object high = 0;
+    for (Object sample : Core.iter(times)) {
+      Object later = Core.gt(sample, high);
+      if (Core.truthy(later)) {
+        high = sample;
+      }
+    }
+    Object low = 0;
+    while (Core.truthy(Boolean.TRUE)) {
+      Object done = Core.gte(low, high);
+      if (Core.truthy(done)) {
+        break;
+      }
+      Object sum = Core.add(low, high);
+      Object middle = Core.div(sum, 2);
+      middle = Core.mathFloor(middle);
+      Object below = 0;
+      for (Object sample : Core.iter(times)) {
+        Object included = Core.lte(sample, middle);
+        if (Core.truthy(included)) {
+          below = Core.add(below, 1);
+        }
+      }
+      Object covered = Core.gte(below, rank);
+      if (Core.truthy(covered)) {
+        high = middle;
+      }
+      if (!Core.truthy(covered)) {
+        low = Core.add(middle, 1);
+      }
+    }
+    return low;
+  }
+
+  static Object _flow_comparison_before(Object left, Object right) {
+    axirCoverageMark("_flow_comparison_before");
+    Object valid_left = Core.get(left, "eligible", null);
+    Object valid_right = Core.get(right, "eligible", null);
+    Object different = Core.ne(valid_left, valid_right);
+    if (Core.truthy(different)) {
+      return valid_left;
+    }
+    Object cost_left = Core.get(left, "costPerResolved", null);
+    Object cost_right = Core.get(right, "costPerResolved", null);
+    Object no_left = Core.isNone(cost_left);
+    Object no_right = Core.isNone(cost_right);
+    different = Core.ne(no_left, no_right);
+    if (Core.truthy(different)) {
+      return no_right;
+    }
+    different = Core.ne(cost_left, cost_right);
+    if (Core.truthy(different)) {
+      Object before = Core.lt(cost_left, cost_right);
+      return before;
+    }
+    Object time_left = Core.get(left, "p95Ms", null);
+    Object time_right = Core.get(right, "p95Ms", null);
+    Object before = Core.lt(time_left, time_right);
+    return before;
+  }
+
+  static Object _flow_contract(Object flow) {
+    axirCoverageMark("_flow_contract");
+    Object options = Core.get(flow, "options", null);
+    Object signature = Core.get(options, "signature", null);
+    Object missing = Core.isNone(signature);
+    if (Core.truthy(missing)) {
+      return null;
+    }
+    Object text = Core.typeIs(signature, "string");
+    if (Core.truthy(text)) {
+      Object parsed = Core.parse_signature(signature);
+      return parsed;
+    }
+    Core.validate_signature(signature);
+    return signature;
+  }
+
+  static Object _flow_project_contract(Object flow, Object values, Object side) {
+    axirCoverageMark("_flow_project_contract");
+    Object signature = Core._flow_contract(flow);
+    Object untyped = Core.isNone(signature);
+    if (Core.truthy(untyped)) {
+      return values;
+    }
+    Object key = Core.stringFormat("{}_fields", side);
+    Object fields = Core.get(signature, key, null);
+    Object result = Core._flow_project_fields(fields, values, side);
+    return result;
+  }
+
+  static Object _flow_project_fields(Object fields, Object values, Object side) {
+    axirCoverageMark("_flow_project_fields");
+    Object object = Core.typeIs(values, "object");
+    if (Core.truthy(object)) {
+      // empty
+    }
+    if (!Core.truthy(object)) {
+      Object message = Core.stringFormat("Expected flow {} to be an object", side);
+      Object error = Core.validationError(message);
+      throw Core.asRuntime(error);
+    }
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    for (Object field : Core.iter(fields)) {
+      Object internal = Core.get(field, "is_internal", Boolean.FALSE);
+      if (Core.truthy(internal)) {
+        continue;
+      }
+      Object name = Core.get(field, "name", null);
+      Object has = Core.mapContains(values, name);
+      Object missing = Core.not(has);
+      Object optional = Core.get(field, "is_optional", Boolean.FALSE);
+      Object omit = Core.and(missing, optional);
+      if (Core.truthy(omit)) {
+        continue;
+      }
+      Object value = Core.get(values, name, null);
+      Object is_null = Core.isNone(value);
+      if (Core.truthy(is_null)) {
+        Object message = Core.stringFormat("Missing flow {} \"{}\"", side, name);
+        Object error = Core.validationError(message);
+        throw Core.asRuntime(error);
+      }
+      Object type = Core.get(field, "type", null);
+      Object array = Core.get(type, "is_array", Boolean.FALSE);
+      if (Core.truthy(array)) {
+        Object list = Core.typeIs(value, "list");
+        if (Core.truthy(list)) {
+          // empty
+        }
+        if (!Core.truthy(list)) {
+          Object message = Core.stringFormat("{} must be an array", name);
+          Object error = Core.validationError(message);
+          throw Core.asRuntime(error);
+        }
+        Object items = new java.util.ArrayList<Object>();
+        Object item_field = Core.fieldItem(field);
+        for (Object item : Core.iter(value)) {
+          Object projected = Core._flow_project_field(item_field, item, side);
+          Core.append(items, projected);
+        }
+        Core.set(out, name, items);
+      }
+      if (!Core.truthy(array)) {
+        Object projected = Core._flow_project_field(field, value, side);
+        Core.set(out, name, projected);
+      }
+    }
+    return out;
+  }
+
+  static Object _flow_project_field(Object field, Object value, Object side) {
+    axirCoverageMark("_flow_project_field");
+    Object type = Core.get(field, "type", null);
+    Object kind = Core.get(type, "name", null);
+    Object name = Core.get(field, "name", null);
+    Object nested = Core.get(type, "fields", null);
+    Object object = Core.eq(kind, "object");
+    Object has_fields = Core.truthyValue(nested);
+    Object structured = Core.and(object, has_fields);
+    if (Core.truthy(structured)) {
+      Object fields = Core._validate_keyed_fields_impl(nested);
+      object = Core._flow_project_fields(fields, value, side);
+      return object;
+    }
+    Core.validate_value(field, value, name);
+    Object evidence = Core.get(type, "evidence", null);
+    Object decision = Core.truthyValue(evidence);
+    Object is_boolean = Core.eq(kind, "boolean");
+    Object is_class = Core.eq(kind, "class");
+    Object number = Core.eq(kind, "number");
+    if (Core.truthy(decision)) {
+      Object policy = Core.get(evidence, "onRefusal", null);
+      Object returns_refusal = Core.eq(policy, "return");
+      Object status = Core.get(value, "status", null);
+      Object refused = Core.eq(status, "refused");
+      Object allow = Core.and(returns_refusal, refused);
+      if (Core.truthy(allow)) {
+        return value;
+      }
+      Object selected = Core.get(value, "value", null);
+      if (Core.truthy(is_boolean)) {
+        Object probability = Core.get(value, "probability", null);
+        Object numeric = Core.typeIs(probability, "number");
+        Object valid = Boolean.FALSE;
+        if (Core.truthy(numeric)) {
+          Object finite = Core.mathIsFinite(probability);
+          Object low = Core.gte(probability, 0);
+          Object high = Core.lte(probability, 1);
+          Object range = Core.and(low, high);
+          Object threshold = Core.get(evidence, "threshold", 0.5);
+          Object answer = Core.gte(probability, threshold);
+          Object typed = Core.typeIs(selected, "boolean");
+          Object matches = Core.eq(selected, answer);
+          Object agrees = Core.and(typed, matches);
+          Object bounded = Core.and(finite, range);
+          valid = Core.and(bounded, agrees);
+        }
+        if (Core.truthy(valid)) {
+          // empty
+        }
+        if (!Core.truthy(valid)) {
+          Object message = Core.stringFormat("Invalid boolean evidence for {}", name);
+          Object error = Core.validationError(message);
+          throw Core.asRuntime(error);
+        }
+      }
+      if (Core.truthy(is_class)) {
+        Object labels = Core.get(type, "options", null);
+        Object known = Core.contains(labels, selected);
+        if (Core.truthy(known)) {
+          // empty
+        }
+        if (!Core.truthy(known)) {
+          Object message = Core.stringFormat("Invalid class evidence for {}", name);
+          Object error = Core.validationError(message);
+          throw Core.asRuntime(error);
+        }
+      }
+    }
+    if (!Core.truthy(decision)) {
+      if (Core.truthy(number)) {
+        Object finite = Core.mathIsFinite(value);
+        if (Core.truthy(finite)) {
+          // empty
+        }
+        if (!Core.truthy(finite)) {
+          Object message = Core.stringFormat("Invalid number for {}", name);
+          Object error = Core.validationError(message);
+          throw Core.asRuntime(error);
+        }
+      }
+    }
+    return value;
+  }
+
+  static Object _flow_bind_fields(Object values, Object bindings) {
+    axirCoverageMark("_flow_bind_fields");
+    Object missing = Core.isNone(bindings);
+    if (Core.truthy(missing)) {
+      return values;
+    }
+    Object inputs = new java.util.LinkedHashMap<String, Object>();
+    Object names = Core.mapKeys(bindings);
+    for (Object name : Core.iter(names)) {
+      Object path = Core.get(bindings, name, null);
+      Object value = Core._flow_get_path(values, path);
+      Object present = Core.isNotNone(value);
+      if (Core.truthy(present)) {
+        Core.set(inputs, name, value);
+      }
+    }
+    return inputs;
+  }
+
+  static Object _flow_binding_reads(Object bindings, Object program) {
+    axirCoverageMark("_flow_binding_reads");
+    Object fields = Core.mapKeys(bindings);
+    Object signature_text = Core.programSignature(program);
+    Object known_program = Core.truthyValue(signature_text);
+    if (Core.truthy(known_program)) {
+      Object signature = Core.parse_signature(signature_text);
+      Object input_fields = Core.get(signature, "input_fields", null);
+      Object allowed = new java.util.ArrayList<Object>();
+      for (Object field : Core.iter(input_fields)) {
+        Object name = Core.get(field, "name", null);
+        Core.append(allowed, name);
+        Object present = Core.mapContains(bindings, name);
+        Object optional = Core.get(field, "is_optional", Boolean.FALSE);
+        Object can_bind = Core.or(present, optional);
+        if (Core.truthy(can_bind)) {
+          // empty
+        }
+        if (!Core.truthy(can_bind)) {
+          Object message = Core.stringFormat("Missing flow binding for node input \"{}\"", name);
+          Object error = Core.validationError(message);
+          throw Core.asRuntime(error);
+        }
+      }
+      for (Object name : Core.iter(fields)) {
+        Object known = Core.contains(allowed, name);
+        if (Core.truthy(known)) {
+          // empty
+        }
+        if (!Core.truthy(known)) {
+          Object message = Core.stringFormat("Unknown flow node input \"{}\"", name);
+          Object error = Core.validationError(message);
+          throw Core.asRuntime(error);
+        }
+      }
+    }
+    Object reads = new java.util.ArrayList<Object>();
+    for (Object name : Core.iter(fields)) {
+      Object path = Core.get(bindings, name, null);
+      Object text = Core.typeIs(path, "string");
+      Object nonempty = Core.truthyValue(path);
+      Object valid = Core.and(text, nonempty);
+      if (Core.truthy(valid)) {
+        // empty
+      }
+      if (!Core.truthy(valid)) {
+        Object message = Core.stringFormat("Expected a state path for flow binding \"{}\"", name);
+        Object error = Core.validationError(message);
+        throw Core.asRuntime(error);
+      }
+      Object parts = Core.stringSplit(path, ".");
+      Object root = Core.listGet(parts, 0, "");
+      Object seen = Core.contains(reads, root);
+      if (Core.truthy(seen)) {
+        // empty
+      }
+      if (!Core.truthy(seen)) {
+        Core.append(reads, root);
+      }
+    }
+    return reads;
   }
 
   static Object _flow_cache_lookup_impl(Object flow, Object values, Object options) {
@@ -57178,7 +57882,8 @@ final class Core {
     if (Core.truthy(no_cache)) {
       return lookup;
     }
-    Object digest = Core._flow_cache_key(flow, values);
+    Object public_input = Core._flow_project_contract(flow, values, "input");
+    Object digest = Core._flow_cache_key(flow, public_input);
     Object namespace = Core.get(flow, "cache_namespace", "");
     Object policy = Core._flow_decision_policy(flow, opts);
     Object policy_text = Core.jsonStableStringify(policy);
@@ -57195,7 +57900,8 @@ final class Core {
     Object hit = Core.isNotNone(cached);
     if (Core.truthy(hit)) {
       Core.set(lookup, "hit", Boolean.TRUE);
-      Core.set(lookup, "value", cached);
+      Object public_output = Core._flow_project_contract(flow, cached, "output");
+      Core.set(lookup, "value", public_output);
     }
     return lookup;
   }
@@ -57274,6 +57980,53 @@ final class Core {
     return output;
   }
 
+  static Object _flow_project_output(Object flow, Object state, Object returns) {
+    axirCoverageMark("_flow_project_output");
+    Object result = Core._flow_project_returns(state, returns);
+    Object signature = Core._flow_contract(flow);
+    Object untyped = Core.isNone(signature);
+    if (Core.truthy(untyped)) {
+      return result;
+    }
+    Object fields = Core.get(signature, "output_fields", null);
+    for (Object field : Core.iter(fields)) {
+      Object optional = Core.get(field, "is_optional", Boolean.FALSE);
+      if (Core.truthy(optional)) {
+        Object name = Core.get(field, "name", null);
+        Object path = Core.get(returns, name, null);
+        Object single = Core.typeIs(path, "string");
+        if (Core.truthy(single)) {
+          Object present = Core._flow_path_present(state, path);
+          if (Core.truthy(present)) {
+            // empty
+          }
+          if (!Core.truthy(present)) {
+            Core.mapDelete(result, name);
+          }
+        }
+      }
+    }
+    Object out = Core._flow_project_fields(fields, result, "output");
+    return out;
+  }
+
+  static Object _flow_path_present(Object state, Object path) {
+    axirCoverageMark("_flow_path_present");
+    Object parts = Core.stringSplit(path, ".");
+    Object current = state;
+    for (Object key : Core.iter(parts)) {
+      Object present = Core.mapContains(current, key);
+      if (Core.truthy(present)) {
+        // empty
+      }
+      if (!Core.truthy(present)) {
+        return Boolean.FALSE;
+      }
+      current = Core.get(current, key, null);
+    }
+    return Boolean.TRUE;
+  }
+
   static Object _flow_get_path(Object state, Object path) {
     axirCoverageMark("_flow_get_path");
     Object none = Core.none();
@@ -57290,6 +58043,157 @@ final class Core {
       }
     }
     return current;
+  }
+
+  static Object _flow_progress(Object flow, Object options, Object event) {
+    axirCoverageMark("_flow_progress");
+    Object empty = new java.util.ArrayList<Object>();
+    Object events = Core.get(flow, "run_events", empty);
+    Core.append(events, event);
+    Core.set(flow, "run_events", events);
+    Object owned = Core.get(flow, "_ax_owned_node", Boolean.FALSE);
+    if (Core.truthy(owned)) {
+      return null;
+    }
+    Object snake = Core.get(options, "on_progress", null);
+    Object callback = Core.get(options, "onProgress", snake);
+    Object notify = Core.isNotNone(callback);
+    if (Core.truthy(notify)) {
+      Object empty_map = new java.util.LinkedHashMap<String, Object>();
+      Object copy = Core.mapMerge(empty_map, event);
+      Core.objectCallMethod(callback, "call", copy);
+    }
+    return null;
+  }
+
+  static Object _flow_usage_rows(Object usage) {
+    axirCoverageMark("_flow_usage_rows");
+    Object rows = new java.util.ArrayList<Object>();
+    Object list = Core.typeIs(usage, "list");
+    if (Core.truthy(list)) {
+      return usage;
+    }
+    Object object = Core.typeIs(usage, "object");
+    if (Core.truthy(object)) {
+      Object keys = Core.mapKeys(usage);
+      for (Object key : Core.iter(keys)) {
+        Object value = Core.get(usage, key, null);
+        Object children = Core._flow_usage_rows(value);
+        for (Object row : Core.iter(children)) {
+          Core.append(rows, row);
+        }
+      }
+    }
+    return rows;
+  }
+
+  static Object _flow_merge_usage(Object prev, Object added) {
+    axirCoverageMark("_flow_merge_usage");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object usage = Core.mapMerge(empty, prev);
+    Object nodes = Core.mapKeys(added);
+    for (Object node : Core.iter(nodes)) {
+      Object rows = new java.util.ArrayList<Object>();
+      Object before = Core.get(prev, node, null);
+      Object prior = Core._flow_usage_rows(before);
+      for (Object row : Core.iter(prior)) {
+        Core.append(rows, row);
+      }
+      Object after = Core.get(added, node, null);
+      Object next = Core._flow_usage_rows(after);
+      for (Object row : Core.iter(next)) {
+        Core.append(rows, row);
+      }
+      Core.set(usage, node, rows);
+    }
+    return usage;
+  }
+
+  static Object _flow_node_progress(Object flow, Object prepared, Object status, Object started) {
+    axirCoverageMark("_flow_node_progress");
+    Object options = Core.get(prepared, "options", null);
+    Object program = Core.get(prepared, "program", null);
+    Object event = new java.util.LinkedHashMap<String, Object>();
+    Object path = Core.get(options, "executionPath", "root");
+    Object identity = Core.get(options, "stageIdentity", null);
+    Object turn = Core.get(identity, "turn", 0);
+    Object route = Core.get(prepared, "route", "primary");
+    Core.set(event, "path", path);
+    Core.set(event, "status", status);
+    Core.set(event, "turn", turn);
+    Core.set(event, "route", route);
+    Object running = Core.eq(status, "started");
+    if (Core.truthy(running)) {
+      // empty
+    }
+    if (!Core.truthy(running)) {
+      Object now = Core.flowNow();
+      Object negated = Core.mul(started, -1);
+      Object duration = Core.add(now, negated);
+      Core.set(event, "durationMs", duration);
+      Object usage = Core.agentStageUsage(program);
+      Object rows = Core._flow_usage_rows(usage);
+      Object total = 0;
+      Object model = Core.get(options, "model", null);
+      for (Object item : Core.iter(rows)) {
+        Object direct = Core.get(item, "total_tokens", 0);
+        direct = Core.get(item, "totalTokens", direct);
+        Object tokens = Core.get(item, "tokens", null);
+        Object snake = Core.get(tokens, "total_tokens", direct);
+        Object count = Core.get(tokens, "totalTokens", snake);
+        total = Core.add(total, count);
+        model = Core.get(item, "model", model);
+      }
+      Core.set(event, "tokens", total);
+      Object named = Core.isNotNone(model);
+      if (Core.truthy(named)) {
+        Core.set(event, "model", model);
+      }
+    }
+    Core._flow_progress(flow, options, event);
+    return null;
+  }
+
+  static Object _flow_publish_report(Object owner, Object run, Object options, Object started, Object status) {
+    axirCoverageMark("_flow_publish_report");
+    Object empty = new java.util.ArrayList<Object>();
+    Object events = Core.get(run, "run_events", empty);
+    Object usage = Core.get(run, "usage", null);
+    Object rows = Core._flow_usage_rows(usage);
+    Object now = Core.flowNow();
+    Object negated = Core.mul(started, -1);
+    Object duration = Core.add(now, negated);
+    Object context_snake = Core.get(options, "usage_context", null);
+    Object context = Core.get(options, "usageContext", context_snake);
+    Object run_id = Core.get(context, "runId", null);
+    Object generate = Core.isNone(run_id);
+    if (Core.truthy(generate)) {
+      Object random = Core.mathRandom();
+      run_id = Core.stringFormat("flow-{}-{}", started, random);
+    }
+    Object report = new java.util.LinkedHashMap<String, Object>();
+    Core.set(report, "runId", run_id);
+    Core.set(report, "durationMs", duration);
+    Core.set(report, "status", status);
+    Core.set(report, "events", events);
+    Core.set(report, "usage", rows);
+    Object keys = new java.util.ArrayList<Object>();
+    Core.append(keys, "usage");
+    Core.append(keys, "traces");
+    Core.append(keys, "chat_log");
+    Core.append(keys, "completed_state");
+    for (Object key : Core.iter(keys)) {
+      Object value = Core.get(run, key, null);
+      Core.set(owner, key, value);
+    }
+    Core.set(owner, "last_run_report", report);
+    Object snake = Core.get(options, "on_run", null);
+    Object callback = Core.get(options, "onRun", snake);
+    Object notify = Core.isNotNone(callback);
+    if (Core.truthy(notify)) {
+      Core.objectCallMethod(callback, "call", report);
+    }
+    return null;
   }
 
   static Object _flow_record_child_chat_log(Object flow, Object node, Object program) {
@@ -57316,11 +58220,14 @@ final class Core {
   static Object _flow_record_child_usage(Object flow, Object node, Object program) {
     axirCoverageMark("_flow_record_child_usage");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object usage = Core.get(flow, "usage", empty_map);
+    Object previous = Core.get(flow, "usage", empty_map);
+    Object usage = previous;
     Object child_usage = Core.agentStageUsage(program);
     Object has_usage = Core.truthyValue(child_usage);
     if (Core.truthy(has_usage)) {
-      Core.set(usage, node, child_usage);
+      Object addition = new java.util.LinkedHashMap<String, Object>();
+      Core.set(addition, node, child_usage);
+      usage = Core._flow_merge_usage(previous, addition);
     }
     Core.set(flow, "usage", usage);
     return usage;
@@ -57357,17 +58264,64 @@ final class Core {
       runtime_base = Core.model_options_for_service(runtime_base);
     }
     Object runtime_options = Core.merge_attributed_options(runtime_base, step_options);
+    Object route = "primary";
+    if (Core.truthy(different_service)) {
+      route = "pinned";
+    }
+    Object explicit_model = Core.get(step_options, "model", null);
+    Object step_pinned = Core.isNotNone(explicit_model);
+    if (Core.truthy(step_pinned)) {
+      route = "pinned";
+    }
     Object policy = Core._flow_decision_policy(flow, options);
     Object route_parent_snake = Core.get(runtime_base, "execution_path", "root");
     Object route_parent = Core.get(runtime_base, "executionPath", route_parent_snake);
+    Object item_id = Core.get(step_options, "_ax_flow_item_id", null);
+    Object item = Core.isNotNone(item_id);
+    if (Core.truthy(item)) {
+      Object encoded = Core.urlEncodeComponent(item_id);
+      route_parent = Core.stringFormat("{}/items/{}", route_parent, encoded);
+    }
     Object route_key = Core.stringFormat("{}/{}", route_parent, name);
     Object model_map_snake = Core.get(options, "node_models", empty_map);
     Object model_map = Core.get(options, "nodeModels", model_map_snake);
     Object choice = Core.get(model_map, route_key, null);
+    Object item_pattern = Core.get(runtime_base, "_ax_flow_item_pattern", null);
+    Object pattern_set = Core.isNotNone(item_pattern);
+    if (Core.truthy(item)) {
+      Object pattern_root = Core.get(runtime_base, "executionPath", route_parent_snake);
+      item_pattern = Core.stringFormat("{}/items/{}", pattern_root, "{id}");
+      pattern_set = Boolean.TRUE;
+    }
+    if (Core.truthy(pattern_set)) {
+      Object pattern_path = Core.stringFormat("{}/{}", item_pattern, name);
+      choice = Core.get(model_map, route_key, null);
+      Object fallback = Core.get(model_map, pattern_path, null);
+      Object unset = Core.isNone(choice);
+      if (Core.truthy(unset)) {
+        choice = fallback;
+      }
+      Core.set(runtime_options, "_ax_flow_item_pattern", pattern_path);
+    }
     Object decision_map_snake = Core.get(options, "node_decision_models", empty_map);
     Object decision_map = Core.get(options, "nodeDecisionModels", decision_map_snake);
     Object decision = Core.get(decision_map, route_key, null);
-    Object has_choice = Core.typeIs(choice, "string");
+    if (Core.truthy(pattern_set)) {
+      Object pattern_path = Core.stringFormat("{}/{}", item_pattern, name);
+      Object fallback = Core.get(decision_map, pattern_path, null);
+      Object unset = Core.isNone(decision);
+      if (Core.truthy(unset)) {
+        decision = fallback;
+      }
+    }
+    Object any_model = Core.truthyValue(model_map);
+    Object any_decision = Core.truthyValue(decision_map);
+    Object explicit_routing = Core.or(any_model, any_decision);
+    if (Core.truthy(explicit_routing)) {
+      Core.set(runtime_options, "_ax_bypass_result_cache", Boolean.TRUE);
+    }
+    Object model_choice = Core.typeIs(choice, "string");
+    Object has_choice = Core.isNotNone(choice);
     Object has_decision = Core.isNotNone(decision);
     Object routed = Core.or(has_choice, has_decision);
     if (Core.truthy(routed)) {
@@ -57382,11 +58336,19 @@ final class Core {
         Object free = Core.and(free_model, free_service);
         if (Core.truthy(free)) {
           if (Core.truthy(has_choice)) {
-            Core.set(runtime_options, "model", choice);
+            if (Core.truthy(model_choice)) {
+              Core.set(runtime_options, "model", choice);
+            }
+            if (!Core.truthy(model_choice)) {
+              node_client = choice;
+              runtime_options = Core.model_options_for_service(runtime_options);
+            }
+            route = "candidate";
             policy = Boolean.FALSE;
           }
           if (!Core.truthy(has_choice)) {
             policy = decision;
+            route = "decision";
           }
         }
       }
@@ -57464,7 +58426,31 @@ final class Core {
     Core.mapDelete(runtime_options, "ai");
     Core.set(prepared, "client", node_client);
     Core.set(prepared, "program", program);
+    Core.set(prepared, "route", route);
     Core.set(prepared, "options", runtime_options);
+    Object bindings = Core.get(step_options, "bindings", null);
+    Object inputs = Core._flow_bind_fields(state, bindings);
+    inputs = Core.get(step_options, "_ax_flow_item_input", inputs);
+    Object carry_inputs = Core.get(step_options, "carryInputs", null);
+    Object has_carry_inputs = Core.truthyValue(carry_inputs);
+    if (Core.truthy(has_carry_inputs)) {
+      Object carried = Core._flow_bind_fields(state, carry_inputs);
+      inputs = Core.mapMerge(inputs, carried);
+    }
+    Core.set(prepared, "inputs", inputs);
+    Object wired = Core.isNotNone(bindings);
+    Core.set(prepared, "wired", wired);
+    Object terminal = Core.get(flow, "terminal_node", null);
+    Object is_terminal = Core.eq(terminal, name);
+    Object sample_snake = Core.get(runtime_options, "sample_count", 1);
+    Object samples = Core.get(runtime_options, "sampleCount", sample_snake);
+    Object single = Core.eq(samples, 1);
+    Object stream = Core.and(is_terminal, single);
+    if (Core.truthy(stream)) {
+      Object sink = Core.get(options, "_ax_flow_stream_sink", null);
+      Core.set(prepared, "sink", sink);
+    }
+    Core.mapDelete(runtime_options, "_ax_flow_stream_sink");
     return prepared;
   }
 
@@ -57476,7 +58462,13 @@ final class Core {
     Object out = Core.mapMerge(state, empty_map);
     Object result_key = Core.stringFormat("{}Result", name);
     Core.set(out, result_key, result);
-    out = Core.mapUpdate(out, result);
+    Object wired = Core.get(prepared, "wired", Boolean.FALSE);
+    if (Core.truthy(wired)) {
+      // empty
+    }
+    if (!Core.truthy(wired)) {
+      out = Core.mapUpdate(out, result);
+    }
     Core._flow_record_child_chat_log(flow, name, program);
     Core._flow_record_child_usage(flow, name, program);
     Core._flow_record_child_traces(flow, name, program);
@@ -57500,9 +58492,213 @@ final class Core {
     Object program = Core.get(prepared, "program", null);
     Object runtime_options = Core.get(prepared, "options", null);
     Object selected = Core.get(prepared, "client", client);
-    Object result = Core.agentStageForward(program, selected, state, runtime_options);
-    Object out = Core._flow_finish_program_node(flow, prepared, result, state);
+    Object inputs = Core.get(prepared, "inputs", state);
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object node_options = Core.mapMerge(empty, runtime_options);
+    Core.mapDelete(node_options, "onRun");
+    Core.mapDelete(node_options, "on_run");
+    Core.mapDelete(node_options, "onProgress");
+    Core.mapDelete(node_options, "on_progress");
+    Object started = Core.flowNow();
+    Core._flow_node_progress(flow, prepared, "started", started);
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    try {
+      Object sink = Core.get(prepared, "sink", null);
+      Object stream = Core.isNotNone(sink);
+      Object result = new java.util.LinkedHashMap<String, Object>();
+      if (Core.truthy(stream)) {
+        Object stream_state = new java.util.LinkedHashMap<String, Object>();
+        result = Core.agentStageStreamingForward(program, stream_state, selected, inputs, node_options, sink);
+      }
+      if (!Core.truthy(stream)) {
+        result = Core.agentStageForward(program, selected, inputs, node_options);
+      }
+      out = Core._flow_finish_program_node(flow, prepared, result, state);
+      Object child = Core.flowChildReport(program);
+      Object empty_list = new java.util.ArrayList<Object>();
+      Object events = Core.get(child, "events", empty_list);
+      for (Object event : Core.iter(events)) {
+        Core._flow_progress(flow, runtime_options, event);
+      }
+    } catch (RuntimeException error) {
+      Object status = "failed";
+      Object controller = Core.get(runtime_options, "control", null);
+      Object aborted = Core.runControlAborted(controller);
+      if (Core.truthy(aborted)) {
+        status = "aborted";
+      }
+      Core._flow_node_progress(flow, prepared, status, started);
+      throw Core.asRuntime(error);
+    }
+    Core._flow_node_progress(flow, prepared, "completed", started);
     return out;
+  }
+
+  static Object _flow_each_steps(Object step, Object state) {
+    axirCoverageMark("_flow_each_steps");
+    Object options = Core.get(step, "options", null);
+    Object path = Core.get(options, "items", null);
+    Object list = Core._flow_get_path(state, path);
+    Object valid = Core.typeIs(list, "list");
+    if (Core.truthy(valid)) {
+      // empty
+    }
+    if (!Core.truthy(valid)) {
+      Object error = Core.validationError("Expected a list of flow items");
+      throw Core.asRuntime(error);
+    }
+    Object seen = new java.util.LinkedHashMap<String, Object>();
+    Object steps = new java.util.ArrayList<Object>();
+    Object name = Core.get(step, "name", null);
+    Object program = Core.get(step, "program", null);
+    Object id_path = Core.get(options, "itemId", "id");
+    Object bindings = Core.get(options, "itemBindings", null);
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    for (Object item : Core.iter(list)) {
+      Object id = Core._flow_get_path(item, id_path);
+      Object text = Core.typeIs(id, "string");
+      Object nonempty = Core.truthyValue(id);
+      Object label = Core.and(text, nonempty);
+      Object known = Core.mapContains(seen, id);
+      Object unique = Core.not(known);
+      Object usable = Core.and(label, unique);
+      if (Core.truthy(usable)) {
+        // empty
+      }
+      if (!Core.truthy(usable)) {
+        Object error = Core.validationError("Flow item IDs must be nonempty and unique");
+        throw Core.asRuntime(error);
+      }
+      Core.set(seen, id, Boolean.TRUE);
+      Object input = Core._flow_bind_fields(item, bindings);
+      Object item_options = Core.mapMerge(empty, options);
+      Core.set(item_options, "_ax_flow_item_id", id);
+      Core.set(item_options, "_ax_flow_item_input", input);
+      Object task = Core._flow_step("execute", name, program, item_options);
+      Core.append(steps, task);
+    }
+    return steps;
+  }
+
+  static Object _flow_execute_each(Object flow, Object step, Object client, Object state, Object options) {
+    axirCoverageMark("_flow_execute_each");
+    Object steps = Core._flow_each_steps(step, state);
+    Object flow_options = Core.get(flow, "options", null);
+    Object step_options = Core.get(step, "options", null);
+    Object batch = Core.get(flow_options, "batchSize", 10);
+    Object limit = Core.get(step_options, "concurrency", batch);
+    Object numeric = Core.typeIs(limit, "number");
+    Object valid = Boolean.FALSE;
+    if (Core.truthy(numeric)) {
+      Object integer = Core.mathFloor(limit);
+      Object whole = Core.eq(integer, limit);
+      Object positive = Core.gte(limit, 1);
+      Object bounded = Core.lte(limit, 9007199254740991L);
+      valid = Core.and(positive, bounded);
+      valid = Core.and(valid, whole);
+    }
+    if (Core.truthy(valid)) {
+      // empty
+    }
+    if (!Core.truthy(valid)) {
+      Object error = Core.validationError("Expected positive integer concurrency");
+      throw Core.asRuntime(error);
+    }
+    Object flow_auto_camel = Core.get(flow_options, "autoParallel", Boolean.TRUE);
+    Object flow_auto = Core.get(flow_options, "auto_parallel", flow_auto_camel);
+    Object call_auto_camel = Core.get(options, "autoParallel", Boolean.TRUE);
+    Object call_auto = Core.get(options, "auto_parallel", call_auto_camel);
+    Object parallel = Core.and(flow_auto, call_auto);
+    if (Core.truthy(parallel)) {
+      // empty
+    }
+    if (!Core.truthy(parallel)) {
+      limit = 1;
+    }
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object dispatch_flow = Core.mapMerge(flow, empty);
+    Core.set(dispatch_flow, "steps", steps);
+    Object name = Core.get(step, "name", null);
+    Object result_key = Core.stringFormat("{}Result", name);
+    Object rows = new java.util.ArrayList<Object>();
+    Object batches = new java.util.ArrayList<Object>();
+    Object group = new java.util.ArrayList<Object>();
+    Object index = 0;
+    for (Object task : Core.iter(steps)) {
+      Object plan_step = Core._flow_plan_entry(task, index);
+      Core.append(group, plan_step);
+      index = Core.add(index, 1);
+      Object count = Core.len(group);
+      Object filled = Core.eq(count, limit);
+      if (Core.truthy(filled)) {
+        Core.append(batches, group);
+        group = new java.util.ArrayList<Object>();
+      }
+    }
+    Object remaining = Core.truthyValue(group);
+    if (Core.truthy(remaining)) {
+      Core.append(batches, group);
+    }
+    Object offset = 0;
+    for (Object batch_steps : Core.iter(batches)) {
+      Core._flow_check_abort(options, "flow-item");
+      Object count = Core.len(batch_steps);
+      Object many = Core.gt(count, 1);
+      Object reports = Core.none();
+      if (Core.truthy(many)) {
+        reports = Core.flowDispatchGroup(dispatch_flow, client, batch_steps, state, options);
+      }
+      Object serial = Core.isNone(reports);
+      if (Core.truthy(serial)) {
+        for (Object plan_step : Core.iter(batch_steps)) {
+          Core._flow_check_abort(options, "flow-item");
+          index = Core.get(plan_step, "stepIndex", null);
+          Object task = Core.listGet(steps, index, null);
+          Object out = Core._flow_execute_program_node(flow, task, client, state, options);
+          Object row = Core._flow_each_result(task, out, result_key);
+          Core.append(rows, row);
+        }
+      }
+      if (!Core.truthy(serial)) {
+        Object position = offset;
+        Object failure = Core.none();
+        for (Object report : Core.iter(reports)) {
+          Core._flow_absorb_worker_report(flow, report, options);
+          Object error = Core.get(report, "error", null);
+          Object failed = Core.isNotNone(error);
+          if (Core.truthy(failed)) {
+            failure = error;
+          }
+          if (!Core.truthy(failed)) {
+            Object task = Core.listGet(steps, position, null);
+            Object out = Core.get(report, "state", null);
+            Object row = Core._flow_each_result(task, out, result_key);
+            Core.append(rows, row);
+          }
+          position = Core.add(position, 1);
+        }
+        Object failed = Core.isNotNone(failure);
+        if (Core.truthy(failed)) {
+          Object error = Core.runtimeError(failure);
+          throw Core.asRuntime(error);
+        }
+      }
+      offset = Core.add(offset, count);
+    }
+    Object output = Core.mapMerge(state, empty);
+    Core.set(output, result_key, rows);
+    return output;
+  }
+
+  static Object _flow_each_result(Object task, Object out, Object result_key) {
+    axirCoverageMark("_flow_each_result");
+    Object options = Core.get(task, "options", null);
+    Object id = Core.get(options, "_ax_flow_item_id", null);
+    Object result = Core.get(out, result_key, null);
+    Object row = new java.util.LinkedHashMap<String, Object>();
+    Core.set(row, "id", id);
+    Core.set(row, "output", result);
+    return row;
   }
 
   static Object _flow_execute_step(Object flow, Object step, Object plan_step, Object client, Object state, Object options) {
@@ -57514,6 +58710,9 @@ final class Core {
     }
     Object kind = Core.get(step, "kind", "execute");
     Object name = Core.get(step, "name", "");
+    Object base_path = Core.get(options, "execution_path", "root");
+    base_path = Core.get(options, "executionPath", base_path);
+    Object path = Core.stringFormat("{}/{}", base_path, name);
     Object step_options_for_guard = Core.get(step, "options", empty_map);
     Object guard = Core.get(step_options_for_guard, "guard", null);
     Object has_guard = Core.isNotNone(guard);
@@ -57521,6 +58720,10 @@ final class Core {
       Object guard_matches = Core._flow_evaluate_data_predicate(guard, state, Boolean.FALSE);
       Object skip_guarded_step = Core.not(guard_matches);
       if (Core.truthy(skip_guarded_step)) {
+        Object event = new java.util.LinkedHashMap<String, Object>();
+        Core.set(event, "path", path);
+        Core.set(event, "status", "skipped");
+        Core._flow_progress(flow, options, event);
         return state;
       }
     }
@@ -57535,6 +58738,11 @@ final class Core {
     Core.set(event_payload, "stepIndex", step_index);
     Object step_event = Core._program_trace_event(program_id, "flow_step", event_payload);
     Core.append(traces, step_event);
+    Object each = Core.eq(kind, "each");
+    if (Core.truthy(each)) {
+      Object out = Core._flow_execute_each(flow, step, client, state, options);
+      return out;
+    }
     Object is_map = Core.eq(kind, "map");
     if (Core.truthy(is_map)) {
       Object program = Core.get(step, "program", null);
@@ -57559,14 +58767,31 @@ final class Core {
       Object branches = Core.get(step_options, "branches", default_branches);
       Object current = state;
       Object matched = Boolean.FALSE;
+      Object branch_index = 0;
       for (Object branch : Core.iter(branches)) {
         Object when = Core.get(branch, "when", null);
         Object matches = Core.eq(when, branch_value);
         if (Core.truthy(matches)) {
+          Object event = new java.util.LinkedHashMap<String, Object>();
+          Core.set(event, "path", path);
+          Core.set(event, "status", "branch");
+          Core.set(event, "branchIndex", branch_index);
+          Core._flow_progress(flow, options, event);
           Object branch_steps = Core.get(branch, "steps", default_branches);
           current = Core._flow_execute_nested_steps(flow, client, branch_steps, current, options);
           matched = Boolean.TRUE;
         }
+        branch_index = Core.add(branch_index, 1);
+      }
+      if (Core.truthy(matched)) {
+        // empty
+      }
+      if (!Core.truthy(matched)) {
+        Object event = new java.util.LinkedHashMap<String, Object>();
+        Core.set(event, "path", path);
+        Core.set(event, "status", "branch");
+        Core.set(event, "branchIndex", -1);
+        Core._flow_progress(flow, options, event);
       }
       return current;
     }
@@ -57599,6 +58824,12 @@ final class Core {
         }
         Core._flow_check_abort(options, "flow-while");
         current = Core._flow_execute_nested_steps(flow, client, body_steps, current, options);
+        Object carry = Core.get(step_options, "carry", null);
+        Object has_carry = Core.truthyValue(carry);
+        if (Core.truthy(has_carry)) {
+          Object values = Core._flow_project_returns(current, carry);
+          current = Core.mapMerge(current, values);
+        }
         iterations = Core.add(iterations, 1);
       }
       return current;
@@ -57640,6 +58871,12 @@ final class Core {
         iterations = Core.add(iterations, 1);
         Core.set(current, iteration_key, iterations);
         current = Core._flow_execute_nested_steps(flow, client, body_steps, current, options);
+        Object carry = Core.get(step_options, "carry", null);
+        Object has_carry = Core.truthyValue(carry);
+        if (Core.truthy(has_carry)) {
+          Object values = Core._flow_project_returns(current, carry);
+          current = Core.mapMerge(current, values);
+        }
       }
       return current;
     }
@@ -57809,6 +59046,8 @@ final class Core {
     Core.set(flow, "chat_log", chat_log);
     Core.set(flow, "usage", usage);
     Core.set(flow, "_ax_owned_node", Boolean.TRUE);
+    Object events = new java.util.ArrayList<Object>();
+    Core.set(flow, "run_events", events);
     Object report = new java.util.LinkedHashMap<String, Object>();
     try {
       Object result_state = Core._flow_execute_step(flow, step, plan_step, client, state, options);
@@ -57832,7 +59071,34 @@ final class Core {
     Core.set(report, "traces", traces);
     Core.set(report, "chat_log", chat_log);
     Core.set(report, "usage", usage);
+    events = Core.get(flow, "run_events", null);
+    Core.set(report, "events", events);
     return report;
+  }
+
+  static Object _flow_absorb_worker_report(Object flow, Object report, Object options) {
+    axirCoverageMark("_flow_absorb_worker_report");
+    Object empty_list = new java.util.ArrayList<Object>();
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object worker_traces = Core.get(report, "traces", empty_list);
+    Object traces = Core.get(flow, "traces", empty_list);
+    for (Object trace : Core.iter(worker_traces)) {
+      Core.append(traces, trace);
+    }
+    Object worker_log = Core.get(report, "chat_log", empty_list);
+    Object chat_log = Core.get(flow, "chat_log", empty_list);
+    for (Object entry : Core.iter(worker_log)) {
+      Core.append(chat_log, entry);
+    }
+    Object worker_usage = Core.get(report, "usage", empty_map);
+    Object usage = Core.get(flow, "usage", empty_map);
+    Object merged_usage = Core._flow_merge_usage(usage, worker_usage);
+    Core.set(flow, "usage", merged_usage);
+    Object events = Core.get(report, "events", empty_list);
+    for (Object event : Core.iter(events)) {
+      Core._flow_progress(flow, options, event);
+    }
+    return null;
   }
 
   static Object _flow_execute_steps(Object flow, Object client, Object state, Object options) {
@@ -57918,20 +59184,7 @@ final class Core {
           Object failures = new java.util.ArrayList<Object>();
           Object report_position = 0;
           for (Object report : Core.iter(reports)) {
-            Object worker_traces = Core.get(report, "traces", empty_list);
-            Object traces = Core.get(flow, "traces", empty_list);
-            for (Object trace : Core.iter(worker_traces)) {
-              Core.append(traces, trace);
-            }
-            Object worker_log = Core.get(report, "chat_log", empty_list);
-            Object chat_log = Core.get(flow, "chat_log", empty_list);
-            for (Object entry : Core.iter(worker_log)) {
-              Core.append(chat_log, entry);
-            }
-            Object worker_usage = Core.get(report, "usage", empty_map);
-            Object usage = Core.get(flow, "usage", empty_map);
-            Object merged_usage = Core.mapMerge(usage, worker_usage);
-            Core.set(flow, "usage", merged_usage);
+            Core._flow_absorb_worker_report(flow, report, options);
             Object failure = Core.get(report, "error", null);
             Object failed = Core.isNotNone(failure);
             if (Core.truthy(failed)) {
@@ -57969,6 +59222,45 @@ final class Core {
 
   static Object _flow_forward(Object flow, Object client, Object values, Object options) {
     axirCoverageMark("_flow_forward");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object run = Core.mapMerge(empty, flow);
+    Object traces = new java.util.ArrayList<Object>();
+    Object chat = new java.util.ArrayList<Object>();
+    Object events = new java.util.ArrayList<Object>();
+    Object usage = new java.util.LinkedHashMap<String, Object>();
+    Object turns = new java.util.LinkedHashMap<String, Object>();
+    Core.set(run, "traces", traces);
+    Core.set(run, "chat_log", chat);
+    Core.set(run, "run_events", events);
+    Core.set(run, "usage", usage);
+    Core.set(run, "node_turns", turns);
+    Object none = Core.none();
+    Core.set(run, "completed_state", none);
+    Object started = Core.flowNow();
+    Object value = new java.util.LinkedHashMap<String, Object>();
+    try {
+      value = Core._flow_forward_run(run, client, values, options);
+    } catch (RuntimeException error) {
+      Object controller = Core.get(options, "control", null);
+      Object aborted = Core.runControlAborted(controller);
+      Object status = "failed";
+      if (Core.truthy(aborted)) {
+        status = "aborted";
+      }
+      Core._flow_publish_report(flow, run, options, started, status);
+      throw Core.asRuntime(error);
+    }
+    Object cached = Core.get(run, "_ax_flow_cached", Boolean.FALSE);
+    Object status = "completed";
+    if (Core.truthy(cached)) {
+      status = "cached";
+    }
+    Core._flow_publish_report(flow, run, options, started, status);
+    return value;
+  }
+
+  static Object _flow_forward_run(Object flow, Object client, Object values, Object options) {
+    axirCoverageMark("_flow_forward_run");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Object opts_missing = Core.isNone(options);
     Object opts = options;
@@ -57976,42 +59268,40 @@ final class Core {
       opts = empty_map;
     }
     opts = Core.mapMerge(empty_map, opts);
-    Object cache_fn = Core.none();
-    Object flow_cache_key = "";
-    Object host_lookup = Core.get(opts, "_ax_flow_cache_lookup", null);
-    Object looked_up = Core.isNotNone(host_lookup);
+    Object lookup = Core.get(opts, "_ax_flow_cache_lookup", null);
+    Object looked_up = Core.isNotNone(lookup);
     if (Core.truthy(looked_up)) {
-      cache_fn = Core.get(host_lookup, "fn", null);
-      flow_cache_key = Core.get(host_lookup, "key", "");
+      // empty
     }
     if (!Core.truthy(looked_up)) {
-      Object cache_read = Core._flow_cache_lookup_impl(flow, values, opts);
-      Object cache_hit = Core.get(cache_read, "hit", Boolean.FALSE);
-      if (Core.truthy(cache_hit)) {
-        Object cached_value = Core.get(cache_read, "value", null);
-        return cached_value;
-      }
-      cache_fn = Core.get(cache_read, "fn", null);
-      flow_cache_key = Core.get(cache_read, "key", "");
+      lookup = Core._flow_cache_lookup_impl(flow, values, opts);
     }
+    Object hit = Core.get(lookup, "hit", Boolean.FALSE);
+    if (Core.truthy(hit)) {
+      Object event = new java.util.LinkedHashMap<String, Object>();
+      Object snake = Core.get(opts, "execution_path", "root");
+      Object path = Core.get(opts, "executionPath", snake);
+      Core.set(event, "path", path);
+      Core.set(event, "status", "cached");
+      Core.set(event, "tokens", 0);
+      Core.set(flow, "_ax_flow_cached", Boolean.TRUE);
+      Core._flow_progress(flow, opts, event);
+      Object cached = Core.get(lookup, "value", null);
+      return cached;
+    }
+    Object cache_fn = Core.get(lookup, "fn", null);
+    Object flow_cache_key = Core.get(lookup, "key", "");
     Core.mapDelete(opts, "_ax_flow_cache_lookup");
-    Object fresh_traces = new java.util.ArrayList<Object>();
-    Object fresh_chat_log = new java.util.ArrayList<Object>();
-    Object fresh_usage = new java.util.LinkedHashMap<String, Object>();
-    Object fresh_node_turns = new java.util.LinkedHashMap<String, Object>();
-    Core.set(flow, "node_turns", fresh_node_turns);
-    Core.set(flow, "traces", fresh_traces);
-    Core.set(flow, "chat_log", fresh_chat_log);
-    Core.set(flow, "usage", fresh_usage);
-    Object state = Core.mapMerge(empty_map, values);
+    Object public_input = Core._flow_project_contract(flow, values, "input");
+    Object state = Core.mapMerge(empty_map, public_input);
     Object traces = Core.get(flow, "traces", null);
     Object program_id = Core.get(flow, "program_id", "root.flow");
-    Object cache_key = Core._flow_cache_key(flow, values);
+    Object cache_key = Core._flow_cache_key(flow, public_input);
     Object begin = Core._program_trace_event(program_id, "flow_start", state);
     Core.append(traces, begin);
     state = Core._flow_execute_steps(flow, client, state, opts);
     Object returns = Core.get(flow, "returns", empty_map);
-    Object output = Core._flow_project_returns(state, returns);
+    Object output = Core._flow_project_output(flow, state, returns);
     Core._flow_cache_store_impl(cache_fn, flow_cache_key, output);
     Object done_payload = new java.util.LinkedHashMap<String, Object>();
     Core.set(done_payload, "cache_key", cache_key);
@@ -58773,12 +60063,66 @@ final class Core {
     return Boolean.TRUE;
   }
 
+  static Object _flow_mermaid_carry_path(Object id, Object field, Object prior, Object infos, Object forward, Object back) {
+    axirCoverageMark("_flow_mermaid_carry_path");
+    Object parts = Core.stringSplit(prior, ".");
+    Object count = Core.len(parts);
+    Object pair = Core.eq(count, 2);
+    Object source = Core.listGet(parts, 0, "");
+    Object name = Core.listGet(parts, 1, "");
+    Object optional = Core.get(field, "isOptional", Boolean.FALSE);
+    Object producer = Core.get(infos, source, null);
+    Object empty = new java.util.ArrayList<Object>();
+    Object outputs = Core.get(producer, "outputs", empty);
+    Object known = Boolean.FALSE;
+    for (Object output : Core.iter(outputs)) {
+      Object field_name = Core.get(output, "name", null);
+      Object matches = Core.eq(field_name, name);
+      if (Core.truthy(matches)) {
+        known = Boolean.TRUE;
+      }
+    }
+    Object loop = Boolean.FALSE;
+    Object same_node = Core.eq(id, source);
+    Object reachable = Core._flow_mermaid_reachable(id, source, forward);
+    Object in_body = Core.or(same_node, reachable);
+    if (Core.truthy(in_body)) {
+      for (Object edge : Core.iter(back)) {
+        Object to = Core.get(edge, "to", null);
+        Object back_from = Core.get(edge, "from", null);
+        Object matches = Core.eq(to, id);
+        Object tail = Core.eq(source, back_from);
+        Object reaches_tail = Core._flow_mermaid_reachable(source, back_from, forward);
+        Object leads_to_back = Core.or(tail, reaches_tail);
+        Object valid_loop = Core.and(matches, leads_to_back);
+        if (Core.truthy(valid_loop)) {
+          loop = Boolean.TRUE;
+        }
+      }
+    }
+    Object valid_shape = Core.and(pair, optional);
+    Object valid_source = Core.and(known, loop);
+    Object valid = Core.and(valid_shape, valid_source);
+    if (Core.truthy(valid)) {
+      // empty
+    }
+    if (!Core.truthy(valid)) {
+      Object input_name = Core.get(field, "name", null);
+      Object message = Core.stringFormat("Invalid loop binding {} for {}.{}", prior, id, input_name);
+      Core._flow_mermaid_fail(message, 1);
+    }
+    Object path = Core.stringFormat("{}Result.{}", source, name);
+    return path;
+  }
+
   static Object _flow_mermaid_execute_step(Object info, Object guard) {
     axirCoverageMark("_flow_mermaid_execute_step");
     Object name = Core.get(info, "id", "");
     Object program = Core.get(info, "program", null);
     Object kind = Core.get(info, "kind", "execute");
     Object options = new java.util.LinkedHashMap<String, Object>();
+    Object carry = Core.get(info, "carryInputs", null);
+    Core.set(options, "carryInputs", carry);
     Object reads = Core.get(info, "reads", null);
     Object resolved_reads = new java.util.ArrayList<Object>();
     for (Object read : Core.iter(reads)) {
@@ -58840,6 +60184,7 @@ final class Core {
     Object directives = Core.get(ast, "directives", null);
     Object node_bindings = Core.get(bindings, "nodes", empty_map);
     Object conditions = Core.get(bindings, "conditions", empty_map);
+    Object carry = Core.get(bindings, "carry", empty_map);
     Object forward_edges = new java.util.ArrayList<Object>();
     Object back_edges = new java.util.ArrayList<Object>();
     for (Object edge : Core.iter(edges)) {
@@ -59008,8 +60353,18 @@ final class Core {
       if (Core.truthy(has_signature)) {
         Object inputs = Core.get(info, "inputs", empty_list);
         Object reads = new java.util.ArrayList<Object>();
+        Object carry_paths = new java.util.LinkedHashMap<String, Object>();
+        Object carry_node = Core.get(carry, id, null);
+        Core.set(info, "carryInputs", carry_paths);
         for (Object field : Core.iter(inputs)) {
           Object field_name = Core.get(field, "name", "");
+          Object prior = Core.get(carry_node, field_name, null);
+          Object has_prior = Core.isNotNone(prior);
+          if (Core.truthy(has_prior)) {
+            Object path = Core._flow_mermaid_carry_path(id, field, prior, infos, forward_edges, back_edges);
+            Core.set(carry_paths, field_name, path);
+            continue;
+          }
           Object all_producers = Core.get(producers, field_name, empty_list);
           Object upstream = new java.util.ArrayList<Object>();
           for (Object producer : Core.iter(all_producers)) {

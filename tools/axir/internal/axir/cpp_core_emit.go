@@ -392,6 +392,8 @@ var coreIntrinsicCpp = map[CoreIntrinsic]string{
 	IntrinsicFlowGeneratorOptions:      "Core::flow_generator_options",
 	IntrinsicFlowProgramRevision:       "Core::flow_program_revision",
 	IntrinsicFlowRunPreparedNode:       "Core::flow_run_prepared_node",
+	IntrinsicFlowNow:                   "Core::flow_now",
+	IntrinsicFlowChildReport:           "Core::flow_child_report",
 	IntrinsicProgramSignature:          "Core::program_signature",
 	IntrinsicAICompleteOnce:            "Core::ai_complete_once",
 	IntrinsicAIControlTakePending:      "Core::ai_control_take_pending",

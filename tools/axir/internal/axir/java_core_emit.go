@@ -340,6 +340,8 @@ var coreIntrinsicJava = map[CoreIntrinsic]string{
 	IntrinsicFlowGeneratorOptions:      "Core.flowGeneratorOptions",
 	IntrinsicFlowProgramRevision:       "Core.flowProgramRevision",
 	IntrinsicFlowRunPreparedNode:       "Core.flowRunPreparedNode",
+	IntrinsicFlowNow:                   "Core.flowNow",
+	IntrinsicFlowChildReport:           "Core.flowChildReport",
 	IntrinsicProgramSignature:          "Core.programSignature",
 	IntrinsicAICompleteOnce:            "Core.aiCompleteOnce",
 	IntrinsicAIControlTakePending:      "Core.aiControlTakePending",

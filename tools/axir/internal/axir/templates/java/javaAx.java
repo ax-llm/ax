@@ -47,6 +47,10 @@ public final class Ax {
     return new AxAgent(signature, options == null ? java.util.Map.of() : options, hooks);
   }
 
+  public static AxFlow.Policy flowPolicy(String version, java.util.function.Function<Object, Object> decide) {
+    return new AxFlow.Policy(version, decide);
+  }
+
   public static AxFlow flow() {
     return new AxFlow(java.util.Map.of());
   }

@@ -516,6 +516,8 @@ struct Core {
   static Value program_apply_components(Value program, Value component_map);
   static Value flow_generator_options(Value program);
   static Value flow_program_revision(Value program);
+  static Value flow_now();
+  static Value flow_child_report(Value program);
   static Value flow_run_prepared_node(Value flow, Value prepared, Value client, Value state);
   static Value program_signature(Value program);
   static Value ai_complete_once(Value client, Value request, Value options);
@@ -1817,17 +1819,39 @@ struct Core {
   static Value _flow_step(Value kind, Value name, Value program, Value options);
   static Value _flow_add_step(Value flow, Value step);
   static Value _flow_set_returns(Value flow, Value returns);
+  static Value _flow_returns_node(Value flow, Value node);
+  static Value _flow_public_output_types(Value fields);
   static Value _flow_plan_entry(Value step, Value step_index);
   static Value _flow_plan_can_share_group(Value group, Value candidate);
   static Value _flow_plan(Value flow);
   static Value _flow_step_revisions(Value steps);
   static Value _flow_cache_revision(Value flow);
   static Value _flow_cache_key(Value flow, Value values);
+  static Value _flow_policy_record(Value version, Value decide, Value id, Value input);
+  static Value _flow_policy_replay(Value version, Value decide, Value records);
+  static Value _flow_compare_models(Value flow, Value client, Value options);
+  static Value _flow_compare_candidate(Value flow, Value client, Value options, Value name, Value candidate);
+  static Value _flow_comparison_exercised(Value report, Value path);
+  static Value _flow_p95(Value times);
+  static Value _flow_comparison_before(Value left, Value right);
+  static Value _flow_contract(Value flow);
+  static Value _flow_project_contract(Value flow, Value values, Value side);
+  static Value _flow_project_fields(Value fields, Value values, Value side);
+  static Value _flow_project_field(Value field, Value value, Value side);
+  static Value _flow_bind_fields(Value values, Value bindings);
+  static Value _flow_binding_reads(Value bindings, Value program);
   static Value _flow_cache_lookup_impl(Value flow, Value values, Value options);
   static Value _flow_cache_store_impl(Value cache_fn, Value key, Value output);
   static Value _flow_check_abort(Value options, Value location);
   static Value _flow_project_returns(Value state, Value returns);
+  static Value _flow_project_output(Value flow, Value state, Value returns);
+  static Value _flow_path_present(Value state, Value path);
   static Value _flow_get_path(Value state, Value path);
+  static Value _flow_progress(Value flow, Value options, Value event);
+  static Value _flow_usage_rows(Value usage);
+  static Value _flow_merge_usage(Value prev, Value added);
+  static Value _flow_node_progress(Value flow, Value prepared, Value status, Value started);
+  static Value _flow_publish_report(Value owner, Value run, Value options, Value started, Value status);
   static Value _flow_record_child_chat_log(Value flow, Value node, Value program);
   static Value _flow_record_child_usage(Value flow, Value node, Value program);
   static Value _flow_record_child_traces(Value flow, Value node, Value program);
@@ -1835,12 +1859,17 @@ struct Core {
   static Value _flow_finish_program_node(Value flow, Value prepared, Value result, Value state);
   static Value _flow_execute_program_node(Value flow, Value step, Value client, Value state, Value options);
   static Value _flow_forward_prepared_node(Value flow, Value prepared, Value client, Value state);
+  static Value _flow_each_steps(Value step, Value state);
+  static Value _flow_execute_each(Value flow, Value step, Value client, Value state, Value options);
+  static Value _flow_each_result(Value task, Value out, Value result_key);
   static Value _flow_execute_step(Value flow, Value step, Value plan_step, Value client, Value state, Value options);
   static Value _flow_merge_parallel_results(Value state, Value result);
   static Value _flow_execute_nested_steps(Value flow, Value client, Value steps, Value state, Value options);
   static Value flow_execute_owned_worker(Value flow, Value step, Value plan_step, Value client, Value state, Value options);
+  static Value _flow_absorb_worker_report(Value flow, Value report, Value options);
   static Value _flow_execute_steps(Value flow, Value client, Value state, Value options);
   static Value _flow_forward(Value flow, Value client, Value values, Value options);
+  static Value _flow_forward_run(Value flow, Value client, Value values, Value options);
   static Value _flow_get_optimizable_components(Value flow);
   static Value _flow_apply_optimized_components(Value flow, Value component_map);
   static Value _flow_snapshot_components(Value flow);
@@ -1857,6 +1886,7 @@ struct Core {
   static Value _flow_mermaid_topological_order(Value document_order, Value edges);
   static Value _flow_mermaid_decision(Value node, Value ast, Value infos);
   static Value _flow_mermaid_guards_compatible(Value nodes, Value guards);
+  static Value _flow_mermaid_carry_path(Value id, Value field, Value prior, Value infos, Value forward, Value back);
   static Value _flow_mermaid_execute_step(Value info, Value guard);
   static Value _flow_mermaid_parse_max(Value label, Value fallback);
   static Value _flow_mermaid_compile(Value ast, Value bindings);
@@ -2777,6 +2807,13 @@ class AxFlow : public AxProgram {
   explicit AxFlow(Value options = Value::object(), AxRuntimeHooks hooks = {});
   explicit AxFlow(std::string mermaid, Value bindings = Value::object(), AxRuntimeHooks hooks = {});
   AxFlow& execute(std::string name, AxProgram& program, Value options = Value::object());
+  AxFlow& execute_fields(std::string name, AxProgram& program, Value fields, Value options = Value::object());
+  AxFlow& execute_each(std::string name, AxProgram& program, std::string items, std::string id_field,
+                       Value fields, int concurrency = 10, Value options = Value::object());
+  AxFlow& returns_node(std::string name);
+  Value get_signature() const;
+  Value compare_models(AIClient& client, Value options);
+  Value get_last_run_report() const;
   AxFlow& derive(std::string name, AxProgram& program, Value options = Value::object());
   AxFlow& map(std::string name, std::function<Value(Value)> mapper);
   AxFlow& map(std::string name, std::function<Value(Value)> mapper, Value options);
@@ -2797,6 +2834,8 @@ class AxFlow : public AxProgram {
   AxFlow& set_tracer(std::shared_ptr<AxTracer> tracer);
   AxFlow& set_meter(std::shared_ptr<AxMeter> meter);
   Value streaming_forward(AIClient& client, Value values, Value options = Value::object());
+  Value streaming_forward(AIClient& client, Value values, Value options,
+                          const std::function<bool(const AxGenDelta&)>& sink);
   static Value select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints);
   Value get_plan() const;
   Value get_traces() const;
@@ -2821,6 +2860,14 @@ class AxFlow : public AxProgram {
   Value hydrate_mermaid_steps(Value steps, Value bindings);
 };
 
+struct AxFlowPolicy {
+  std::string version;
+  std::function<Value(Value)> decide;
+  Value record(std::string id, Value input) const;
+  Value replay(Value records) const;
+};
+
+AxFlowPolicy ax_flow_policy(std::string version, std::function<Value(Value)> decide);
 Value flow_callback(std::function<Value(Value)> mapper);
 
 class AxCodeSession {

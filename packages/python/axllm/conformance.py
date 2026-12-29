@@ -68,6 +68,8 @@ from .gen import (
     _validate_optimized_artifact,
 )
 from .flow import (
+    ax_compare_flow_models,
+    ax_flow_policy,
     _FlowCallable,
     _flow_add_step,
     _flow_condition_from_spec,
@@ -2087,6 +2089,8 @@ def _build_flow(fixture):
         _flow_add_step(fl.state, _flow_build_step_from_fixture(step, fixture))
     if "returns" in fixture:
         fl.returns(fixture.get("returns") or {})
+    if "returns_node" in fixture:
+        fl.returns_node(fixture["returns_node"])
     if "demos" in fixture:
         fl.set_demos(fixture.get("demos") or {})
     return fl
@@ -2111,6 +2115,26 @@ def _assert_flow_control_events(fixture, control_events, node_events):
 
 
 def _run_flow(fixture):
+    if fixture.get("operation") == "compare_models":
+        client = ConformanceScriptedAI(fixture["responses"])
+        comparisons = ax_compare_flow_models(
+            _build_flow(fixture), client, **fixture["comparisons"],
+            score=lambda output, label, _report: {"correct": output["answer"] == label, "resolved": output["answer"] == label},
+            price=lambda report: 2 if report["runId"].startswith("quality/") else 1,
+            accept=lambda summary: summary["correct"] == summary["cases"],
+        )
+        for summary in comparisons:
+            if summary.pop("p95Ms") < 0:
+                raise FixtureError("expected nonnegative comparison latency")
+        _assert_equal(comparisons, fixture["expected_comparisons"], "model comparisons")
+        return
+    if fixture.get("operation") == "policy_replay":
+        previous = ax_flow_policy("before", lambda value: "review" if value["risk"] >= 4 else "accept")
+        candidate = ax_flow_policy("after", lambda value: "review" if value["risk"] >= 2 else "accept")
+        records = [previous.record(row["id"], row["input"]) for row in fixture["policy_cases"]]
+        _assert_equal(records, fixture["expected_policy_records"], "policy records")
+        _assert_equal(candidate.replay(records), fixture["expected_policy_replay"], "policy replay")
+        return
     # A step with constructor_control gets a node run control of its own;
     # expected_node_control_events pins its lifecycle events.
     node_options = {}
@@ -2133,6 +2157,12 @@ def _run_flow(fixture):
         if fixture.get("control"):
             control_events = _attach_fixture_control(fixture, client, forward_options)
         forward_options, turn_records = _fixture_turn_recorder(fixture, forward_options)
+        progress = []
+        reports = []
+        if "expected_progress" in fixture:
+            forward_options["onProgress"] = lambda event: progress.append({key: event[key] for key in ("path", "status")})
+        if "expected_report_subset" in fixture:
+            forward_options["onRun"] = reports.append
         if fixture.get("operation") == "streaming":
             output = list(fl.streaming_forward(client, fixture.get("input") or {}, forward_options))
         else:
@@ -2149,6 +2179,13 @@ def _run_flow(fixture):
     if "expected_output" in fixture:
         _assert_equal(output, fixture["expected_output"], "flow output")
     _assert_flow_control_events(fixture, control_events, node_events)
+    if "expected_progress" in fixture:
+        _assert_equal(progress, fixture["expected_progress"], "live flow progress")
+        _assert_equal([{key: event[key] for key in ("path", "status")} for event in fl.get_last_run_report()["events"]],
+                      progress, "recorded flow progress")
+    if "expected_report_subset" in fixture:
+        _assert_equal(len(reports), 1, "report notifications")
+        _assert_subset(reports[0], fixture["expected_report_subset"], "flow report")
     _assert_turn_fixture(fixture, client, turn_records)
     if "expected_streaming_output" in fixture:
         _assert_equal(output, fixture["expected_streaming_output"], "flow streaming output")
@@ -2175,7 +2212,7 @@ def _run_flow(fixture):
 def _run_flow_mermaid(fixture):
     operation = fixture.get("operation")
     conditions = {name: (lambda _state: False) for name in fixture.get("condition_names") or []}
-    bindings = {"conditions": conditions}
+    bindings = {"conditions": conditions, "carry": fixture.get("carry") or {}}
     if operation == "error":
         try:
             flow(fixture.get("document", ""), bindings)
@@ -2202,6 +2239,9 @@ def _run_flow_mermaid(fixture):
         client = ConformanceScriptedAI(fixture.get("responses") or [], [], [])
         output = first.forward(client, fixture.get("input") or {}, {})
         _assert_equal(output, fixture["expected_output"], "flow mermaid forward output")
+        expected = fixture.get("expected_carry_request")
+        if expected is not None and expected["text"] not in json.dumps(client.requests[expected["index"]]):
+            raise FixtureError("flow request is missing the loop carry value")
         if "expected_request_count" in fixture and len(client.requests) != fixture["expected_request_count"]:
             raise FixtureError(f"expected {fixture['expected_request_count']} requests, got {len(client.requests)}")
 

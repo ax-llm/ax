@@ -1,7 +1,7 @@
 // ax-example:start
 // title: C++ Sequential Flow
 // group: flows
-// description: Runs a two-step Ax flow against OpenAI.
+// description: Uses a public flow signature, explicit field bindings, and a run report.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: beginner
@@ -29,14 +29,17 @@ int main() {
       {"model_config", axllm::object({{"temperature", 0}})},
   }));
   axllm::AxGen step = axllm::ax("documentText:string -> summaryText:string");
-  axllm::AxFlow program = axllm::flow(axllm::object({{"id", "examples.sequentialFlow"}}))
-      .execute("step", step)
+  axllm::AxFlow program = axllm::flow(axllm::object({{"id", "examples.sequentialFlow"},
+      {"signature", "documentText:string -> summary:string, note:string"}}))
+      .execute_fields("step", step, axllm::object({{"documentText", "documentText"}}))
       .map("note", [](axllm::Value) { return axllm::object({{"note", "Mapped flow state after the provider-backed step."}}); })
-      .returns(axllm::object({{"summary", "summaryText"}, {"note", "note"}}));
+      .returns(axllm::object({{"summary", "stepResult.summaryText"}, {"note", "note"}}));
   axllm::Value output = program.forward(*client, axllm::object({{"documentText", "Ax gives developers signatures, provider clients, agents, flows, tracing, and optimization."}}));
   for (const char* key : {"summary", "note"}) {
     std::string text = axllm::stringify(axllm::Core::get(output, key));
     if (text == "null" || text == "\"\"" || text == "[]") throw std::runtime_error(std::string("flow output field ") + key + " is empty: " + axllm::stringify(output));
   }
+  if (axllm::stringify(axllm::Core::get(program.get_last_run_report(), "status")) != "\"completed\"")
+    throw std::runtime_error("expected a completed flow report");
   std::cout << axllm::stringify(output) << "\n";
 }

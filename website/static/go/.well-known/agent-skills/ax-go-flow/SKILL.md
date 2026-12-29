@@ -111,7 +111,7 @@ output, err := parallelFlow.Forward(
 
 ### Stream a flow
 
-`StreamingForward` runs the whole flow, as `Forward` does, and yields its output as one update (`Version` 1, `Index` 0), as TypeScript's `streamingForward` does; an error ends the sequence.
+`StreamingForward` streams generator deltas after `ReturnsNode`. A regular flow yields a single completed output update. An error ends the sequence.
 
 ```go
 for delta, err := range parallelFlow.StreamingForward(

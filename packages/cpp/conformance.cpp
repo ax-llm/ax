@@ -4488,6 +4488,7 @@ static AxFlow build_flow(Value fixture, std::vector<std::unique_ptr<AxGen>>& pro
     fl.add_raw_step(build_flow_step(raw_step, fixture, programs, flows, agents));
   }
   if (!Core::get(fixture, "returns").is_null()) fl.returns(Core::get(fixture, "returns", Value::object()));
+  if (!Core::get(fixture, "returns_node").is_null()) fl.returns_node(display(Core::get(fixture, "returns_node")));
   if (!Core::get(fixture, "demos").is_null()) fl.set_demos(Core::get(fixture, "demos", Value::object()));
   return fl;
 }
@@ -4513,6 +4514,41 @@ static void run_program_contract(Value fixture) {
 }
 
 static void run_flow(Value fixture) {
+  if (display(Core::get(fixture, "operation")) == "compare_models") {
+    std::vector<std::unique_ptr<AxGen>> programs;
+    std::vector<std::unique_ptr<AxFlow>> flows;
+    std::vector<std::unique_ptr<AxAgent>> agents;
+    AxFlow program = build_flow(fixture, programs, flows, agents);
+    ConformanceScriptedAI client(Core::get(fixture, "responses"));
+    Value options = Core::get(fixture, "comparisons");
+    Core::set(options, "score", flow_callback([](Value row) {
+      bool correct = display(Core::get(Core::get(row, "output"), "answer")) == display(Core::get(row, "label"));
+      return object({{"correct", correct}, {"resolved", correct}});
+    }));
+    Core::set(options, "price", flow_callback([](Value report) {
+      return display(Core::get(report, "runId")).find("quality/") == 0 ? 2 : 1;
+    }));
+    Core::set(options, "accept", flow_callback([](Value summary) {
+      return display(Core::get(summary, "correct")) == display(Core::get(summary, "cases"));
+    }));
+    Value rows = program.compare_models(client, options);
+    for (auto row : Core::iter(rows)) {
+      if (std::stod(display(Core::get(row, "p95Ms"))) < 0) throw AxError("fixture", "expected nonnegative comparison latency");
+      Core::map_delete(row, "p95Ms");
+    }
+    assert_equal(rows, Core::get(fixture, "expected_comparisons"), "model comparisons");
+    return;
+  }
+  if (display(Core::get(fixture, "operation")) == "policy_replay") {
+    auto previous = ax_flow_policy("before", [](Value value) { return std::stod(display(Core::get(value, "risk"))) >= 4 ? "review" : "accept"; });
+    auto candidate = ax_flow_policy("after", [](Value value) { return std::stod(display(Core::get(value, "risk"))) >= 2 ? "review" : "accept"; });
+    Value records = Value::array();
+    for (const Value& row : Core::iter(Core::get(fixture, "policy_cases")))
+      Core::append(records, previous.record(display(Core::get(row, "id")), Core::get(row, "input")));
+    assert_equal(records, Core::get(fixture, "expected_policy_records"), "policy records");
+    assert_equal(candidate.replay(records), Core::get(fixture, "expected_policy_replay"), "policy replay");
+    return;
+  }
   // A step with constructor_control gets a node run control of its own;
   // expected_node_control_events pins its lifecycle events, and
   // expected_control_events the flow control's, a failed flow's too.
@@ -4548,6 +4584,16 @@ static void run_flow(Value fixture) {
     Value output = display(Core::get(fixture, "operation", Value(""))) == "streaming"
       ? fl.streaming_forward(client, Core::get(fixture, "input", Value::object()), forward_options)
       : fl.forward(client, Core::get(fixture, "input", Value::object()), forward_options);
+    Value report = fl.get_last_run_report();
+    Value expected_progress = Core::get(fixture, "expected_progress");
+    if (!expected_progress.is_null()) {
+      Value events = Value::array();
+      for (const Value& event : Core::iter(Core::get(report, "events")))
+        Core::append(events, object({{"path", Core::get(event, "path")}, {"status", Core::get(event, "status")}}));
+      assert_equal(events, expected_progress, "flow progress");
+    }
+    if (!Core::get(fixture, "expected_report_subset").is_null())
+      assert_subset(report, Core::get(fixture, "expected_report_subset"), "flow report");
     if (!Core::get(fixture, "expected_output").is_null()) assert_equal(output, Core::get(fixture, "expected_output"), "flow output");
     assert_turn_fixture(fixture, client, *turn_records, nullptr);
     if (!Core::get(fixture, "expected_control_events").is_null()) {
@@ -4757,7 +4803,7 @@ static void run_flow_mermaid(Value fixture) {
   for (const auto& raw : Core::iter(Core::get(fixture, "condition_names", Value::array()))) {
     Core::set(conditions, display(raw), flow_callback([](Value) { return Value(false); }));
   }
-  Value bindings = object({{"conditions", conditions}});
+  Value bindings = object({{"conditions", conditions}, {"carry", Core::get(fixture, "carry", Value::object())}});
   if (operation == "error") {
     try {
       AxFlow ignored(display(Core::get(fixture, "document", "")), bindings);
@@ -4791,6 +4837,12 @@ static void run_flow_mermaid(Value fixture) {
     ConformanceScriptedAI client(Core::get(fixture, "responses", Value::array()));
     Value output = first.forward(client, Core::get(fixture, "input", Value::object()), Value::object());
     assert_equal(output, Core::get(fixture, "expected_output"), "flow mermaid forward output");
+    Value carry = Core::get(fixture, "expected_carry_request");
+    if (!carry.is_null()) {
+      std::size_t index = std::stoul(display(Core::get(carry, "index")));
+      if (stringify(client.requests.at(index)).find(display(Core::get(carry, "text"))) == std::string::npos)
+        throw AxError("fixture", "flow request is missing the loop carry value");
+    }
     Value expected_count = Core::get(fixture, "expected_request_count");
     if (!expected_count.is_null() && client.requests.size() != static_cast<size_t>(std::stoul(display(expected_count)))) throw AxError("fixture", "expected request count mismatch");
   }

@@ -1,0 +1,107 @@
+{
+  "kind": "flow",
+  "name": "public-policy-replay",
+  "operation": "policy_replay",
+  "policy_cases": [
+    {
+      "id": "borderline",
+      "input": {
+        "risk": 2
+      }
+    },
+    {
+      "id": "critical",
+      "input": {
+        "risk": 5
+      }
+    }
+  ],
+  "expected_policy_records": [
+    {
+      "id": "borderline",
+      "version": "before",
+      "input": {
+        "risk": 2
+      },
+      "route": "accept"
+    },
+    {
+      "id": "critical",
+      "version": "before",
+      "input": {
+        "risk": 5
+      },
+      "route": "review"
+    }
+  ],
+  "expected_policy_replay": {
+    "version": "after",
+    "cases": [
+      {
+        "id": "borderline",
+        "previous": "accept",
+        "route": "review",
+        "changed": true,
+        "outcome": "unknown"
+      },
+      {
+        "id": "critical",
+        "previous": "review",
+        "route": "review",
+        "changed": false,
+        "outcome": "observed"
+      }
+    ],
+    "changed": ["borderline"],
+    "covered": 1,
+    "total": 2
+  },
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": ["src/ax/flow/evaluation.ts"],
+    "name": "public-policy-replay",
+    "observed": {
+      "records": [
+        {
+          "id": "borderline",
+          "version": "before",
+          "input": {
+            "risk": 2
+          },
+          "route": "accept"
+        },
+        {
+          "id": "critical",
+          "version": "before",
+          "input": {
+            "risk": 5
+          },
+          "route": "review"
+        }
+      ],
+      "replay": {
+        "version": "after",
+        "cases": [
+          {
+            "id": "borderline",
+            "previous": "accept",
+            "route": "review",
+            "changed": true,
+            "outcome": "unknown"
+          },
+          {
+            "id": "critical",
+            "previous": "review",
+            "route": "review",
+            "changed": false,
+            "outcome": "observed"
+          }
+        ],
+        "changed": ["borderline"],
+        "covered": 1,
+        "total": 2
+      }
+    }
+  }
+}

@@ -9,6 +9,28 @@ The alpha contract covers graph construction, duplicate step checks, planning
 metadata, cache-key generation from the actual input object, child-program
 forward calls, trace/chat-log aggregation, and `.returns()` projection.
 
+## Public boundary and execution
+
+A flow can declare an explicit signature. Core validates the public inputs
+and outputs, including cached results, and projects nested objects to their
+declared fields. Field bindings wire a named input to a state path. Loop
+carry bindings copy selected results into the next iteration's state.
+
+List execution takes a collection path, an item ID field and optional input
+bindings. It validates all IDs before calling a node and returns ordered
+`{id, output}` pairs. Owned workers can run up to the configured concurrency
+within a group. Custom clients without an owned factory use serial execution.
+
+Each run publishes its own metadata report with a run ID, status, duration,
+progress events and usage. Item paths include the escaped ID. Binding the
+final generator with `returnsNode` exposes its field deltas. A general return
+projection produces a single completed output.
+
+Policy replay applies a synchronous rule to copies of recorded inputs. Model
+comparison runs explicit candidates on held-out examples and uses the caller's
+scoring, price and acceptance functions. Candidate evaluation bypasses the
+application result cache.
+
 ## Owned worker dispatch
 
 Core plans dependency groups and calls `intrinsic.flow.dispatch_group` for an
