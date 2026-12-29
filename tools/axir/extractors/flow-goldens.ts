@@ -10,10 +10,11 @@ import type {
   AxChatLogEntry,
   AxProgramUsage,
 } from '../../../src/ax/dsp/types.js';
-import { axSelectExecution } from '../../../src/ax/flow/optimization.js';
+import { axFlowPolicy } from '../../../src/ax/flow/evaluation.js';
 import { AxFlowExecutionPlanner } from '../../../src/ax/flow/executionPlanner.js';
 import { executeFlowSteps } from '../../../src/ax/flow/executor.js';
 import { flow } from '../../../src/ax/flow/flow.js';
+import { axSelectExecution } from '../../../src/ax/flow/optimization.js';
 import { createFlowStep, toPlanStep } from '../../../src/ax/flow/steps.js';
 import { AxAIServiceResponseError } from '../../../src/ax/util/apicall.js';
 
@@ -2083,6 +2084,26 @@ const writeMermaidForwardFixtures = async () => {
   ].join('\n');
   const cases = [
     {
+      name: 'mermaid-revision-carry',
+      document: [
+        'flowchart TD',
+        '  %%ax draft: taskText:string, prior?:string, note?:string -> draftText:string',
+        '  %%ax check: draftText:string -> verdict:class "approve, revise", note?:string',
+        '  %%ax publish: draftText:string -> finalText:string',
+        '  draft --> check{verdict}',
+        '  check -->|revise, max 2| draft',
+        '  check -->|approve| publish',
+      ].join('\n'),
+      input: { taskText: 'summarize' },
+      responses: [
+        { content: 'Draft Text: first' },
+        { content: 'Verdict: revise\nNote: shorter' },
+        { content: 'Draft Text: second' },
+        { content: 'Verdict: approve' },
+        { content: 'Final Text: sent' },
+      ],
+    },
+    {
       document,
       name: 'mermaid-branch-shared-terminal-output-first',
       input: { ticketText: 'The export button crashes.' },
@@ -2188,18 +2209,29 @@ const writeMermaidForwardFixtures = async () => {
     })),
   ];
   for (const { name, input, responses, document } of cases) {
+    const carry =
+      name === 'mermaid-revision-carry'
+        ? { draft: { prior: 'draft.draftText', note: 'check.note' } }
+        : undefined;
+    const revision = ['Prior: first', 'Note: shorter'];
     let requests = 0;
     const ai = new AxMockAIService({
       features: { functions: false, streaming: false },
-      chatResponse: async () => {
+      chatResponse: async (request) => {
+        if (
+          carry &&
+          requests === 2 &&
+          !revision.every((value) => JSON.stringify(request).includes(value))
+        )
+          throw new Error('Missing revision inputs');
         const content = responses[requests]?.content ?? '';
         requests++;
         return { results: [{ index: 0, content }] } as never;
       },
     });
-    const wf = flow(document);
+    const wf = flow(document, { carry });
     const rendered = String(wf);
-    const rerendered = String(flow(rendered));
+    const rerendered = String(flow(rendered, { carry }));
     const output = await wf.forward(ai, input);
     writeFixture(flowDir, `${name}.json`, {
       kind: 'flow_mermaid',
@@ -2208,6 +2240,7 @@ const writeMermaidForwardFixtures = async () => {
       source: source(name, { rendered, rerendered, output }),
       document,
       condition_names: [],
+      ...(carry ? { carry, expected_revision: revision } : {}),
       expected_rendered: rendered,
       expected_rerendered: rerendered,
       input,
@@ -2225,6 +2258,201 @@ await writeParallelMergeFixtures();
 await writeOwnedWorkerFallbackFixture();
 await writeExecutionRuntimeFixtures();
 await writeMapAndCacheFixtures();
+async function writePublicFlowFixtures() {
+  const signature = 'ticket:string -> reply:string';
+  const fields = { ticket: 'issue' } as const;
+  const input = { issue: 'checkout', privateNote: 'hidden' };
+  const step = {
+    kind: 'execute',
+    name: 'draft',
+    signature,
+    options: { fields },
+  };
+  const chunks = ['Reply: Hello from the ', 'checkout department.'];
+  const client = new AxMockAIService({
+    features: { functions: false, streaming: true },
+    chatResponse: new ReadableStream({
+      start(controller) {
+        for (const [index, content] of chunks.entries()) {
+          controller.enqueue({
+            results: [
+              {
+                index: 0,
+                content,
+                ...(index === 1 ? { finishReason: 'stop' as const } : {}),
+              },
+            ],
+          });
+        }
+        controller.close();
+      },
+    }),
+  });
+  const contract = { signature: 'issue:string -> reply:string' } as const;
+  const draft = flow(contract)
+    .node('draft', signature)
+    .executeFields('draft', fields)
+    .returnsNode('draft');
+  const deltas = [];
+  for await (const { version, index, delta } of draft.streamingForward(
+    client,
+    input
+  )) {
+    deltas.push({ version, index, delta });
+  }
+  writeFixture(flowDir, 'terminal-stream.json', {
+    kind: 'flow',
+    name: 'terminal-stream',
+    operation: 'streaming',
+    source: source('terminal-stream'),
+    flow_options: contract,
+    input,
+    steps: [step],
+    returns_node: 'draft',
+    responses: [
+      {
+        stream: chunks.map((content, index) => ({
+          results: [
+            {
+              index: 0,
+              content,
+              ...(index === 1 ? { finish_reason: 'stop' } : {}),
+            },
+          ],
+        })),
+      },
+    ],
+    expected_streaming_output: deltas,
+    expected_request_contains: ['checkout'],
+  });
+  const ai = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async () => ({
+      results: [{ index: 0, content: 'Reply: sent' }],
+    }),
+  });
+  const support = flow(contract)
+    .node('draft', signature)
+    .executeFields('draft', { ticket: 'issue' })
+    .returns((s) => ({ ...s.draftResult, secret: 'hidden' }));
+  const output = await support.forward(ai, input);
+  await support.forward(ai, {} as typeof input).then(
+    () => {
+      throw new Error('Accepted a missing public input');
+    },
+    (error) => {
+      if (!String(error).includes('Missing flow input')) throw error;
+    }
+  );
+  writeFixture(flowDir, 'public-signature-missing.json', {
+    kind: 'flow',
+    name: 'public-signature-missing',
+    source: source('public-signature-missing'),
+    flow_options: contract,
+    steps: [step],
+    input: {},
+    expected_error_contains: 'Missing flow input',
+  });
+  writeFixture(flowDir, 'public-signature.json', {
+    kind: 'flow',
+    name: 'public-signature',
+    source: source('public-signature'),
+    flow_options: contract,
+    returns: { reply: 'draftResult.reply', secret: 'issue' },
+    steps: [step],
+    input,
+    responses: [{ content: 'Reply: sent' }],
+    expected_output: output,
+    expected_request_contains: ['checkout'],
+    expected_request_count: 1,
+  });
+  const list = flow<{ docs: string[] }>()
+    .node('draft', signature)
+    .executeEach('draft', (s) => s.docs, {
+      id: (item) => item,
+      input: (item) => ({ ticket: item }),
+      concurrency: 2,
+    })
+    .returns((s) => ({ results: s.draftResult }));
+  const docs = ['third', 'second', 'first'];
+  const events: { path: string; status: string; turn?: number }[] = [];
+  const result = await list.forward(
+    ai,
+    { docs },
+    {
+      onProgress: ({ path, status, turn }) =>
+        events.push({ path, status, turn }),
+    }
+  );
+  const each = {
+    items: 'docs',
+    id: 'item',
+    input: { ticket: 'item' },
+    concurrency: 2,
+  };
+  const steps = [{ ...step, options: { each } }];
+  writeFixture(flowDir, 'ordered-items.json', {
+    kind: 'flow',
+    name: 'ordered-items',
+    source: source('ordered-items'),
+    steps,
+    input: { docs },
+    returns: { results: 'draftResult' },
+    responses: docs.map(() => ({
+      content: 'Reply: sent',
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+    })),
+    expected_request_count: 3,
+    expected_output: result,
+    expected_starts: events.filter((e) => e.status === 'started'),
+    expected_usage_subset: {
+      draft: docs.map(() => ({
+        prompt_tokens: 1,
+        completion_tokens: 2,
+        total_tokens: 3,
+      })),
+    },
+  });
+  await list.forward(ai, { docs: ['same', 'same'] }).then(
+    () => {
+      throw new Error('Accepted duplicate IDs');
+    },
+    (error) => {
+      if (!String(error).includes('unique')) throw error;
+    }
+  );
+  writeFixture(flowDir, 'duplicate-items.json', {
+    kind: 'flow',
+    name: 'duplicate-items',
+    source: source('duplicate-items'),
+    steps,
+    input: { docs: ['same', 'same'] },
+    expected_error_contains: 'unique',
+  });
+  const rule = (threshold: number) =>
+    axFlowPolicy(`v${threshold}`, (input: { score: number }) =>
+      input.score >= threshold ? 'approve' : 'review'
+    );
+  const prior = rule(6);
+  const records = [
+    prior.record('one', { score: 7 }),
+    prior.record('two', { score: 9 }),
+  ];
+  writeFixture(flowDir, 'policy-replay.json', {
+    kind: 'flow',
+    name: 'policy-replay',
+    operation: 'plan',
+    steps: [],
+    source: {
+      ...source('policy-replay'),
+      reference: ['src/ax/flow/evaluation.ts'],
+    },
+    policy_check: { records, expected: rule(8).replay(records) },
+  });
+}
+
+await writePublicFlowFixtures();
+
 await writeControlFlowRuntimeFixtures();
 writeDemoFixture();
 writeMermaidFixtures();

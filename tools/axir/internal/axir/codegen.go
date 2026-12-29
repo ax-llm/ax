@@ -1268,8 +1268,13 @@ func apiReferenceSectionsForTarget(target string) []APIReferenceSection {
 			Title:   "Flow",
 			Summary: "Compose AxGen, AxAgent, and nested flows into a portable program graph.",
 			Symbols: []APIReferenceSymbol{
-				sym("flow", "function", "Create an AxFlow program graph or compile the portable Mermaid shorthand.", []string{"nodes", "execute mappers", "conditions", "cache", "returns", "Mermaid roundtrip"}, "AxFlow"),
-				sym("AxFlow", "type", "Workflow graph with Core-owned planning, cache keys, state merge, child aggregation, optimization, and returns projection.", []string{"steps", "state", "parallel groups", "returns"}, "flow program"),
+				sym("flow", "function", "Create an AxFlow program graph or compile the portable Mermaid shorthand.", []string{"signature", "nodes", "conditions", "carry", "cache", "returns", "Mermaid roundtrip"}, "AxFlow"),
+				sym("AxFlow", "type", "A workflow with a public signature, typed field bindings, ordered list execution and per-run progress reports.", []string{"steps", "state", "parallel groups", "nodeModels", "returns"}, "flow program"),
+				sym("execute_fields", "method", "Map each generator input to a state path. The plan reads the top-level fields in the mapping.", []string{"name", "program", "fields"}, "AxFlow"),
+				sym("execute_each", "method", "Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.", []string{"items", "id", "input", "concurrency"}, "AxFlow"),
+				sym("returns_node", "method", "Return the immediately preceding generator output. A single-sample identity projection can stream generator deltas.", []string{"name"}, "flow with terminal projection"),
+				sym("get_last_run", "method", "Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.", []string{"runId", "status", "durationMs", "events", "usage"}, "run report"),
+				sym("AxFlowPolicy", "type", "Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.", []string{"version", "decide", "record", "replay"}, "policy"),
 				sym("owned_program_factory", "method", "Optional factory for independent program state. Parallel groups require both client and program factories; otherwise the whole group runs serially with a fallback trace.", []string{"owned memory", "per-node controls", "deterministic result merge", "cooperative cancellation"}, "worker factory or unavailable"),
 			},
 		},
@@ -1381,6 +1386,16 @@ func apiReferencePublicName(target, canonical string) string {
 		return mapTarget(target, "AxAgent.add_child_agent", "AxAgent.addChildAgent", "axllm::AxAgent::add_child_agent", "AxAgent.AddChildAgent", "AxAgent::with_child_agent")
 	case "agent_streaming_forward":
 		return mapTarget(target, "AxAgent.streaming_forward", "AxAgent.streamingForward", "axllm::AxAgent::streaming_forward", "AxAgent.StreamingForward", "AxAgent::streaming_forward")
+	case "execute_fields":
+		return mapTarget(target, "AxFlow.execute_fields", "AxFlow.executeFields", "axllm::AxFlow::execute_fields", "AxFlow.ExecuteFields", "AxFlow::execute_fields")
+	case "execute_each":
+		return mapTarget(target, "AxFlow.execute_each", "AxFlow.executeEach", "axllm::AxFlow::execute_each", "AxFlow.ExecuteEach", "AxFlow::execute_each")
+	case "returns_node":
+		return mapTarget(target, "AxFlow.returns_node", "AxFlow.returnsNode", "axllm::AxFlow::returns_node", "AxFlow.ReturnsNode", "AxFlow::returns_node")
+	case "get_last_run":
+		return mapTarget(target, "AxFlow.get_last_run", "AxFlow.getLastRun", "axllm::AxFlow::get_last_run", "AxFlow.GetLastRun", "AxFlow::get_last_run")
+	case "AxFlowPolicy":
+		return mapTarget(target, "AxFlowPolicy", "AxFlow.Policy", "axllm::AxFlowPolicy", "axllm.AxFlowPolicy", "AxFlowPolicy")
 	case "owned_program_factory":
 		return mapTarget(target, "AxProgram.owned_worker_factory", "AxProgram.ownedWorkerFactory", "axllm::AxProgram::owned_worker_factory", "AxOwnedProgramFactory.OwnedWorkerFactory", "AxExecutableProgram::owned_worker_factory")
 	case "AxRunControl":
@@ -1488,7 +1503,18 @@ func apiReferenceForm(target, canonical, publicName string) string {
 		return publicName + "(options)"
 	case "AxMCPWebSocketTransport":
 		return mapTarget(target, "AxMCPWebSocketTransport(url, web_socket_factory=None)", "new AxMCPWebSocketTransport(url)", "axllm::AxMCPWebSocketTransport(url, socket_factory)", "axllm.NewAxMCPWebSocketTransport(url, options)", "AxMCPWebSocketTransport::new(url)")
-	case "owned_client_factory", "owned_program_factory":
+	case "execute_fields":
+		return publicName + "(name, program, fields)"
+	case "execute_each":
+		if target == "python" {
+			return publicName + "(name, program, items, *, id, input, concurrency=4)"
+		}
+		return publicName + "(name, program, items, id, input, concurrency)"
+	case "returns_node":
+		return publicName + "(name)"
+	case "AxFlowPolicy":
+		return mapTarget(target, "AxFlowPolicy(version, decide)", "new AxFlow.Policy(version, decide)", "axllm::AxFlowPolicy(version, decide)", "axllm.AxFlowPolicy{Version: version, Decide: decide}", "AxFlowPolicy::new(version, decide)")
+	case "get_last_run", "owned_client_factory", "owned_program_factory":
 		return publicName + "()"
 	case "s":
 		return mapTarget(target, "s(signature: str)", "Ax.s(String signature)", "axllm::s(const std::string& signature)", "axllm.S(signature string)", "s(spec: &str)")
@@ -1746,9 +1772,31 @@ func apiReferenceExample(target, canonical string) string {
 			`helper := axllm.NewAgent("query:string -> answer:string", nil)`,
 			`let helper = agent("query:string -> answer:string")?;`,
 		)
+	case "execute_fields":
+		return mapTarget(target,
+			`wf.execute_fields("draft", draft, {"ticket": "issue"})`,
+			`wf.executeFields("draft", draft, Map.of("ticket", "issue"));`,
+			`wf.execute_fields("draft", draft, axllm::object({{"ticket", "issue"}}));`,
+			`wf.ExecuteFields("draft", draft, axllm.Object("ticket", "issue"))`,
+			`let wf = wf.execute_fields("draft", draft, json!({"ticket":"issue"}));`,
+		)
+	case "execute_each":
+		return mapTarget(target,
+			`wf.execute_each("check", check, "docs", id="item.id", input={"text": "item.body"}, concurrency=2)`,
+			`wf.executeEach("check", check, "docs", "item.id", Map.of("text", "item.body"), 2);`,
+			`wf.execute_each("check", check, "docs", "item.id", axllm::object({{"text", "item.body"}}), 2);`,
+			`wf.ExecuteEach("check", check, "docs", "item.id", axllm.Object("text", "item.body"), 2)`,
+			`let wf = wf.execute_each("check", check, "docs", "item.id", json!({"text":"item.body"}), 2);`,
+		)
+	case "returns_node":
+		return mapTarget(target, `wf.returns_node("draft")`, `wf.returnsNode("draft");`, `wf.returns_node("draft");`, `wf.ReturnsNode("draft")`, `let wf = wf.returns_node("draft")?;`)
+	case "get_last_run":
+		return mapTarget(target, "report = wf.get_last_run()", "var report = wf.getLastRun();", "auto report = wf.get_last_run();", "report := wf.GetLastRun()", "let report = wf.get_last_run();")
+	case "AxFlowPolicy":
+		return mapTarget(target, `policy = AxFlowPolicy("v2", decide)`, `var policy = new AxFlow.Policy("v2", decide);`, `axllm::AxFlowPolicy policy("v2", decide);`, `policy := axllm.AxFlowPolicy{Version: "v2", Decide: decide}`, `let policy = AxFlowPolicy::new("v2", decide);`)
 	case "flow":
 		return mapTarget(target,
-			`wf = flow().node("qa", ax("question:string -> answer:string"))`,
+			`wf = flow().execute("qa", ax("question:string -> answer:string"))`,
 			`AxFlow wf = Ax.flow(Map.of());`,
 			`auto wf = axllm::flow();`,
 			`wf := axllm.NewFlow(nil)`,

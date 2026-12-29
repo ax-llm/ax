@@ -722,7 +722,7 @@ Create an AxFlow program graph or compile the portable Mermaid shorthand.
 - Kind: `function`
 - Form: `axllm::flow(options) / axllm::flow(mermaid, bindings)`
 - Returns: `AxFlow`
-- Important options: nodes, execute mappers, conditions, cache, returns, Mermaid roundtrip
+- Important options: signature, nodes, conditions, carry, cache, returns, Mermaid roundtrip
 
 ```cpp
 auto wf = axllm::flow();
@@ -730,13 +730,83 @@ auto wf = axllm::flow();
 
 ### `axllm::AxFlow`
 
-Workflow graph with Core-owned planning, cache keys, state merge, child aggregation, optimization, and returns projection.
+A workflow with a public signature, typed field bindings, ordered list execution and per-run progress reports.
 
 - Canonical Ax concept: `AxFlow`
 - Kind: `type`
 - Form: `axllm::AxFlow(optionsOrMermaid, bindings)`
 - Returns: `flow program`
-- Important options: steps, state, parallel groups, returns
+- Important options: steps, state, parallel groups, nodeModels, returns
+
+### `axllm::AxFlow::execute_fields`
+
+Map each generator input to a state path. The plan reads the top-level fields in the mapping.
+
+- Canonical Ax concept: `execute_fields`
+- Kind: `method`
+- Form: `axllm::AxFlow::execute_fields(name, program, fields)`
+- Returns: `AxFlow`
+- Important options: name, program, fields
+
+```cpp
+wf.execute_fields("draft", draft, axllm::object({{"ticket", "issue"}}));
+```
+
+### `axllm::AxFlow::execute_each`
+
+Run a generator over a list with bounded concurrency. Map paths from item or state. Each unique item ID stays paired with its output in input order.
+
+- Canonical Ax concept: `execute_each`
+- Kind: `method`
+- Form: `axllm::AxFlow::execute_each(name, program, items, id, input, concurrency)`
+- Returns: `AxFlow`
+- Important options: items, id, input, concurrency
+
+```cpp
+wf.execute_each("check", check, "docs", "item.id", axllm::object({{"text", "item.body"}}), 2);
+```
+
+### `axllm::AxFlow::returns_node`
+
+Return the immediately preceding generator output. A single-sample identity projection can stream generator deltas.
+
+- Canonical Ax concept: `returns_node`
+- Kind: `method`
+- Form: `axllm::AxFlow::returns_node(name)`
+- Returns: `flow with terminal projection`
+- Important options: name
+
+```cpp
+wf.returns_node("draft");
+```
+
+### `axllm::AxFlow::get_last_run`
+
+Read the most recent invocation report. A whole-flow cache hit has fresh events and empty usage.
+
+- Canonical Ax concept: `get_last_run`
+- Kind: `method`
+- Form: `axllm::AxFlow::get_last_run()`
+- Returns: `run report`
+- Important options: runId, status, durationMs, events, usage
+
+```cpp
+auto report = wf.get_last_run();
+```
+
+### `axllm::AxFlowPolicy`
+
+Record selected inputs and a synchronous route. Replay under a new rule to count unchanged routes and identify unknown outcomes.
+
+- Canonical Ax concept: `AxFlowPolicy`
+- Kind: `type`
+- Form: `axllm::AxFlowPolicy(version, decide)`
+- Returns: `policy`
+- Important options: version, decide, record, replay
+
+```cpp
+axllm::AxFlowPolicy policy("v2", decide);
+```
 
 ### `axllm::AxProgram::owned_worker_factory`
 

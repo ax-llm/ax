@@ -1,0 +1,61 @@
+{
+  "carry": {
+    "draft": {
+      "note": "check.note",
+      "prior": "draft.draftText"
+    }
+  },
+  "condition_names": [],
+  "document": "flowchart TD\n  %%ax draft: taskText:string, prior?:string, note?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve, revise\", note?:string\n  %%ax publish: draftText:string -> finalText:string\n  draft --> check{verdict}\n  check -->|revise, max 2| draft\n  check -->|approve| publish",
+  "expected_output": {
+    "finalText": "sent"
+  },
+  "expected_rendered": "flowchart TD\n  %%ax draft: taskText:string, prior?:string, note?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\", note?:string\n  %%ax publish: draftText:string -> finalText:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n",
+  "expected_request_count": 5,
+  "expected_rerendered": "flowchart TD\n  %%ax draft: taskText:string, prior?:string, note?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\", note?:string\n  %%ax publish: draftText:string -> finalText:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n",
+  "expected_revision": ["Prior: first", "Note: shorter"],
+  "input": {
+    "taskText": "summarize"
+  },
+  "kind": "flow_mermaid",
+  "name": "mermaid-revision-carry",
+  "operation": "forward",
+  "responses": [
+    {
+      "content": "Draft Text: first"
+    },
+    {
+      "content": "Verdict: revise\nNote: shorter"
+    },
+    {
+      "content": "Draft Text: second"
+    },
+    {
+      "content": "Verdict: approve"
+    },
+    {
+      "content": "Final Text: sent"
+    }
+  ],
+  "source": {
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "name": "mermaid-revision-carry",
+    "observed": {
+      "output": {
+        "finalText": "sent"
+      },
+      "rendered": "flowchart TD\n  %%ax draft: taskText:string, prior?:string, note?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\", note?:string\n  %%ax publish: draftText:string -> finalText:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n",
+      "rerendered": "flowchart TD\n  %%ax draft: taskText:string, prior?:string, note?:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\", note?:string\n  %%ax publish: draftText:string -> finalText:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n"
+    },
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "tsDerived": true
+  }
+}

@@ -9,6 +9,56 @@ The alpha contract covers graph construction, duplicate step checks, planning
 metadata, cache-key generation from the actual input object, child-program
 forward calls, trace/chat-log aggregation, and `.returns()` projection.
 
+## Public boundary and execution
+
+The `signature` option (`with_signature` in Rust) is the public input and output
+contract. Core validates and projects the input before computing the cache key.
+It projects ordinary and cached outputs through the same validator. Fields
+outside the contract stay private. With no signature, existing state and
+`returns` behavior is unchanged.
+
+`execute_fields` takes a generator and a map from its input names to state
+paths. The planner reads each path's first component. For example,
+`{"route":"classifierResult.route"}` depends on the classifier. Branches take
+the first matching arm and preserve state if none matches. A skipped step does
+not produce a result. Only read that result on a path where it exists.
+
+A Mermaid back edge can bind an optional input on the loop head to a previous
+output. Supply `{"carry":{"draft":{"prior":"draft.reply","note":"check.note"}}}`
+along with the diagram. The compiler checks the producer lies on the loop and
+declares the named output. The first visit omits these inputs. Carry bindings
+are external to the rendered Mermaid text.
+
+`execute_each` reads a list at a state path. Map from `item`, `item.id`,
+`item.text` or `state.question` to build an ID and the node inputs. Core checks
+all IDs before starting a batch, then reuses the parallel dispatcher in groups
+of at most `concurrency`. Results are ordered `{id, output}` rows at
+`<name>Result`. The ordinary worker fallback still applies. A model selection
+at `root/check` applies to the whole list. A selection at
+`root/items/A/check` overrides it for A. Use opaque IDs in paths.
+
+`returns_node` selects the immediately preceding generator. Single-sample
+identity projections stream AxGen deltas. A different public output contract,
+a cache hit or a general mapping yields the final projected output once.
+
+## Run reports and policy replay
+
+Each invocation has fresh accounting. Its report contains `runId`, `status`,
+`durationMs`, `events` and usage rows from the invoked programs. Look at the
+report instead of sharing a running counter between calls. The latest completed
+invocation publishes its chat log and traces separately. An owned worker's
+events arrive at the join in plan order. A cache hit emits a cached event with
+zero tokens and clears prior usage. Progress and report callbacks receive
+copies. Use `onProgress` and `onRun` in forward options, or `on_progress` and
+`on_run` in Rust and Python. In Java use an `AxFlow.Mapper` returning null,
+in C++ use `flow_callback`, and in Go pass `func(map[string]ax.Value)`.
+
+`AxFlowPolicy` (`AxFlow.Policy` in Java) records a version, ID, JSON input
+snapshot and route label. Supply a synchronous, side-effect-free decision
+function. Replay runs that function on copies and reports changed IDs. An
+unchanged route counts toward coverage. The downstream outcome of a changed
+route is unknown until it is evaluated. Replay never runs the workflow.
+
 ## Owned worker dispatch
 
 Core plans dependency groups and calls `intrinsic.flow.dispatch_group` for an

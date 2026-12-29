@@ -976,6 +976,7 @@ final class Core {
     if (program instanceof AxProgram axProgram) axProgram.applyOptimizedComponents(asMap(componentMap));
     return Map.of();
   }
+  static Object flowNowMs() { return System.nanoTime() / 1_000_000L; }
   static Object flowProgramRevision(Object program) {
     if (program instanceof AxGen gen) return _gen_cache_revision(gen);
     if (program instanceof AxFlow flow) return _flow_cache_revision(flow.state);

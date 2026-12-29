@@ -48,6 +48,15 @@ const result = await wf.forward(llm, { userInput: 'Hello world' });
 console.log(result.responseText);
 ```
 
+## Generated SDKs
+
+Python, Java, C++, Go and Rust expose the same public boundary, run reporting,
+ordered item execution and policy replay through AxIR. Use the generated API
+reference for language-specific method names. Pass the generator to the step
+and use field paths for list inputs, such as `item.body` and `state.question`.
+Use opaque IDs. The generated SDKs deliver owned worker progress in plan order
+when the group joins. See `ir/axcore/flow.md` and the branching flow examples.
+
 ## Exporting a flow
 
 Declare the public contract when a flow crosses a tool or event boundary. The

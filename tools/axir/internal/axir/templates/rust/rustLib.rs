@@ -8215,6 +8215,25 @@ fn flow_callback(f: impl Fn(Value) -> Value + 'static) -> CoreValue {
     CoreValue::Host(Rc::new(FlowCallback(Box::new(f))))
 }
 
+pub struct AxFlowPolicy {
+    pub version: String,
+    decide: CoreValue,
+}
+
+impl AxFlowPolicy {
+    pub fn new(version: &str, decide: impl Fn(Value) -> String + 'static) -> Self {
+        Self { version: version.into(), decide: flow_callback(move |input| Value::String(decide(input))) }
+    }
+
+    pub fn record(&self, id: &str, input: Value) -> AxResult<Value> {
+        Ok(core_value_to_json(&_flow_policy_record(&[CoreValue::from(self.version.as_str()), self.decide.clone(), CoreValue::from(id), core_value_from_json(&input)])?))
+    }
+
+    pub fn replay(&self, records: Value) -> AxResult<Value> {
+        Ok(core_value_to_json(&_flow_policy_replay(&[CoreValue::from(self.version.as_str()), self.decide.clone(), core_value_from_json(&records)])?))
+    }
+}
+
 pub fn flow(source: &str) -> AxFlow {
     if source.trim_start().starts_with("flowchart ") || source.trim_start().starts_with("graph ") {
         return flow_with_bindings(source, Value::Object(serde_json::Map::new()));
@@ -8476,6 +8495,38 @@ impl AxFlow {
         self
     }
 
+    pub fn with_signature(self, signature: &str) -> AxResult<Self> {
+        core_set(&self.state, CoreValue::from("signature"), parse_signature(&[CoreValue::from(signature)])?)?;
+        Ok(self)
+    }
+
+    pub fn execute_fields(self, name: &str, program: AxGen, fields: Value) -> Self {
+        self.execute_with_options(name, program, &json!({"fields": fields}))
+    }
+
+    pub fn execute_each(self, name: &str, program: AxGen, items: &str, id: &str, input: Value, concurrency: usize) -> Self {
+        self.execute_with_options(name, program, &json!({"each":{"items":items,"id":id,"input":input,"concurrency":concurrency}}))
+    }
+
+    pub fn returns_node(self, name: &str) -> AxResult<Self> {
+        _flow_set_returns_node(&[self.state.clone(), CoreValue::from(name)])?;
+        Ok(self)
+    }
+
+    pub fn get_last_run(&self) -> Value {
+        core_value_to_json(&core_get(&self.state, &CoreValue::from("lastRun"), CoreValue::Null))
+    }
+
+    pub fn on_progress(self, handler: impl Fn(Value) + 'static) -> Self {
+        core_set(&self.state, CoreValue::from("onProgress"), flow_callback(move |event| { handler(event); Value::Null })).unwrap();
+        self
+    }
+
+    pub fn on_run(self, handler: impl Fn(Value) + 'static) -> Self {
+        core_set(&self.state, CoreValue::from("onRun"), flow_callback(move |report| { handler(report); Value::Null })).unwrap();
+        self
+    }
+
     pub fn execute(self, name: &str, program: AxGen) -> Self {
         self.execute_with_options(name, program, &Value::Null)
     }
@@ -8517,7 +8568,11 @@ impl AxFlow {
         input: Value,
         options: impl Into<AxForwardOptions>,
     ) -> AxResult<Value> {
-        session::with_control(options.into(), |options| {
+        self.run_flow(client, input, options.into(), CoreValue::Null)
+    }
+
+    fn run_flow<C: AxAIClient>(&mut self, client: &mut C, input: Value, options: AxForwardOptions, sink: CoreValue) -> AxResult<Value> {
+        session::with_control(options, |options| {
         let mut options=options;
         if let Some(key) = FLOW_DECISION.lock().unwrap().clone() {
             if options.is_null() {options=json!({});}
@@ -8531,7 +8586,12 @@ impl AxFlow {
         // neither. The flow op gets the lookup as its _ax_flow_cache_lookup
         // option, so it only stores.
         let values = core_value_from_json(&input);
-        let lookup = _flow_cache_lookup_impl(&[self.state.clone(), values.clone(), core_value_from_json(&options)])?;
+        let run_options = if options.is_object() { core_value_from_json(&options) } else { CoreValue::new_map() };
+        for key in ["onProgress", "onRun"] {
+            let callback = core_get(&self.state, &CoreValue::from(key), CoreValue::Null);
+            if !callback.is_null() { core_set(&run_options, CoreValue::from(key), callback)?; }
+        }
+        let lookup = _flow_cache_lookup_impl(&[self.state.clone(), values.clone(), run_options.clone()])?;
         if core_truthy(&core_get(&lookup, &CoreValue::from("hit"), CoreValue::Null)) {
             return Ok(core_value_to_json(&core_get(&lookup, &CoreValue::from("value"), CoreValue::Null)));
         }
@@ -8555,6 +8615,8 @@ impl AxFlow {
                 client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
+            } else if method == "stream_open" {
+                Ok(publish_open_chat_stream(client.stream_iter_with_options(request, options)?))
             } else if method == "open_session" {
                 Ok(session::publish_open_session(client.open_chat_session(request, options)?))
             } else if method == "observe_session" {
@@ -8564,7 +8626,8 @@ impl AxFlow {
             }
         };
         let result = with_core_client(&mut chat, || {
-            let options = if options.is_object() { core_value_from_json(&options) } else { CoreValue::new_map() };
+            let options = run_options.clone();
+            core_set(&options, CoreValue::from("_ax_flow_sink"), sink.clone())?;
             core_set(&options, CoreValue::from("_ax_flow_cache_lookup"), lookup.clone())?;
             _flow_forward(&[self.state.clone(), CoreValue::Null, values.clone(), options])
         })?;
@@ -8615,19 +8678,23 @@ impl AxFlow {
         self.forward_with_options(client, input, options.into().with_caching_function(caching_function))
     }
 
-    /// Streams the flow as TypeScript's `AxFlow.streamingForward` does: the
-    /// flow runs to completion, exactly as
-    /// [`forward_with_options`](Self::forward_with_options) runs it (cache and
-    /// short-circuits included), and its output comes back as the single
-    /// update `AxGenDelta { version: 1, index: 0, delta: output }`.
+    /// Collect terminal generator deltas, or one update for a projected or cached output.
     pub fn streaming_forward<C: AxAIClient>(
         &mut self,
         client: &mut C,
         input: Value,
         options: impl Into<AxForwardOptions>,
     ) -> AxResult<Vec<AxGenDelta>> {
-        let output = self.forward_with_options(client, input, options)?;
-        Ok(vec![AxGenDelta { version: 1, index: 0, delta: output }])
+        let deltas = Rc::new(RefCell::new(Vec::new()));
+        let collected = deltas.clone();
+        let sink = flow_callback(move |envelope| {
+            collected.borrow_mut().push(AxGenDelta::from_envelope(&envelope));
+            Value::Null
+        });
+        let output = self.run_flow(client, input, options.into(), sink)?;
+        let mut deltas = deltas.take();
+        if deltas.is_empty() { deltas.push(AxGenDelta { version: 1, index: 0, delta: output }); }
+        Ok(deltas)
     }
 
     /// [`streaming_forward`](Self::streaming_forward) with a caching function
@@ -13388,6 +13455,14 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
         let events = Value::Array(node_events.lock().unwrap().clone());
         expect_json_equal("node run control events", &events, expected)?;
     }
+    if let Some(check) = fixture.get("policy_check") {
+        let policy = AxFlowPolicy::new("v8", |input| if input["score"].as_f64().unwrap() >= 8.0 { "approve".into() } else { "review".into() });
+        expect_json_equal("policy replay", &policy.replay(check["records"].clone())?, &check["expected"])?;
+    }
+    if let Some(starts) = fixture.get("expected_starts").and_then(Value::as_array) {
+        expect_json_equal("flow status", &actual["report"]["status"], &json!("completed"))?;
+        expect_json_list_subset("flow progress", &actual["report"]["events"], starts)?;
+    }
     if let Some(checks) = fixture.get("execution_checks").and_then(Value::as_array) {
         for row in checks {
             let selected = AxFlow::select_execution(&row["baseline"], &row["candidates"], row["objective"].as_str().unwrap_or(""), &row["constraints"])?;
@@ -13442,7 +13517,7 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
     for name in fixture.get("condition_names").and_then(Value::as_array).into_iter().flatten() {
         if let Some(name) = name.as_str() { conditions.insert(name.to_string(), Value::Bool(false)); }
     }
-    let bindings = json!({"conditions": conditions});
+    let bindings = json!({"conditions": conditions, "carry": fixture.get("carry").cloned().unwrap_or_else(||json!({}))});
     if operation == "error" {
         let result = _flow_from_mermaid(&[
             CoreValue::from(fixture.get("document").and_then(Value::as_str).unwrap_or("")),
@@ -13486,6 +13561,11 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
         let mut runnable = first;
         let input = fixture.get("input").cloned().unwrap_or_else(|| json!({}));
         let output = runnable.forward(&mut client, input)?;
+        for value in fixture["expected_revision"].as_array().into_iter().flatten() {
+            if !client.requests[2].to_string().contains(value.as_str().unwrap()) {
+                return Err(AxError::new("fixture", format!("revision missing {value}")));
+            }
+        }
         expect_json_equal("flow mermaid forward output", &output, fixture.get("expected_output").unwrap_or(&Value::Null))?;
         if let Some(expected) = fixture.get("expected_request_count") {
             expect_json_equal("flow mermaid request count", &json!(client.requests.len()), expected)?;
@@ -16961,6 +17041,9 @@ fn run_agent_runtime_policy_operations(fixture: &Value) -> AxResult<AxAgent> {
 fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
     conformance_validate_flow_demos(fixture)?;
     let state = conformance_build_flow_state(fixture)?;
+    if let Some(name) = fixture.get("returns_node") {
+        _flow_set_returns_node(&[state.clone(), core_value_from_json(name)])?;
+    }
     let operation = fixture.get("operation").and_then(Value::as_str).unwrap_or("");
     let plan = core_value_to_json(&_flow_plan(&[state.clone()])?);
     if operation == "plan" {
@@ -17049,6 +17132,7 @@ fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
         "chat_log": core_value_to_json(&core_get(&state, &CoreValue::from("chat_log"), CoreValue::Null)),
         "usage": core_value_to_json(&core_get(&state, &CoreValue::from("usage"), CoreValue::Null)),
         "plan": plan,
+        "report": core_value_to_json(&core_get(&state, &CoreValue::from("lastRun"), CoreValue::Null)),
         "output": output,
         "streaming_output": streaming_output,
         "chat_options": client.chat_options,
@@ -27893,6 +27977,11 @@ fn core_program_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         Some(result) => result,
         None => Ok(CoreValue::new_list()),
     }
+}
+
+fn core_flow_now_ms(_: &[CoreValue]) -> AxResult<CoreValue> {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    Ok(CoreValue::Num(START.get_or_init(std::time::Instant::now).elapsed().as_millis() as f64))
 }
 
 fn core_flow_program_revision(args: &[CoreValue]) -> AxResult<CoreValue> {

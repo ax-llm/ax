@@ -1,7 +1,7 @@
 # ax-example:start
 # title: Python Branching Flow
 # group: flows
-# description: Routes a class decision to Luna and drafts the response with Sol.
+# description: Binds the classifier’s route to the reply step and validates the public result.
 # provider: openai
 # env: OPENAI_API_KEY, OPENAI_APIKEY
 # level: intermediate
@@ -26,20 +26,13 @@ client = ai(
 classifier = ax('request:string -> route:class "support, sales, engineering"')
 responder = ax("request:string, route:string -> response:string")
 program = (
-    flow({"id": "examples.branchFlow", "decisionModel": "gpt-6-luna"})
-    .execute(
-        "classifier",
-        classifier,
-        {"reads": ["request"], "writes": ["classifierResult", "route"]},
-    )
-    .execute(
-        "responder",
-        responder,
-        {
-            "reads": ["request", "route"],
-            "writes": ["responderResult", "response"],
-        },
-    )
+    flow({
+        "id": "examples.branchFlow",
+        "signature": "request:string -> route:string, response:string",
+        "decisionModel": "gpt-6-luna",
+    })
+    .execute_fields("classifier", classifier, {"request": "request"})
+    .execute_fields("responder", responder, {"request": "request", "route": "classifierResult.route"})
     .returns({"route": "route", "response": "response"})
 )
 output = program.forward(

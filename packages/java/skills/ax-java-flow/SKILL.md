@@ -148,7 +148,7 @@ Use the provider-backed Astra examples under `src/examples/java/generation/`, `s
 
 ## Relevant API Surface
 
-- Flow: `Ax.flow`, `AxFlow`, `AxProgram.ownedWorkerFactory`
+- Flow: `Ax.flow`, `AxFlow`, `AxFlow.executeFields`, `AxFlow.executeEach`, `AxFlow.returnsNode`, `AxFlow.getLastRun`, `AxFlow.Policy`, `AxProgram.ownedWorkerFactory`
 
 ## Guardrails
 

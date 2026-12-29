@@ -11389,6 +11389,37 @@ fn flow_callback(f: impl Fn(Value) -> Value + 'static) -> CoreValue {
     CoreValue::Host(Rc::new(FlowCallback(Box::new(f))))
 }
 
+pub struct AxFlowPolicy {
+    pub version: String,
+    decide: CoreValue,
+}
+
+impl AxFlowPolicy {
+    pub fn new(version: &str, decide: impl Fn(Value) -> String + 'static) -> Self {
+        Self {
+            version: version.into(),
+            decide: flow_callback(move |input| Value::String(decide(input))),
+        }
+    }
+
+    pub fn record(&self, id: &str, input: Value) -> AxResult<Value> {
+        Ok(core_value_to_json(&_flow_policy_record(&[
+            CoreValue::from(self.version.as_str()),
+            self.decide.clone(),
+            CoreValue::from(id),
+            core_value_from_json(&input),
+        ])?))
+    }
+
+    pub fn replay(&self, records: Value) -> AxResult<Value> {
+        Ok(core_value_to_json(&_flow_policy_replay(&[
+            CoreValue::from(self.version.as_str()),
+            self.decide.clone(),
+            core_value_from_json(&records),
+        ])?))
+    }
+}
+
 pub fn flow(source: &str) -> AxFlow {
     if source.trim_start().starts_with("flowchart ") || source.trim_start().starts_with("graph ") {
         return flow_with_bindings(source, Value::Object(serde_json::Map::new()));
@@ -11717,6 +11748,74 @@ impl AxFlow {
         self
     }
 
+    pub fn with_signature(self, signature: &str) -> AxResult<Self> {
+        core_set(
+            &self.state,
+            CoreValue::from("signature"),
+            parse_signature(&[CoreValue::from(signature)])?,
+        )?;
+        Ok(self)
+    }
+
+    pub fn execute_fields(self, name: &str, program: AxGen, fields: Value) -> Self {
+        self.execute_with_options(name, program, &json!({"fields": fields}))
+    }
+
+    pub fn execute_each(
+        self,
+        name: &str,
+        program: AxGen,
+        items: &str,
+        id: &str,
+        input: Value,
+        concurrency: usize,
+    ) -> Self {
+        self.execute_with_options(
+            name,
+            program,
+            &json!({"each":{"items":items,"id":id,"input":input,"concurrency":concurrency}}),
+        )
+    }
+
+    pub fn returns_node(self, name: &str) -> AxResult<Self> {
+        _flow_set_returns_node(&[self.state.clone(), CoreValue::from(name)])?;
+        Ok(self)
+    }
+
+    pub fn get_last_run(&self) -> Value {
+        core_value_to_json(&core_get(
+            &self.state,
+            &CoreValue::from("lastRun"),
+            CoreValue::Null,
+        ))
+    }
+
+    pub fn on_progress(self, handler: impl Fn(Value) + 'static) -> Self {
+        core_set(
+            &self.state,
+            CoreValue::from("onProgress"),
+            flow_callback(move |event| {
+                handler(event);
+                Value::Null
+            }),
+        )
+        .unwrap();
+        self
+    }
+
+    pub fn on_run(self, handler: impl Fn(Value) + 'static) -> Self {
+        core_set(
+            &self.state,
+            CoreValue::from("onRun"),
+            flow_callback(move |report| {
+                handler(report);
+                Value::Null
+            }),
+        )
+        .unwrap();
+        self
+    }
+
     pub fn execute(self, name: &str, program: AxGen) -> Self {
         self.execute_with_options(name, program, &Value::Null)
     }
@@ -11781,7 +11880,17 @@ impl AxFlow {
         input: Value,
         options: impl Into<AxForwardOptions>,
     ) -> AxResult<Value> {
-        session::with_control(options.into(), |options| {
+        self.run_flow(client, input, options.into(), CoreValue::Null)
+    }
+
+    fn run_flow<C: AxAIClient>(
+        &mut self,
+        client: &mut C,
+        input: Value,
+        options: AxForwardOptions,
+        sink: CoreValue,
+    ) -> AxResult<Value> {
+        session::with_control(options, |options| {
             let mut options = options;
             if let Some(key) = FLOW_DECISION.lock().unwrap().clone() {
                 if options.is_null() {
@@ -11806,10 +11915,21 @@ impl AxFlow {
             // neither. The flow op gets the lookup as its _ax_flow_cache_lookup
             // option, so it only stores.
             let values = core_value_from_json(&input);
+            let run_options = if options.is_object() {
+                core_value_from_json(&options)
+            } else {
+                CoreValue::new_map()
+            };
+            for key in ["onProgress", "onRun"] {
+                let callback = core_get(&self.state, &CoreValue::from(key), CoreValue::Null);
+                if !callback.is_null() {
+                    core_set(&run_options, CoreValue::from(key), callback)?;
+                }
+            }
             let lookup = _flow_cache_lookup_impl(&[
                 self.state.clone(),
                 values.clone(),
-                core_value_from_json(&options),
+                run_options.clone(),
             ])?;
             if core_truthy(&core_get(&lookup, &CoreValue::from("hit"), CoreValue::Null)) {
                 return Ok(core_value_to_json(&core_get(
@@ -11856,6 +11976,10 @@ impl AxFlow {
                             client.speak_with_options(request, options)
                         } else if method == "features" {
                             Ok(client.get_features(request.as_str()))
+                        } else if method == "stream_open" {
+                            Ok(publish_open_chat_stream(
+                                client.stream_iter_with_options(request, options)?,
+                            ))
                         } else if method == "open_session" {
                             Ok(session::publish_open_session(
                                 client.open_chat_session(request, options)?,
@@ -11868,11 +11992,8 @@ impl AxFlow {
                         }
                     };
                     let result = with_core_client(&mut chat, || {
-                        let options = if options.is_object() {
-                            core_value_from_json(&options)
-                        } else {
-                            CoreValue::new_map()
-                        };
+                        let options = run_options.clone();
+                        core_set(&options, CoreValue::from("_ax_flow_sink"), sink.clone())?;
                         core_set(
                             &options,
                             CoreValue::from("_ax_flow_cache_lookup"),
@@ -11939,23 +12060,31 @@ impl AxFlow {
         )
     }
 
-    /// Streams the flow as TypeScript's `AxFlow.streamingForward` does: the
-    /// flow runs to completion, exactly as
-    /// [`forward_with_options`](Self::forward_with_options) runs it (cache and
-    /// short-circuits included), and its output comes back as the single
-    /// update `AxGenDelta { version: 1, index: 0, delta: output }`.
+    /// Collect terminal generator deltas, or one update for a projected or cached output.
     pub fn streaming_forward<C: AxAIClient>(
         &mut self,
         client: &mut C,
         input: Value,
         options: impl Into<AxForwardOptions>,
     ) -> AxResult<Vec<AxGenDelta>> {
-        let output = self.forward_with_options(client, input, options)?;
-        Ok(vec![AxGenDelta {
-            version: 1,
-            index: 0,
-            delta: output,
-        }])
+        let deltas = Rc::new(RefCell::new(Vec::new()));
+        let collected = deltas.clone();
+        let sink = flow_callback(move |envelope| {
+            collected
+                .borrow_mut()
+                .push(AxGenDelta::from_envelope(&envelope));
+            Value::Null
+        });
+        let output = self.run_flow(client, input, options.into(), sink)?;
+        let mut deltas = deltas.take();
+        if deltas.is_empty() {
+            deltas.push(AxGenDelta {
+                version: 1,
+                index: 0,
+                delta: output,
+            });
+        }
+        Ok(deltas)
     }
 
     /// [`streaming_forward`](Self::streaming_forward) with a caching function
@@ -20033,6 +20162,28 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
         let events = Value::Array(node_events.lock().unwrap().clone());
         expect_json_equal("node run control events", &events, expected)?;
     }
+    if let Some(check) = fixture.get("policy_check") {
+        let policy = AxFlowPolicy::new("v8", |input| {
+            if input["score"].as_f64().unwrap() >= 8.0 {
+                "approve".into()
+            } else {
+                "review".into()
+            }
+        });
+        expect_json_equal(
+            "policy replay",
+            &policy.replay(check["records"].clone())?,
+            &check["expected"],
+        )?;
+    }
+    if let Some(starts) = fixture.get("expected_starts").and_then(Value::as_array) {
+        expect_json_equal(
+            "flow status",
+            &actual["report"]["status"],
+            &json!("completed"),
+        )?;
+        expect_json_list_subset("flow progress", &actual["report"]["events"], starts)?;
+    }
     if let Some(checks) = fixture.get("execution_checks").and_then(Value::as_array) {
         for row in checks {
             let selected = AxFlow::select_execution(
@@ -20154,7 +20305,7 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
             conditions.insert(name.to_string(), Value::Bool(false));
         }
     }
-    let bindings = json!({"conditions": conditions});
+    let bindings = json!({"conditions": conditions, "carry": fixture.get("carry").cloned().unwrap_or_else(||json!({}))});
     if operation == "error" {
         let result = _flow_from_mermaid(&[
             CoreValue::from(
@@ -20236,6 +20387,18 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
         let mut runnable = first;
         let input = fixture.get("input").cloned().unwrap_or_else(|| json!({}));
         let output = runnable.forward(&mut client, input)?;
+        for value in fixture["expected_revision"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            if !client.requests[2]
+                .to_string()
+                .contains(value.as_str().unwrap())
+            {
+                return Err(AxError::new("fixture", format!("revision missing {value}")));
+            }
+        }
         expect_json_equal(
             "flow mermaid forward output",
             &output,
@@ -24593,6 +24756,9 @@ fn run_agent_runtime_policy_operations(fixture: &Value) -> AxResult<AxAgent> {
 fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
     conformance_validate_flow_demos(fixture)?;
     let state = conformance_build_flow_state(fixture)?;
+    if let Some(name) = fixture.get("returns_node") {
+        _flow_set_returns_node(&[state.clone(), core_value_from_json(name)])?;
+    }
     let operation = fixture
         .get("operation")
         .and_then(Value::as_str)
@@ -24705,6 +24871,7 @@ fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
         "chat_log": core_value_to_json(&core_get(&state, &CoreValue::from("chat_log"), CoreValue::Null)),
         "usage": core_value_to_json(&core_get(&state, &CoreValue::from("usage"), CoreValue::Null)),
         "plan": plan,
+        "report": core_value_to_json(&core_get(&state, &CoreValue::from("lastRun"), CoreValue::Null)),
         "output": output,
         "streaming_output": streaming_output,
         "chat_options": client.chat_options,
@@ -38438,6 +38605,16 @@ fn core_program_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         Some(result) => result,
         None => Ok(CoreValue::new_list()),
     }
+}
+
+fn core_flow_now_ms(_: &[CoreValue]) -> AxResult<CoreValue> {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    Ok(CoreValue::Num(
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as f64,
+    ))
 }
 
 fn core_flow_program_revision(args: &[CoreValue]) -> AxResult<CoreValue> {
@@ -158317,6 +158494,732 @@ fn _flow_decision_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _flow_policy_record(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_policy_record");
+    let mut v_version = core_arg(args, 0);
+    let mut v_decide = core_arg(args, 1);
+    let mut v_id = core_arg(args, 2);
+    let mut v_input = core_arg(args, 3);
+    let mut v_copy = CoreValue::Null;
+    let mut v_err = CoreValue::Null;
+    let mut v_label = CoreValue::Null;
+    let mut v_record = CoreValue::Null;
+    let mut v_route = CoreValue::Null;
+    let mut v_snapshot = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    v_text = core_json_stringify(&[v_input.clone()])?;
+    v_snapshot = core_json_parse(&[v_text.clone()])?;
+    v_copy = core_json_parse(&[v_text.clone()])?;
+    v_route =
+        core_object_call_method(&[v_decide.clone(), CoreValue::from("call"), v_copy.clone()])?;
+    v_label = core_type_is(&v_route, CoreValue::from("string"));
+    if core_truthy(&v_label) {
+    } else {
+        v_err = core_runtime_error(&[CoreValue::from("Expected a synchronous route label")])?;
+        return Err(core_as_error(&v_err));
+    }
+    v_record = CoreValue::new_map();
+    core_set(&v_record, CoreValue::from("id"), v_id.clone())?;
+    core_set(&v_record, CoreValue::from("version"), v_version.clone())?;
+    core_set(&v_record, CoreValue::from("input"), v_snapshot.clone())?;
+    core_set(&v_record, CoreValue::from("route"), v_route.clone())?;
+    return Ok(v_record.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_policy_replay(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_policy_replay");
+    let mut v_version = core_arg(args, 0);
+    let mut v_decide = core_arg(args, 1);
+    let mut v_records = core_arg(args, 2);
+    let mut v_cases = CoreValue::Null;
+    let mut v_changed = CoreValue::Null;
+    let mut v_covered = CoreValue::Null;
+    let mut v_different = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_input = CoreValue::Null;
+    let mut v_next = CoreValue::Null;
+    let mut v_previous = CoreValue::Null;
+    let mut v_record = CoreValue::Null;
+    let mut v_report = CoreValue::Null;
+    let mut v_route = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_total = CoreValue::Null;
+    v_cases = CoreValue::new_list();
+    v_changed = CoreValue::new_list();
+    v_covered = CoreValue::Num(0f64);
+    for v_record in core_iter(&v_records)? {
+        let mut v_record = v_record;
+        v_id = core_get(&v_record, &CoreValue::from("id"), CoreValue::Null);
+        v_input = core_get(&v_record, &CoreValue::from("input"), CoreValue::Null);
+        v_previous = core_get(&v_record, &CoreValue::from("route"), CoreValue::Null);
+        v_next = _flow_policy_record(&[
+            v_version.clone(),
+            v_decide.clone(),
+            v_id.clone(),
+            v_input.clone(),
+        ])?;
+        v_route = core_get(&v_next, &CoreValue::from("route"), CoreValue::Null);
+        v_different = core_ne(&[v_previous.clone(), v_route.clone()])?;
+        v_row = CoreValue::new_map();
+        core_set(&v_row, CoreValue::from("id"), v_id.clone())?;
+        core_set(&v_row, CoreValue::from("previous"), v_previous.clone())?;
+        core_set(&v_row, CoreValue::from("route"), v_route.clone())?;
+        core_set(&v_row, CoreValue::from("changed"), v_different.clone())?;
+        if core_truthy(&v_different) {
+            core_append(&v_changed, v_id.clone())?;
+            core_set(
+                &v_row,
+                CoreValue::from("outcome"),
+                CoreValue::from("unknown"),
+            )?;
+        } else {
+            v_covered = core_add(&[v_covered.clone(), CoreValue::Num(1f64)])?;
+            core_set(
+                &v_row,
+                CoreValue::from("outcome"),
+                CoreValue::from("observed"),
+            )?;
+        }
+        core_append(&v_cases, v_row.clone())?;
+    }
+    v_total = core_len(&[v_cases.clone()])?;
+    v_report = CoreValue::new_map();
+    core_set(&v_report, CoreValue::from("version"), v_version.clone())?;
+    core_set(&v_report, CoreValue::from("cases"), v_cases.clone())?;
+    core_set(&v_report, CoreValue::from("changed"), v_changed.clone())?;
+    core_set(&v_report, CoreValue::from("covered"), v_covered.clone())?;
+    core_set(&v_report, CoreValue::from("total"), v_total.clone())?;
+    return Ok(v_report.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_public_values(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_public_values");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_values = core_arg(args, 1);
+    let mut v_side = core_arg(args, 2);
+    let mut v_absent = CoreValue::Null;
+    let mut v_fields = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_public_values = CoreValue::Null;
+    let mut v_signature = CoreValue::Null;
+    v_signature = core_get(&v_flow, &CoreValue::from("signature"), CoreValue::Null);
+    v_absent = core_is_none(&[v_signature.clone()])?;
+    if core_truthy(&v_absent) {
+        return Ok(v_values.clone());
+    }
+    v_key = core_string_format(&[CoreValue::from("{}_fields"), v_side.clone()])?;
+    v_fields = core_get(&v_signature, &v_key.clone(), CoreValue::Null);
+    v_public_values = _flow_public_fields(&[v_fields.clone(), v_values.clone(), v_side.clone()])?;
+    return Ok(v_public_values.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_public_fields(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_public_fields");
+    let mut v_fields = core_arg(args, 0);
+    let mut v_values = core_arg(args, 1);
+    let mut v_side = core_arg(args, 2);
+    let mut v_clean = CoreValue::Null;
+    let mut v_err = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_field = CoreValue::Null;
+    let mut v_internal = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_items = CoreValue::Null;
+    let mut v_many = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_missing = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_object = CoreValue::Null;
+    let mut v_omitted = CoreValue::Null;
+    let mut v_optional = CoreValue::Null;
+    let mut v_projected_fields = CoreValue::Null;
+    let mut v_provided = CoreValue::Null;
+    let mut v_skip = CoreValue::Null;
+    let mut v_typ = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_object = core_type_is(&v_values, CoreValue::from("object"));
+    if core_truthy(&v_object) {
+    } else {
+        v_message = core_string_format(&[
+            CoreValue::from("Expected flow {} to be an object"),
+            v_side.clone(),
+        ])?;
+        v_err = core_validation_error(&[v_message.clone()])?;
+        return Err(core_as_error(&v_err));
+    }
+    v_projected_fields = CoreValue::new_map();
+    for v_field in core_iter(&v_fields)? {
+        let mut v_field = v_field;
+        v_internal = core_get(
+            &v_field,
+            &CoreValue::from("is_internal"),
+            CoreValue::Bool(false),
+        );
+        if core_truthy(&v_internal) {
+            continue;
+        }
+        v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::Null);
+        v_value = core_get(&v_values, &v_name.clone(), CoreValue::Null);
+        v_missing = core_is_none(&[v_value.clone()])?;
+        if core_truthy(&v_missing) {
+            v_optional = core_get(
+                &v_field,
+                &CoreValue::from("is_optional"),
+                CoreValue::Bool(false),
+            );
+            v_provided = core_map_contains(&[v_values.clone(), v_name.clone()])?;
+            v_omitted = core_not(&[v_provided.clone()])?;
+            v_skip = core_and(&[v_optional.clone(), v_omitted.clone()])?;
+            if core_truthy(&v_skip) {
+                continue;
+            }
+            v_message = core_string_format(&[
+                CoreValue::from("Missing flow {} field '{}'"),
+                v_side.clone(),
+                v_name.clone(),
+            ])?;
+            v_error = core_validation_error(&[v_message.clone()])?;
+            return Err(core_as_error(&v_error));
+        }
+        _validate_value_impl(&[v_field.clone(), v_value.clone(), v_name.clone()])?;
+        v_typ = core_get(&v_field, &CoreValue::from("type"), CoreValue::Null);
+        v_many = core_get(&v_typ, &CoreValue::from("is_array"), CoreValue::Bool(false));
+        if core_truthy(&v_many) {
+            v_items = CoreValue::new_list();
+            for v_item in core_iter(&v_value)? {
+                let mut v_item = v_item;
+                v_clean = _flow_public_item(&[
+                    v_typ.clone(),
+                    v_item.clone(),
+                    v_side.clone(),
+                    v_name.clone(),
+                ])?;
+                core_append(&v_items, v_clean.clone())?;
+            }
+            v_value = v_items.clone();
+        } else {
+            v_value = _flow_public_item(&[
+                v_typ.clone(),
+                v_value.clone(),
+                v_side.clone(),
+                v_name.clone(),
+            ])?;
+        }
+        core_set(&v_projected_fields, v_name.clone(), v_value.clone())?;
+    }
+    return Ok(v_projected_fields.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_public_item(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_public_item");
+    let mut v_typ = core_arg(args, 0);
+    let mut v_value = core_arg(args, 1);
+    let mut v_side = core_arg(args, 2);
+    let mut v_name = core_arg(args, 3);
+    let mut v_allow = CoreValue::Null;
+    let mut v_allowed = CoreValue::Null;
+    let mut v_category = CoreValue::Null;
+    let mut v_children = CoreValue::Null;
+    let mut v_cutoff = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_evidence = CoreValue::Null;
+    let mut v_expected = CoreValue::Null;
+    let mut v_fields = CoreValue::Null;
+    let mut v_is_boolean = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
+    let mut v_labels = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_nested = CoreValue::Null;
+    let mut v_policy = CoreValue::Null;
+    let mut v_probability = CoreValue::Null;
+    let mut v_projected = CoreValue::Null;
+    let mut v_refused = CoreValue::Null;
+    let mut v_rich = CoreValue::Null;
+    let mut v_score = CoreValue::Null;
+    let mut v_selected = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_children = core_get(&v_typ, &CoreValue::from("fields"), CoreValue::Null);
+    v_nested = core_truthy_value(&[v_children.clone()])?;
+    if core_truthy(&v_nested) {
+        v_fields = _validate_keyed_fields_impl(&[v_children.clone()])?;
+        v_projected = _flow_public_fields(&[v_fields.clone(), v_value.clone(), v_side.clone()])?;
+        return Ok(v_projected.clone());
+    }
+    v_evidence = core_get(&v_typ, &CoreValue::from("evidence"), CoreValue::Null);
+    v_rich = core_is_not_none(&[v_evidence.clone()])?;
+    if core_truthy(&v_rich) {
+        v_policy = core_get(
+            &v_evidence,
+            &CoreValue::from("onRefusal"),
+            CoreValue::from(""),
+        );
+        v_allow = core_eq(&[v_policy.clone(), CoreValue::from("return")])?;
+        v_status = core_get(&v_value, &CoreValue::from("status"), CoreValue::from(""));
+        v_refused = core_eq(&[v_status.clone(), CoreValue::from("refused")])?;
+        v_allowed = core_and(&[v_allow.clone(), v_refused.clone()])?;
+        if core_truthy(&v_allowed) {
+            return Ok(v_value.clone());
+        }
+        v_kind = core_get(&v_typ, &CoreValue::from("name"), CoreValue::Null);
+        v_selected = core_get(&v_value, &CoreValue::from("value"), CoreValue::Null);
+        v_is_boolean = core_eq(&[v_kind.clone(), CoreValue::from("boolean")])?;
+        v_category = core_eq(&[v_kind.clone(), CoreValue::from("class")])?;
+        v_valid = CoreValue::Bool(true);
+        if core_truthy(&v_is_boolean) {
+            v_score = core_get(&v_value, &CoreValue::from("probability"), CoreValue::Null);
+            v_probability = _evidence_probability_impl(&[v_score.clone(), v_name.clone()])?;
+            v_cutoff = core_get(
+                &v_evidence,
+                &CoreValue::from("threshold"),
+                CoreValue::Num(0.5f64),
+            );
+            v_expected = core_gte(&[v_probability.clone(), v_cutoff.clone()])?;
+            v_valid = core_eq(&[v_expected.clone(), v_selected.clone()])?;
+        }
+        if core_truthy(&v_category) {
+            v_labels = core_get(&v_typ, &CoreValue::from("options"), CoreValue::Null);
+            v_valid = core_contains(&[v_labels.clone(), v_selected.clone()])?;
+        }
+        if core_truthy(&v_valid) {
+        } else {
+            v_message = core_string_format(&[
+                CoreValue::from("Invalid {} evidence for {}"),
+                v_kind.clone(),
+                v_name.clone(),
+            ])?;
+            v_error = core_validation_error(&[v_message.clone()])?;
+            return Err(core_as_error(&v_error));
+        }
+    }
+    return Ok(v_value.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_set_returns_node(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_set_returns_node");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_name = core_arg(args, 1);
+    let mut v_contract = CoreValue::Null;
+    let mut v_declared = CoreValue::Null;
+    let mut v_each = CoreValue::Null;
+    let mut v_err = CoreValue::Null;
+    let mut v_execute = CoreValue::Null;
+    let mut v_explicit = CoreValue::Null;
+    let mut v_generator = CoreValue::Null;
+    let mut v_identity = CoreValue::Null;
+    let mut v_index = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
+    let mut v_last = CoreValue::Null;
+    let mut v_left = CoreValue::Null;
+    let mut v_matches = CoreValue::Null;
+    let mut v_node = CoreValue::Null;
+    let mut v_outputs = CoreValue::Null;
+    let mut v_program = CoreValue::Null;
+    let mut v_right = CoreValue::Null;
+    let mut v_settings = CoreValue::Null;
+    let mut v_signature = CoreValue::Null;
+    let mut v_single = CoreValue::Null;
+    let mut v_size = CoreValue::Null;
+    let mut v_steps = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_steps = core_get(&v_flow, &CoreValue::from("steps"), CoreValue::Null);
+    v_size = core_len(&[v_steps.clone()])?;
+    v_index = core_add(&[v_size.clone(), CoreValue::Num(-1f64)])?;
+    v_last = core_list_get(&[v_steps.clone(), v_index.clone(), CoreValue::Null])?;
+    v_node = core_get(&v_last, &CoreValue::from("name"), CoreValue::from(""));
+    v_kind = core_get(&v_last, &CoreValue::from("kind"), CoreValue::from(""));
+    v_program = core_get(&v_last, &CoreValue::from("program"), CoreValue::Null);
+    v_text = core_program_signature(&[v_program.clone()])?;
+    v_generator = core_truthy_value(&[v_text.clone()])?;
+    v_matches = core_eq(&[v_node.clone(), v_name.clone()])?;
+    v_execute = core_eq(&[v_kind.clone(), CoreValue::from("execute")])?;
+    v_valid = core_and(&[v_matches.clone(), v_execute.clone()])?;
+    v_valid = core_and(&[v_valid.clone(), v_generator.clone()])?;
+    v_settings = core_get(&v_last, &CoreValue::from("options"), CoreValue::Null);
+    v_each = core_get(&v_settings, &CoreValue::from("each"), CoreValue::Null);
+    v_single = core_is_none(&[v_each.clone()])?;
+    v_valid = core_and(&[v_valid.clone(), v_single.clone()])?;
+    if core_truthy(&v_valid) {
+    } else {
+        v_err = core_runtime_error(&[CoreValue::from(
+            "returnsNode requires an immediately preceding generator execution",
+        )])?;
+        return Err(core_as_error(&v_err));
+    }
+    v_contract = core_get(&v_flow, &CoreValue::from("signature"), CoreValue::Null);
+    v_explicit = core_is_not_none(&[v_contract.clone()])?;
+    v_identity = CoreValue::Bool(true);
+    if core_truthy(&v_explicit) {
+        v_signature = parse_signature(&[v_text.clone()])?;
+        v_outputs = _signature_output_fields(&[v_signature.clone()])?;
+        v_declared = _signature_output_fields(&[v_contract.clone()])?;
+        v_left = core_json_stable_stringify(&[v_outputs.clone()])?;
+        v_right = core_json_stable_stringify(&[v_declared.clone()])?;
+        v_identity = core_eq(&[v_left.clone(), v_right.clone()])?;
+    }
+    core_set(
+        &v_flow,
+        CoreValue::from("streamIdentity"),
+        v_identity.clone(),
+    )?;
+    core_set(&v_last, CoreValue::from("isBarrier"), CoreValue::Bool(true))?;
+    core_set(&v_flow, CoreValue::from("terminal"), v_name.clone())?;
+    return Ok(v_flow.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_elapsed(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_elapsed");
+    let mut v_start = core_arg(args, 0);
+    let mut v_elapsed = CoreValue::Null;
+    let mut v_negative = CoreValue::Null;
+    let mut v_now = CoreValue::Null;
+    v_now = core_flow_now_ms(&[])?;
+    v_negative = core_mul(&[v_start.clone(), CoreValue::Num(-1f64)])?;
+    v_elapsed = core_add(&[v_now.clone(), v_negative.clone()])?;
+    return Ok(v_elapsed.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_new_run(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_new_run");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_empty = CoreValue::Null;
+    let mut v_events = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_log = CoreValue::Null;
+    let mut v_nonce = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    let mut v_start = CoreValue::Null;
+    let mut v_traces = CoreValue::Null;
+    let mut v_turns = CoreValue::Null;
+    let mut v_usage = CoreValue::Null;
+    v_empty = CoreValue::new_map();
+    v_run = core_map_merge(&[v_flow.clone(), v_empty.clone()])?;
+    v_start = core_flow_now_ms(&[])?;
+    v_nonce = core_math_random(&[])?;
+    v_id = core_string_format(&[
+        CoreValue::from("flow-{}-{}"),
+        v_start.clone(),
+        v_nonce.clone(),
+    ])?;
+    core_map_delete(&[v_run.clone(), CoreValue::from("completed_state")])?;
+    core_set(&v_run, CoreValue::from("runId"), v_id.clone())?;
+    core_set(&v_run, CoreValue::from("started"), v_start.clone())?;
+    v_events = CoreValue::new_list();
+    v_traces = CoreValue::new_list();
+    v_log = CoreValue::new_list();
+    v_usage = CoreValue::new_map();
+    v_turns = CoreValue::new_map();
+    core_set(&v_run, CoreValue::from("events"), v_events.clone())?;
+    core_set(&v_run, CoreValue::from("traces"), v_traces.clone())?;
+    core_set(&v_run, CoreValue::from("chat_log"), v_log.clone())?;
+    core_set(&v_run, CoreValue::from("usage"), v_usage.clone())?;
+    core_set(&v_run, CoreValue::from("node_turns"), v_turns.clone())?;
+    return Ok(v_run.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_notify(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_notify");
+    let mut v_options = core_arg(args, 0);
+    let mut v_key = core_arg(args, 1);
+    let mut v_data = core_arg(args, 2);
+    let mut v_copy = CoreValue::Null;
+    let mut v_fn = CoreValue::Null;
+    let mut v_present = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    v_fn = core_get(&v_options, &v_key.clone(), CoreValue::Null);
+    v_present = core_is_not_none(&[v_fn.clone()])?;
+    if core_truthy(&v_present) {
+        v_text = core_json_stringify(&[v_data.clone()])?;
+        v_copy = core_json_parse(&[v_text.clone()])?;
+        core_object_call_method(&[v_fn.clone(), CoreValue::from("call"), v_copy.clone()])?;
+    }
+    return Ok(v_data.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_progress(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_progress");
+    let mut v_run = core_arg(args, 0);
+    let mut v_options = core_arg(args, 1);
+    let mut v_event = core_arg(args, 2);
+    let mut v_collect = CoreValue::Null;
+    let mut v_events = CoreValue::Null;
+    let mut v_worker = CoreValue::Null;
+    v_events = core_get(&v_run, &CoreValue::from("events"), CoreValue::Null);
+    v_collect = core_is_not_none(&[v_events.clone()])?;
+    if core_truthy(&v_collect) {
+        core_append(&v_events, v_event.clone())?;
+    }
+    v_worker = core_get(
+        &v_run,
+        &CoreValue::from("_ax_owned_node"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_worker) {
+    } else {
+        _flow_notify(&[
+            v_options.clone(),
+            CoreValue::from("onProgress"),
+            v_event.clone(),
+        ])?;
+    }
+    return Ok(v_event.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_append_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_append_usage");
+    let mut v_usage = core_arg(args, 0);
+    let mut v_name = core_arg(args, 1);
+    let mut v_rows = core_arg(args, 2);
+    let mut v_empty = CoreValue::Null;
+    let mut v_list = CoreValue::Null;
+    let mut v_prior = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    v_empty = CoreValue::new_list();
+    v_prior = core_get(&v_usage, &v_name.clone(), v_empty.clone());
+    v_list = core_type_is(&v_rows, CoreValue::from("list"));
+    if core_truthy(&v_list) {
+        for v_row in core_iter(&v_rows)? {
+            let mut v_row = v_row;
+            core_append(&v_prior, v_row.clone())?;
+        }
+        core_set(&v_usage, v_name.clone(), v_prior.clone())?;
+    } else {
+        core_set(&v_usage, v_name.clone(), v_rows.clone())?;
+    }
+    return Ok(v_usage.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_merge_worker(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_merge_worker");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_options = core_arg(args, 1);
+    let mut v_report = core_arg(args, 2);
+    let mut v_empty = CoreValue::Null;
+    let mut v_event = CoreValue::Null;
+    let mut v_events = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_rows = CoreValue::Null;
+    let mut v_usage = CoreValue::Null;
+    let mut v_worker_usage = CoreValue::Null;
+    v_empty = CoreValue::new_list();
+    v_events = core_get(&v_report, &CoreValue::from("events"), v_empty.clone());
+    for v_event in core_iter(&v_events)? {
+        let mut v_event = v_event;
+        _flow_progress(&[v_flow.clone(), v_options.clone(), v_event.clone()])?;
+    }
+    v_usage = core_get(&v_flow, &CoreValue::from("usage"), CoreValue::Null);
+    v_worker_usage = core_get(&v_report, &CoreValue::from("usage"), CoreValue::Null);
+    v_names = core_map_keys(&[v_worker_usage.clone()])?;
+    for v_name in core_iter(&v_names)? {
+        let mut v_name = v_name;
+        v_rows = core_get(&v_worker_usage, &v_name.clone(), CoreValue::Null);
+        _flow_append_usage(&[v_usage.clone(), v_name.clone(), v_rows.clone()])?;
+    }
+    return Ok(v_flow.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_collect_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_collect_usage");
+    let mut v_usage = core_arg(args, 0);
+    let mut v_rows = core_arg(args, 1);
+    let mut v_group = CoreValue::Null;
+    let mut v_groups = CoreValue::Null;
+    let mut v_list = CoreValue::Null;
+    let mut v_nested = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    v_groups = core_map_values(&[v_usage.clone()])?;
+    for v_group in core_iter(&v_groups)? {
+        let mut v_group = v_group;
+        v_list = core_type_is(&v_group, CoreValue::from("list"));
+        if core_truthy(&v_list) {
+            for v_row in core_iter(&v_group)? {
+                let mut v_row = v_row;
+                core_append(&v_rows, v_row.clone())?;
+            }
+        }
+        v_nested = core_type_is(&v_group, CoreValue::from("object"));
+        if core_truthy(&v_nested) {
+            _flow_collect_usage(&[v_group.clone(), v_rows.clone()])?;
+        }
+    }
+    return Ok(v_rows.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_publish(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_publish");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_run = core_arg(args, 1);
+    let mut v_options = core_arg(args, 2);
+    let mut v_status = core_arg(args, 3);
+    let mut v_completed = CoreValue::Null;
+    let mut v_elapsed = CoreValue::Null;
+    let mut v_events = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_log = CoreValue::Null;
+    let mut v_report = CoreValue::Null;
+    let mut v_rows = CoreValue::Null;
+    let mut v_start = CoreValue::Null;
+    let mut v_traces = CoreValue::Null;
+    let mut v_usage = CoreValue::Null;
+    v_report = CoreValue::new_map();
+    v_start = core_get(&v_run, &CoreValue::from("started"), CoreValue::Null);
+    v_elapsed = _flow_elapsed(&[v_start.clone()])?;
+    v_id = core_get(&v_run, &CoreValue::from("runId"), CoreValue::Null);
+    v_events = core_get(&v_run, &CoreValue::from("events"), CoreValue::Null);
+    v_traces = core_get(&v_run, &CoreValue::from("traces"), CoreValue::Null);
+    v_log = core_get(&v_run, &CoreValue::from("chat_log"), CoreValue::Null);
+    v_usage = core_get(&v_run, &CoreValue::from("usage"), CoreValue::Null);
+    v_rows = CoreValue::new_list();
+    _flow_collect_usage(&[v_usage.clone(), v_rows.clone()])?;
+    core_set(&v_report, CoreValue::from("runId"), v_id.clone())?;
+    core_set(&v_report, CoreValue::from("durationMs"), v_elapsed.clone())?;
+    core_set(&v_report, CoreValue::from("status"), v_status.clone())?;
+    core_set(&v_report, CoreValue::from("events"), v_events.clone())?;
+    core_set(&v_report, CoreValue::from("usage"), v_rows.clone())?;
+    core_set(&v_flow, CoreValue::from("usage"), v_usage.clone())?;
+    core_set(&v_flow, CoreValue::from("traces"), v_traces.clone())?;
+    core_set(&v_flow, CoreValue::from("chat_log"), v_log.clone())?;
+    v_completed = core_get(&v_run, &CoreValue::from("completed_state"), CoreValue::Null);
+    core_set(
+        &v_flow,
+        CoreValue::from("completed_state"),
+        v_completed.clone(),
+    )?;
+    core_set(&v_flow, CoreValue::from("lastRun"), v_report.clone())?;
+    _flow_notify(&[
+        v_options.clone(),
+        CoreValue::from("onRun"),
+        v_report.clone(),
+    ])?;
+    return Ok(v_report.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_failure_status(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_failure_status");
+    let mut v_error = core_arg(args, 0);
+    let mut v_abort = CoreValue::Null;
+    let mut v_cancel = CoreValue::Null;
+    let mut v_lower = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_stopped = CoreValue::Null;
+    v_message = core_exception_message(&[v_error.clone()])?;
+    v_lower = core_string_lower(&[v_message.clone()])?;
+    v_abort = core_contains(&[v_lower.clone(), CoreValue::from("abort")])?;
+    v_cancel = core_contains(&[v_lower.clone(), CoreValue::from("cancel")])?;
+    v_stopped = core_or(&[v_abort.clone(), v_cancel.clone()])?;
+    if core_truthy(&v_stopped) {
+        return Ok(CoreValue::from("aborted"));
+    }
+    return Ok(CoreValue::from("failed"));
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_factory");
     let mut v_options = core_arg(args, 0);
@@ -158324,11 +159227,14 @@ fn _flow_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_demos = CoreValue::Null;
     let mut v_empty_list = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
+    let mut v_explicit = CoreValue::Null;
     let mut v_id = CoreValue::Null;
     let mut v_opts = CoreValue::Null;
     let mut v_opts_missing = CoreValue::Null;
+    let mut v_signature = CoreValue::Null;
     let mut v_state = CoreValue::Null;
     let mut v_steps = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
     let mut v_traces = CoreValue::Null;
     let mut v_usage = CoreValue::Null;
     v_empty_map = CoreValue::new_map();
@@ -158356,6 +159262,12 @@ fn _flow_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     )?;
     core_set(&v_state, CoreValue::from("program_id"), v_id.clone())?;
     core_set(&v_state, CoreValue::from("options"), v_opts.clone())?;
+    v_text = core_get(&v_opts, &CoreValue::from("signature"), CoreValue::from(""));
+    v_explicit = core_truthy_value(&[v_text.clone()])?;
+    if core_truthy(&v_explicit) {
+        v_signature = parse_signature(&[v_text.clone()])?;
+        core_set(&v_state, CoreValue::from("signature"), v_signature.clone())?;
+    }
     core_set(&v_state, CoreValue::from("steps"), v_steps.clone())?;
     core_set(&v_state, CoreValue::from("returns"), v_empty_map.clone())?;
     core_set(&v_state, CoreValue::from("demos"), v_demos.clone())?;
@@ -158382,9 +159294,12 @@ fn _flow_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_barrier_from_camel = CoreValue::Null;
     let mut v_barrier_from_snake = CoreValue::Null;
     let mut v_default_barrier = CoreValue::Null;
+    let mut v_each = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_err = CoreValue::Null;
     let mut v_execute_write = CoreValue::Null;
+    let mut v_fields = CoreValue::Null;
+    let mut v_first = CoreValue::Null;
     let mut v_infers_io = CoreValue::Null;
     let mut v_io = CoreValue::Null;
     let mut v_io_has_signature = CoreValue::Null;
@@ -158393,14 +159308,20 @@ fn _flow_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_is_execute = CoreValue::Null;
     let mut v_is_parallel = CoreValue::Null;
     let mut v_is_parallel_merge = CoreValue::Null;
+    let mut v_items = CoreValue::Null;
+    let mut v_listed = CoreValue::Null;
     let mut v_may_parallel = CoreValue::Null;
     let mut v_missing_name = CoreValue::Null;
     let mut v_opts = CoreValue::Null;
     let mut v_opts_missing = CoreValue::Null;
+    let mut v_parts = CoreValue::Null;
     let mut v_reads = CoreValue::Null;
     let mut v_reads_empty = CoreValue::Null;
+    let mut v_source = CoreValue::Null;
+    let mut v_sources = CoreValue::Null;
     let mut v_step = CoreValue::Null;
     let mut v_trimmed = CoreValue::Null;
+    let mut v_wired = CoreValue::Null;
     let mut v_writes = CoreValue::Null;
     let mut v_writes_default = CoreValue::Null;
     v_trimmed = core_string_trim(&v_name);
@@ -158488,6 +159409,27 @@ fn _flow_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         &CoreValue::from("barrier"),
         v_barrier_from_camel.clone(),
     );
+    v_fields = core_get(&v_opts, &CoreValue::from("fields"), CoreValue::Null);
+    v_wired = core_is_not_none(&[v_fields.clone()])?;
+    if core_truthy(&v_wired) {
+        v_reads = CoreValue::new_list();
+        v_sources = core_map_values(&[v_fields.clone()])?;
+        for v_source in core_iter(&v_sources)? {
+            let mut v_source = v_source;
+            v_parts = core_string_split(&[v_source.clone(), CoreValue::from(".")])?;
+            v_first = core_list_get(&[v_parts.clone(), CoreValue::Num(0f64), CoreValue::from("")])?;
+            core_append(&v_reads, v_first.clone())?;
+        }
+    }
+    v_each = core_get(&v_opts, &CoreValue::from("each"), CoreValue::Null);
+    v_listed = core_is_not_none(&[v_each.clone()])?;
+    if core_truthy(&v_listed) {
+        v_barrier = CoreValue::Bool(true);
+        v_reads = CoreValue::new_list();
+        v_items = core_get(&v_each, &CoreValue::from("items"), CoreValue::Null);
+        core_append(&v_reads, v_items.clone())?;
+        v_writes = v_writes_default.clone();
+    }
     core_set(&v_step, CoreValue::from("reads"), v_reads.clone())?;
     core_set(&v_step, CoreValue::from("writes"), v_writes.clone())?;
     core_set(&v_step, CoreValue::from("isBarrier"), v_barrier.clone())?;
@@ -158525,6 +159467,7 @@ fn _flow_add_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             return Err(core_as_error(&v_err));
         }
     }
+    core_map_delete(&[v_flow.clone(), CoreValue::from("terminal")])?;
     core_append(&v_steps, v_step.clone())?;
     core_set(&v_flow, CoreValue::from("steps"), v_steps.clone())?;
     return Ok(v_flow.clone());
@@ -158550,6 +159493,7 @@ fn _flow_set_returns(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     if core_truthy(&v_missing) {
         v_spec = v_empty_map.clone();
     }
+    core_map_delete(&[v_flow.clone(), CoreValue::from("terminal")])?;
     core_set(&v_flow, CoreValue::from("returns"), v_spec.clone())?;
     return Ok(v_flow.clone());
 }
@@ -158998,11 +159942,13 @@ fn _flow_step_revisions(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 fn _flow_cache_revision(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_cache_revision");
     let mut v_flow = core_arg(args, 0);
+    let mut v_has_terminal = CoreValue::Null;
     let mut v_plan = CoreValue::Null;
     let mut v_returns = CoreValue::Null;
     let mut v_revision = CoreValue::Null;
     let mut v_revisions = CoreValue::Null;
     let mut v_steps = CoreValue::Null;
+    let mut v_terminal = CoreValue::Null;
     v_plan = _flow_plan(&[v_flow.clone()])?;
     v_steps = core_get(&v_flow, &CoreValue::from("steps"), CoreValue::Null);
     v_revisions = _flow_step_revisions(&[v_steps.clone()])?;
@@ -159011,6 +159957,11 @@ fn _flow_cache_revision(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_revision, CoreValue::from("plan"), v_plan.clone())?;
     core_set(&v_revision, CoreValue::from("nodes"), v_revisions.clone())?;
     core_set(&v_revision, CoreValue::from("returns"), v_returns.clone())?;
+    v_terminal = core_get(&v_flow, &CoreValue::from("terminal"), CoreValue::Null);
+    v_has_terminal = core_is_not_none(&[v_terminal.clone()])?;
+    if core_truthy(&v_has_terminal) {
+        core_set(&v_revision, CoreValue::from("terminal"), v_terminal.clone())?;
+    }
     return Ok(v_revision.clone());
 }
 
@@ -159055,6 +160006,100 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_flow = core_arg(args, 0);
     let mut v_values = core_arg(args, 1);
     let mut v_options = core_arg(args, 2);
+    let mut v_cached = CoreValue::Null;
+    let mut v_cached_hit = CoreValue::Null;
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_event = CoreValue::Null;
+    let mut v_hit = CoreValue::Null;
+    let mut v_inputs = CoreValue::Null;
+    let mut v_lookup = CoreValue::Null;
+    let mut v_opts = CoreValue::Null;
+    let mut v_opts_missing = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_root = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    v_empty_map = CoreValue::new_map();
+    v_opts_missing = core_is_none(&[v_options.clone()])?;
+    v_opts = v_options.clone();
+    if core_truthy(&v_opts_missing) {
+        v_opts = v_empty_map.clone();
+    }
+    v_run = _flow_new_run(&[v_flow.clone()])?;
+    v_lookup = CoreValue::new_map();
+    let __core_try: Result<CoreFlow, AxError> = (|| {
+        v_inputs =
+            _flow_public_values(&[v_flow.clone(), v_values.clone(), CoreValue::from("input")])?;
+        v_lookup = _flow_read_cache(&[v_flow.clone(), v_inputs.clone(), v_opts.clone()])?;
+        core_set(&v_lookup, CoreValue::from("inputs"), v_inputs.clone())?;
+        v_hit = core_get(&v_lookup, &CoreValue::from("hit"), CoreValue::Null);
+        if core_truthy(&v_hit) {
+            v_cached = core_get(&v_lookup, &CoreValue::from("value"), CoreValue::Null);
+            v_output = _flow_public_values(&[
+                v_flow.clone(),
+                v_cached.clone(),
+                CoreValue::from("output"),
+            ])?;
+            core_set(&v_lookup, CoreValue::from("value"), v_output.clone())?;
+            v_event = CoreValue::new_map();
+            v_root = core_get(
+                &v_opts,
+                &CoreValue::from("execution_path"),
+                CoreValue::from("root"),
+            );
+            v_root = core_get(&v_opts, &CoreValue::from("executionPath"), v_root.clone());
+            core_set(&v_event, CoreValue::from("path"), v_root.clone())?;
+            core_set(
+                &v_event,
+                CoreValue::from("status"),
+                CoreValue::from("cached"),
+            )?;
+            core_set(&v_event, CoreValue::from("tokens"), CoreValue::Num(0f64))?;
+            _flow_progress(&[v_run.clone(), v_opts.clone(), v_event.clone()])?;
+        }
+        Ok(CoreFlow::Normal)
+    })();
+    match __core_try {
+        Ok(CoreFlow::Normal) => {}
+        Ok(CoreFlow::Return(value)) => return Ok(value),
+        Ok(CoreFlow::Break) => unreachable!("break outside loop"),
+        Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
+        Err(__core_caught) => {
+            v_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+            _flow_publish(&[
+                v_flow.clone(),
+                v_run.clone(),
+                v_opts.clone(),
+                CoreValue::from("failed"),
+            ])?;
+            return Err(core_as_error(&v_error));
+        }
+    }
+    v_cached_hit = core_get(&v_lookup, &CoreValue::from("hit"), CoreValue::Null);
+    if core_truthy(&v_cached_hit) {
+        _flow_publish(&[
+            v_flow.clone(),
+            v_run.clone(),
+            v_opts.clone(),
+            CoreValue::from("cached"),
+        ])?;
+    }
+    core_set(&v_lookup, CoreValue::from("run"), v_run.clone())?;
+    return Ok(v_lookup.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_read_cache(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_read_cache");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_values = core_arg(args, 1);
+    let mut v_opts = core_arg(args, 2);
     let mut v_bypass = CoreValue::Null;
     let mut v_cache_fn = CoreValue::Null;
     let mut v_cached = CoreValue::Null;
@@ -159064,15 +160109,12 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_decisions = CoreValue::Null;
     let mut v_decisions_snake = CoreValue::Null;
     let mut v_digest = CoreValue::Null;
-    let mut v_empty_map = CoreValue::Null;
     let mut v_hit = CoreValue::Null;
     let mut v_key = CoreValue::Null;
     let mut v_lookup = CoreValue::Null;
     let mut v_namespace = CoreValue::Null;
     let mut v_no_cache = CoreValue::Null;
     let mut v_none = CoreValue::Null;
-    let mut v_opts = CoreValue::Null;
-    let mut v_opts_missing = CoreValue::Null;
     let mut v_policy = CoreValue::Null;
     let mut v_policy_text = CoreValue::Null;
     let mut v_read_error = CoreValue::Null;
@@ -159080,12 +160122,6 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_routes = CoreValue::Null;
     let mut v_routes_snake = CoreValue::Null;
     let mut v_scoped = CoreValue::Null;
-    v_empty_map = CoreValue::new_map();
-    v_opts_missing = core_is_none(&[v_options.clone()])?;
-    v_opts = v_options.clone();
-    if core_truthy(&v_opts_missing) {
-        v_opts = v_empty_map.clone();
-    }
     v_none = core_none(&[])?;
     v_lookup = CoreValue::new_map();
     core_set(&v_lookup, CoreValue::from("fn"), v_none.clone())?;
@@ -159424,7 +160460,7 @@ fn _flow_record_child_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_child_usage = core_agent_stage_usage(&[v_program.clone()])?;
     v_has_usage = core_truthy_value(&[v_child_usage.clone()])?;
     if core_truthy(&v_has_usage) {
-        core_set(&v_usage, v_node.clone(), v_child_usage.clone())?;
+        _flow_append_usage(&[v_usage.clone(), v_node.clone(), v_child_usage.clone()])?;
     }
     core_set(&v_flow, CoreValue::from("usage"), v_usage.clone())?;
     return Ok(v_usage.clone());
@@ -159473,6 +160509,328 @@ fn _flow_record_child_traces(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _flow_bindings(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_bindings");
+    let mut v_step = core_arg(args, 0);
+    let mut v_state = core_arg(args, 1);
+    let mut v_bound = CoreValue::Null;
+    let mut v_carry = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_fields = CoreValue::Null;
+    let mut v_inputs = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_missing = CoreValue::Null;
+    let mut v_options = CoreValue::Null;
+    let mut v_path = CoreValue::Null;
+    let mut v_revision = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_options = core_get(&v_step, &CoreValue::from("options"), CoreValue::Null);
+    v_inputs = core_get(&v_options, &CoreValue::from("_itemInput"), v_state.clone());
+    v_fields = core_get(&v_options, &CoreValue::from("fields"), CoreValue::Null);
+    v_bound = core_is_not_none(&[v_fields.clone()])?;
+    if core_truthy(&v_bound) {
+        v_inputs = _flow_project_returns(&[v_state.clone(), v_fields.clone()])?;
+    }
+    v_carry = core_get(&v_options, &CoreValue::from("_carry"), CoreValue::Null);
+    v_revision = core_is_not_none(&[v_carry.clone()])?;
+    if core_truthy(&v_revision) {
+        v_empty = CoreValue::new_map();
+        v_inputs = core_map_merge(&[v_state.clone(), v_empty.clone()])?;
+        v_keys = core_map_keys(&[v_carry.clone()])?;
+        for v_key in core_iter(&v_keys)? {
+            let mut v_key = v_key;
+            v_path = core_get(&v_carry, &v_key.clone(), CoreValue::Null);
+            v_value = _flow_get_path(&[v_state.clone(), v_path.clone()])?;
+            v_missing = core_is_none(&[v_value.clone()])?;
+            if core_truthy(&v_missing) {
+                core_map_delete(&[v_inputs.clone(), v_key.clone()])?;
+            } else {
+                core_set(&v_inputs, v_key.clone(), v_value.clone())?;
+            }
+        }
+    }
+    return Ok(v_inputs.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_execute_each(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_execute_each");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_step = core_arg(args, 1);
+    let mut v_client = core_arg(args, 2);
+    let mut v_state = core_arg(args, 3);
+    let mut v_options = core_arg(args, 4);
+    let mut v_batch = CoreValue::Null;
+    let mut v_child = CoreValue::Null;
+    let mut v_config = CoreValue::Null;
+    let mut v_context = CoreValue::Null;
+    let mut v_duplicate = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_err = CoreValue::Null;
+    let mut v_fields = CoreValue::Null;
+    let mut v_flush = CoreValue::Null;
+    let mut v_full = CoreValue::Null;
+    let mut v_group = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_id_path = CoreValue::Null;
+    let mut v_index = CoreValue::Null;
+    let mut v_inputs = CoreValue::Null;
+    let mut v_integer = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_item_id = CoreValue::Null;
+    let mut v_items = CoreValue::Null;
+    let mut v_job = CoreValue::Null;
+    let mut v_jobs = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_label = CoreValue::Null;
+    let mut v_last = CoreValue::Null;
+    let mut v_limit = CoreValue::Null;
+    let mut v_list = CoreValue::Null;
+    let mut v_member = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_next = CoreValue::Null;
+    let mut v_nonempty = CoreValue::Null;
+    let mut v_number = CoreValue::Null;
+    let mut v_opts = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_outputs = CoreValue::Null;
+    let mut v_parallel = CoreValue::Null;
+    let mut v_positive = CoreValue::Null;
+    let mut v_remaining = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_rows = CoreValue::Null;
+    let mut v_seen = CoreValue::Null;
+    let mut v_settings = CoreValue::Null;
+    let mut v_size = CoreValue::Null;
+    let mut v_source = CoreValue::Null;
+    let mut v_spec = CoreValue::Null;
+    let mut v_turns = CoreValue::Null;
+    let mut v_usable = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    let mut v_whole = CoreValue::Null;
+    v_name = core_get(&v_step, &CoreValue::from("name"), CoreValue::Null);
+    v_config = core_get(&v_step, &CoreValue::from("options"), CoreValue::Null);
+    v_spec = core_get(&v_config, &CoreValue::from("each"), CoreValue::Null);
+    v_limit = core_get(
+        &v_spec,
+        &CoreValue::from("concurrency"),
+        CoreValue::Num(4f64),
+    );
+    v_number = core_type_is(&v_limit, CoreValue::from("number"));
+    v_valid = CoreValue::Bool(false);
+    if core_truthy(&v_number) {
+        v_whole = core_math_floor(&[v_limit.clone()])?;
+        v_integer = core_eq(&[v_whole.clone(), v_limit.clone()])?;
+        v_positive = core_gte(&[v_whole.clone(), CoreValue::Num(1f64)])?;
+        v_valid = core_and(&[v_integer.clone(), v_positive.clone()])?;
+    }
+    if core_truthy(&v_valid) {
+    } else {
+        v_err = core_runtime_error(&[CoreValue::from("Expected positive integer concurrency")])?;
+        return Err(core_as_error(&v_err));
+    }
+    v_source = core_get(&v_spec, &CoreValue::from("items"), CoreValue::Null);
+    v_items = _flow_get_path(&[v_state.clone(), v_source.clone()])?;
+    v_list = core_type_is(&v_items, CoreValue::from("list"));
+    if core_truthy(&v_list) {
+    } else {
+        v_err = core_runtime_error(&[CoreValue::from("executeEach expected a list")])?;
+        return Err(core_as_error(&v_err));
+    }
+    v_id_path = core_get(&v_spec, &CoreValue::from("id"), CoreValue::Null);
+    v_fields = core_get(&v_spec, &CoreValue::from("input"), CoreValue::Null);
+    v_seen = CoreValue::new_map();
+    v_jobs = CoreValue::new_list();
+    v_turns = core_get(&v_flow, &CoreValue::from("node_turns"), CoreValue::Null);
+    v_next = core_get(&v_turns, &v_name.clone(), CoreValue::Num(0f64));
+    v_empty = CoreValue::new_map();
+    for v_item in core_iter(&v_items)? {
+        let mut v_item = v_item;
+        v_context = CoreValue::new_map();
+        core_set(&v_context, CoreValue::from("item"), v_item.clone())?;
+        core_set(&v_context, CoreValue::from("state"), v_state.clone())?;
+        v_id = _flow_get_path(&[v_context.clone(), v_id_path.clone()])?;
+        v_label = core_type_is(&v_id, CoreValue::from("string"));
+        v_nonempty = core_truthy_value(&[v_id.clone()])?;
+        v_usable = core_and(&[v_label.clone(), v_nonempty.clone()])?;
+        if core_truthy(&v_usable) {
+            v_duplicate = core_map_contains(&[v_seen.clone(), v_id.clone()])?;
+            v_usable = core_not(&[v_duplicate.clone()])?;
+        }
+        if core_truthy(&v_usable) {
+        } else {
+            v_err = core_runtime_error(&[CoreValue::from(
+                "executeEach requires unique non-empty string IDs",
+            )])?;
+            return Err(core_as_error(&v_err));
+        }
+        core_set(&v_seen, v_id.clone(), CoreValue::Bool(true))?;
+        v_inputs = _flow_project_returns(&[v_context.clone(), v_fields.clone()])?;
+        v_child = core_map_merge(&[v_step.clone(), v_empty.clone()])?;
+        v_opts = core_map_merge(&[v_config.clone(), v_empty.clone()])?;
+        core_map_delete(&[v_opts.clone(), CoreValue::from("each")])?;
+        core_set(&v_opts, CoreValue::from("_itemInput"), v_inputs.clone())?;
+        core_set(&v_opts, CoreValue::from("_itemId"), v_id.clone())?;
+        core_set(&v_opts, CoreValue::from("_itemTurn"), v_next.clone())?;
+        v_next = core_add(&[v_next.clone(), CoreValue::Num(1f64)])?;
+        core_set(&v_child, CoreValue::from("options"), v_opts.clone())?;
+        core_append(&v_jobs, v_child.clone())?;
+    }
+    core_set(&v_turns, v_name.clone(), v_next.clone())?;
+    v_remaining = core_len(&[v_jobs.clone()])?;
+    v_batch = CoreValue::new_list();
+    v_rows = CoreValue::new_list();
+    for v_job in core_iter(&v_jobs)? {
+        let mut v_job = v_job;
+        core_append(&v_batch, v_job.clone())?;
+        v_remaining = core_add(&[v_remaining.clone(), CoreValue::Num(-1f64)])?;
+        v_size = core_len(&[v_batch.clone()])?;
+        v_full = core_gte(&[v_size.clone(), v_limit.clone()])?;
+        v_last = core_eq(&[v_remaining.clone(), CoreValue::Num(0f64)])?;
+        v_flush = core_or(&[v_full.clone(), v_last.clone()])?;
+        if core_truthy(&v_flush) {
+            v_group = CoreValue::new_map();
+            core_set(&v_group, CoreValue::from("steps"), v_batch.clone())?;
+            v_parallel = _flow_step(&[
+                CoreValue::from("parallel"),
+                v_name.clone(),
+                CoreValue::Null,
+                v_group.clone(),
+            ])?;
+            v_result = _flow_execute_step(&[
+                v_flow.clone(),
+                v_parallel.clone(),
+                v_empty.clone(),
+                v_client.clone(),
+                v_state.clone(),
+                v_options.clone(),
+            ])?;
+            v_outputs = core_get(
+                &v_result,
+                &CoreValue::from("_parallelResults"),
+                CoreValue::Null,
+            );
+            v_index = CoreValue::Num(0f64);
+            for v_member in core_iter(&v_batch)? {
+                let mut v_member = v_member;
+                v_settings = core_get(&v_member, &CoreValue::from("options"), CoreValue::Null);
+                v_item_id = core_get(&v_settings, &CoreValue::from("_itemId"), CoreValue::Null);
+                v_output = core_list_get(&[v_outputs.clone(), v_index.clone(), CoreValue::Null])?;
+                v_row = CoreValue::new_map();
+                core_set(&v_row, CoreValue::from("id"), v_item_id.clone())?;
+                core_set(&v_row, CoreValue::from("output"), v_output.clone())?;
+                core_append(&v_rows, v_row.clone())?;
+                v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
+            }
+            v_batch = CoreValue::new_list();
+            _flow_check_abort(&[v_options.clone(), v_name.clone()])?;
+        }
+    }
+    v_out = core_map_merge(&[v_state.clone(), v_empty.clone()])?;
+    v_key = core_string_format(&[CoreValue::from("{}Result"), v_name.clone()])?;
+    core_set(&v_out, v_key.clone(), v_rows.clone())?;
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_event(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_event");
+    let mut v_options = core_arg(args, 0);
+    let mut v_name = core_arg(args, 1);
+    let mut v_status = core_arg(args, 2);
+    let mut v_event = CoreValue::Null;
+    let mut v_parent = CoreValue::Null;
+    let mut v_path = CoreValue::Null;
+    v_parent = core_get(
+        &v_options,
+        &CoreValue::from("execution_path"),
+        CoreValue::from("root"),
+    );
+    v_parent = core_get(
+        &v_options,
+        &CoreValue::from("executionPath"),
+        v_parent.clone(),
+    );
+    v_path = core_string_format(&[CoreValue::from("{}/{}"), v_parent.clone(), v_name.clone()])?;
+    v_event = CoreValue::new_map();
+    core_set(&v_event, CoreValue::from("path"), v_path.clone())?;
+    core_set(&v_event, CoreValue::from("status"), v_status.clone())?;
+    return Ok(v_event.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_complete_event(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_complete_event");
+    let mut v_event = core_arg(args, 0);
+    let mut v_program = core_arg(args, 1);
+    let mut v_count = CoreValue::Null;
+    let mut v_flat = CoreValue::Null;
+    let mut v_list = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_named = CoreValue::Null;
+    let mut v_nested = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_rows = CoreValue::Null;
+    let mut v_tokens = CoreValue::Null;
+    let mut v_total = CoreValue::Null;
+    v_rows = core_agent_stage_usage(&[v_program.clone()])?;
+    v_nested = core_type_is(&v_rows, CoreValue::from("object"));
+    if core_truthy(&v_nested) {
+        v_flat = CoreValue::new_list();
+        v_rows = _flow_collect_usage(&[v_rows.clone(), v_flat.clone()])?;
+    }
+    v_list = core_type_is(&v_rows, CoreValue::from("list"));
+    if core_truthy(&v_list) {
+        v_total = CoreValue::Num(0f64);
+        for v_row in core_iter(&v_rows)? {
+            let mut v_row = v_row;
+            v_tokens = core_get(&v_row, &CoreValue::from("tokens"), v_row.clone());
+            v_count = core_get(
+                &v_tokens,
+                &CoreValue::from("total_tokens"),
+                CoreValue::Num(0f64),
+            );
+            v_count = core_get(&v_tokens, &CoreValue::from("totalTokens"), v_count.clone());
+            v_total = core_add(&[v_total.clone(), v_count.clone()])?;
+            v_model = core_get(&v_row, &CoreValue::from("model"), CoreValue::from(""));
+            v_named = core_truthy_value(&[v_model.clone()])?;
+            if core_truthy(&v_named) {
+                core_set(&v_event, CoreValue::from("model"), v_model.clone())?;
+            }
+        }
+        core_set(&v_event, CoreValue::from("tokens"), v_total.clone())?;
+    }
+    return Ok(v_event.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_prepare_program_node");
     let mut v_flow = core_arg(args, 0);
@@ -159491,7 +160849,10 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_abort_node_snake = CoreValue::Null;
     let mut v_abort_now = CoreValue::Null;
     let mut v_abort_this_node = CoreValue::Null;
+    let mut v_assignment = CoreValue::Null;
     let mut v_base_options = CoreValue::Null;
+    let mut v_base_path = CoreValue::Null;
+    let mut v_candidate = CoreValue::Null;
     let mut v_child_scope = CoreValue::Null;
     let mut v_choice = CoreValue::Null;
     let mut v_component_id = CoreValue::Null;
@@ -159500,9 +160861,11 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_controlled = CoreValue::Null;
     let mut v_controller = CoreValue::Null;
     let mut v_counting = CoreValue::Null;
+    let mut v_deciding = CoreValue::Null;
     let mut v_decision = CoreValue::Null;
     let mut v_decision_map = CoreValue::Null;
     let mut v_decision_map_snake = CoreValue::Null;
+    let mut v_default_decision = CoreValue::Null;
     let mut v_defaults = CoreValue::Null;
     let mut v_different_service = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
@@ -159516,6 +160879,10 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_has_run_id = CoreValue::Null;
     let mut v_has_trace_label = CoreValue::Null;
     let mut v_identity = CoreValue::Null;
+    let mut v_identity_stream = CoreValue::Null;
+    let mut v_inputs = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_item_id = CoreValue::Null;
     let mut v_kind = CoreValue::Null;
     let mut v_model_map = CoreValue::Null;
     let mut v_model_map_snake = CoreValue::Null;
@@ -159526,11 +160893,15 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_node_client = CoreValue::Null;
     let mut v_node_path = CoreValue::Null;
     let mut v_node_turns = CoreValue::Null;
+    let mut v_pinned = CoreValue::Null;
     let mut v_pins = CoreValue::Null;
     let mut v_policy = CoreValue::Null;
     let mut v_policy_text = CoreValue::Null;
     let mut v_prepared = CoreValue::Null;
     let mut v_program = CoreValue::Null;
+    let mut v_progress = CoreValue::Null;
+    let mut v_resolved = CoreValue::Null;
+    let mut v_route = CoreValue::Null;
     let mut v_route_key = CoreValue::Null;
     let mut v_route_parent = CoreValue::Null;
     let mut v_route_parent_snake = CoreValue::Null;
@@ -159538,8 +160909,15 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_run_id = CoreValue::Null;
     let mut v_runtime_base = CoreValue::Null;
     let mut v_runtime_options = CoreValue::Null;
+    let mut v_samples = CoreValue::Null;
+    let mut v_selected = CoreValue::Null;
     let mut v_service_pin = CoreValue::Null;
+    let mut v_single = CoreValue::Null;
+    let mut v_sink = CoreValue::Null;
     let mut v_step_options = CoreValue::Null;
+    let mut v_stream = CoreValue::Null;
+    let mut v_stream_identity = CoreValue::Null;
+    let mut v_terminal = CoreValue::Null;
     let mut v_trace_label = CoreValue::Null;
     let mut v_trace_label_in = CoreValue::Null;
     let mut v_turn = CoreValue::Null;
@@ -159572,6 +160950,24 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         &CoreValue::from("executionPath"),
         v_route_parent_snake.clone(),
     );
+    v_base_path = core_string_format(&[
+        CoreValue::from("{}/{}"),
+        v_route_parent.clone(),
+        v_name.clone(),
+    ])?;
+    v_item_id = core_get(
+        &v_step_options,
+        &CoreValue::from("_itemId"),
+        CoreValue::Null,
+    );
+    v_item = core_is_not_none(&[v_item_id.clone()])?;
+    if core_truthy(&v_item) {
+        v_route_parent = core_string_format(&[
+            CoreValue::from("{}/items/{}"),
+            v_route_parent.clone(),
+            v_item_id.clone(),
+        ])?;
+    }
     v_route_key = core_string_format(&[
         CoreValue::from("{}/{}"),
         v_route_parent.clone(),
@@ -159587,7 +160983,8 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         &CoreValue::from("nodeModels"),
         v_model_map_snake.clone(),
     );
-    v_choice = core_get(&v_model_map, &v_route_key.clone(), CoreValue::Null);
+    v_assignment = core_get(&v_model_map, &v_base_path.clone(), CoreValue::Null);
+    v_choice = core_get(&v_model_map, &v_route_key.clone(), v_assignment.clone());
     v_decision_map_snake = core_get(
         &v_options,
         &CoreValue::from("node_decision_models"),
@@ -159598,7 +160995,12 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         &CoreValue::from("nodeDecisionModels"),
         v_decision_map_snake.clone(),
     );
-    v_decision = core_get(&v_decision_map, &v_route_key.clone(), CoreValue::Null);
+    v_default_decision = core_get(&v_decision_map, &v_base_path.clone(), CoreValue::Null);
+    v_decision = core_get(
+        &v_decision_map,
+        &v_route_key.clone(),
+        v_default_decision.clone(),
+    );
     v_has_choice = core_type_is(&v_choice, CoreValue::from("string"));
     v_has_decision = core_is_not_none(&[v_decision.clone()])?;
     v_routed = core_or(&[v_has_choice.clone(), v_has_decision.clone()])?;
@@ -159626,9 +161028,10 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
             }
         }
     }
+    v_inputs = _flow_bindings(&[v_step.clone(), v_state.clone()])?;
     v_runtime_options = _flow_decision_options(&[
         v_program.clone(),
-        v_state.clone(),
+        v_inputs.clone(),
         v_step_options.clone(),
         v_runtime_options.clone(),
         v_policy.clone(),
@@ -159708,13 +161111,21 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         core_set(&v_flow, CoreValue::from("node_turns"), v_node_turns.clone())?;
     }
     v_turn = core_get(&v_node_turns, &v_name.clone(), CoreValue::Num(0f64));
-    v_next_turn = core_add(&[v_turn.clone(), CoreValue::Num(1f64)])?;
-    core_set(&v_node_turns, v_name.clone(), v_next_turn.clone())?;
+    if core_truthy(&v_item) {
+        v_turn = core_get(
+            &v_step_options,
+            &CoreValue::from("_itemTurn"),
+            v_turn.clone(),
+        );
+    } else {
+        v_next_turn = core_add(&[v_turn.clone(), CoreValue::Num(1f64)])?;
+        core_set(&v_node_turns, v_name.clone(), v_next_turn.clone())?;
+    }
     v_identity = CoreValue::new_map();
     core_set(
         &v_identity,
         CoreValue::from("agentId"),
-        CoreValue::from("root"),
+        v_route_parent.clone(),
     )?;
     core_set(&v_identity, CoreValue::from("stage"), v_name.clone())?;
     v_component_id = core_string_format(&[CoreValue::from("flow.node.{}"), v_name.clone()])?;
@@ -159788,6 +161199,66 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     }
     v_prepared = CoreValue::new_map();
     core_set(&v_prepared, CoreValue::from("name"), v_name.clone())?;
+    core_set(&v_prepared, CoreValue::from("inputs"), v_inputs.clone())?;
+    v_progress = CoreValue::new_map();
+    core_set(&v_progress, CoreValue::from("path"), v_route_key.clone())?;
+    core_set(&v_progress, CoreValue::from("turn"), v_turn.clone())?;
+    core_set(
+        &v_progress,
+        CoreValue::from("status"),
+        CoreValue::from("started"),
+    )?;
+    v_route = CoreValue::from("primary");
+    v_pinned = core_map_contains(&[v_step_options.clone(), CoreValue::from("model")])?;
+    v_pinned = core_or(&[v_pinned.clone(), v_different_service.clone()])?;
+    v_resolved = core_get(
+        &v_runtime_options,
+        &CoreValue::from("model"),
+        CoreValue::from(""),
+    );
+    v_candidate = core_eq(&[v_resolved.clone(), v_choice.clone()])?;
+    v_selected = core_and(&[v_has_choice.clone(), v_candidate.clone()])?;
+    if core_truthy(&v_selected) {
+        v_route = CoreValue::from("candidate");
+    }
+    v_deciding = core_truthy_value(&[v_policy.clone()])?;
+    if core_truthy(&v_deciding) {
+        v_route = CoreValue::from("decision");
+    }
+    if core_truthy(&v_pinned) {
+        v_route = CoreValue::from("pinned");
+    }
+    core_set(&v_progress, CoreValue::from("route"), v_route.clone())?;
+    core_set(&v_prepared, CoreValue::from("progress"), v_progress.clone())?;
+    v_terminal = core_get(&v_flow, &CoreValue::from("terminal"), CoreValue::from(""));
+    v_identity_stream = core_eq(&[v_terminal.clone(), v_name.clone()])?;
+    v_samples = core_get(
+        &v_options,
+        &CoreValue::from("sampleCount"),
+        CoreValue::Num(1f64),
+    );
+    v_single = core_eq(&[v_samples.clone(), CoreValue::Num(1f64)])?;
+    v_stream_identity = core_get(
+        &v_flow,
+        &CoreValue::from("streamIdentity"),
+        CoreValue::Bool(false),
+    );
+    v_stream = core_and(&[v_identity_stream.clone(), v_single.clone()])?;
+    v_stream = core_and(&[v_stream.clone(), v_stream_identity.clone()])?;
+    if core_truthy(&v_stream) {
+        v_sink = core_get(
+            &v_options,
+            &CoreValue::from("_ax_flow_sink"),
+            CoreValue::Null,
+        );
+        core_set(&v_prepared, CoreValue::from("sink"), v_sink.clone())?;
+    }
+    core_map_delete(&[v_runtime_options.clone(), CoreValue::from("_ax_flow_sink")])?;
+    core_map_delete(&[v_runtime_options.clone(), CoreValue::from("_itemInput")])?;
+    core_map_delete(&[v_runtime_options.clone(), CoreValue::from("_itemId")])?;
+    core_map_delete(&[v_runtime_options.clone(), CoreValue::from("_itemTurn")])?;
+    core_map_delete(&[v_runtime_options.clone(), CoreValue::from("onProgress")])?;
+    core_map_delete(&[v_runtime_options.clone(), CoreValue::from("onRun")])?;
     core_map_delete(&[v_runtime_options.clone(), CoreValue::from("ai")])?;
     core_set(
         &v_prepared,
@@ -159894,20 +161365,78 @@ fn _flow_forward_prepared_node(args: &[CoreValue]) -> Result<CoreValue, AxError>
     let mut v_prepared = core_arg(args, 1);
     let mut v_client = core_arg(args, 2);
     let mut v_state = core_arg(args, 3);
+    let mut v_callbacks = CoreValue::Null;
+    let mut v_duration = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_end = CoreValue::Null;
+    let mut v_event = CoreValue::Null;
+    let mut v_failed_status = CoreValue::Null;
+    let mut v_failure = CoreValue::Null;
+    let mut v_inputs = CoreValue::Null;
     let mut v_out = CoreValue::Null;
     let mut v_program = CoreValue::Null;
     let mut v_result = CoreValue::Null;
     let mut v_runtime_options = CoreValue::Null;
     let mut v_selected = CoreValue::Null;
+    let mut v_sink = CoreValue::Null;
+    let mut v_start = CoreValue::Null;
+    let mut v_stream = CoreValue::Null;
     v_program = core_get(&v_prepared, &CoreValue::from("program"), CoreValue::Null);
     v_runtime_options = core_get(&v_prepared, &CoreValue::from("options"), CoreValue::Null);
     v_selected = core_get(&v_prepared, &CoreValue::from("client"), v_client.clone());
-    v_result = core_agent_stage_forward(&[
-        v_program.clone(),
-        v_selected.clone(),
-        v_state.clone(),
-        v_runtime_options.clone(),
-    ])?;
+    v_inputs = core_get(&v_prepared, &CoreValue::from("inputs"), v_state.clone());
+    v_event = core_get(&v_prepared, &CoreValue::from("progress"), CoreValue::Null);
+    v_empty = CoreValue::new_map();
+    v_callbacks = core_get(&v_flow, &CoreValue::from("_callbacks"), v_empty.clone());
+    v_start = core_flow_now_ms(&[])?;
+    _flow_progress(&[v_flow.clone(), v_callbacks.clone(), v_event.clone()])?;
+    v_end = core_map_merge(&[v_empty.clone(), v_event.clone()])?;
+    v_sink = core_get(&v_prepared, &CoreValue::from("sink"), CoreValue::Null);
+    v_stream = core_is_not_none(&[v_sink.clone()])?;
+    v_result = CoreValue::new_map();
+    let __core_try: Result<CoreFlow, AxError> = (|| {
+        _flow_check_abort(&[v_runtime_options.clone(), CoreValue::from("flow-node")])?;
+        if core_truthy(&v_stream) {
+            v_result = core_agent_stage_streaming_forward(&[
+                v_program.clone(),
+                v_empty.clone(),
+                v_selected.clone(),
+                v_inputs.clone(),
+                v_runtime_options.clone(),
+                v_sink.clone(),
+            ])?;
+        } else {
+            v_result = core_agent_stage_forward(&[
+                v_program.clone(),
+                v_selected.clone(),
+                v_inputs.clone(),
+                v_runtime_options.clone(),
+            ])?;
+        }
+        Ok(CoreFlow::Normal)
+    })();
+    match __core_try {
+        Ok(CoreFlow::Normal) => {}
+        Ok(CoreFlow::Return(value)) => return Ok(value),
+        Ok(CoreFlow::Break) => unreachable!("break outside loop"),
+        Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
+        Err(__core_caught) => {
+            v_failure = CoreValue::Error(std::rc::Rc::new(__core_caught));
+            v_failed_status = _flow_failure_status(&[v_failure.clone()])?;
+            core_set(&v_end, CoreValue::from("status"), v_failed_status.clone())?;
+            _flow_progress(&[v_flow.clone(), v_callbacks.clone(), v_end.clone()])?;
+            return Err(core_as_error(&v_failure));
+        }
+    }
+    v_duration = _flow_elapsed(&[v_start.clone()])?;
+    core_set(&v_end, CoreValue::from("durationMs"), v_duration.clone())?;
+    core_set(
+        &v_end,
+        CoreValue::from("status"),
+        CoreValue::from("completed"),
+    )?;
+    _flow_complete_event(&[v_end.clone(), v_program.clone()])?;
+    _flow_progress(&[v_flow.clone(), v_callbacks.clone(), v_end.clone()])?;
     v_out = _flow_finish_program_node(&[
         v_flow.clone(),
         v_prepared.clone(),
@@ -159933,10 +161462,13 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_state = core_arg(args, 4);
     let mut v_options = core_arg(args, 5);
     let mut v_absent = CoreValue::Null;
+    let mut v_arm = CoreValue::Null;
+    let mut v_arm_index = CoreValue::Null;
     let mut v_bad_results = CoreValue::Null;
     let mut v_body_steps = CoreValue::Null;
     let mut v_branch = CoreValue::Null;
     let mut v_branch_flow = CoreValue::Null;
+    let mut v_branch_index = CoreValue::Null;
     let mut v_branch_name = CoreValue::Null;
     let mut v_branch_state = CoreValue::Null;
     let mut v_branch_steps = CoreValue::Null;
@@ -159944,6 +161476,7 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_branch_value_default = CoreValue::Null;
     let mut v_branches = CoreValue::Null;
     let mut v_child = CoreValue::Null;
+    let mut v_chosen = CoreValue::Null;
     let mut v_condition = CoreValue::Null;
     let mut v_condition_result = CoreValue::Null;
     let mut v_current = CoreValue::Null;
@@ -159952,6 +161485,8 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_default_branches = CoreValue::Null;
     let mut v_derived = CoreValue::Null;
     let mut v_done = CoreValue::Null;
+    let mut v_each = CoreValue::Null;
+    let mut v_each_out = CoreValue::Null;
     let mut v_empty_list = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_empty_steps = CoreValue::Null;
@@ -159966,6 +161501,9 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_has_condition = CoreValue::Null;
     let mut v_has_guard = CoreValue::Null;
     let mut v_has_predicate = CoreValue::Null;
+    let mut v_inactive = CoreValue::Null;
+    let mut v_inactive_step = CoreValue::Null;
+    let mut v_inactive_steps = CoreValue::Null;
     let mut v_index = CoreValue::Null;
     let mut v_input_field = CoreValue::Null;
     let mut v_input_is_list = CoreValue::Null;
@@ -159985,11 +161523,11 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_key = CoreValue::Null;
     let mut v_kind = CoreValue::Null;
     let mut v_label = CoreValue::Null;
+    let mut v_listed = CoreValue::Null;
     let mut v_location = CoreValue::Null;
     let mut v_log = CoreValue::Null;
     let mut v_mapped = CoreValue::Null;
     let mut v_mapper = CoreValue::Null;
-    let mut v_matched = CoreValue::Null;
     let mut v_matches = CoreValue::Null;
     let mut v_max_iterations = CoreValue::Null;
     let mut v_max_iterations_snake = CoreValue::Null;
@@ -159998,6 +161536,7 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_missing_iterations = CoreValue::Null;
     let mut v_missing_step = CoreValue::Null;
     let mut v_name = CoreValue::Null;
+    let mut v_node = CoreValue::Null;
     let mut v_out = CoreValue::Null;
     let mut v_output_field = CoreValue::Null;
     let mut v_parallel_results = CoreValue::Null;
@@ -160015,9 +161554,14 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_result_key = CoreValue::Null;
     let mut v_results = CoreValue::Null;
     let mut v_results_is_list = CoreValue::Null;
+    let mut v_root = CoreValue::Null;
+    let mut v_selected_index = CoreValue::Null;
+    let mut v_selection = CoreValue::Null;
     let mut v_serial = CoreValue::Null;
     let mut v_should_continue = CoreValue::Null;
+    let mut v_skip = CoreValue::Null;
     let mut v_skip_guarded_step = CoreValue::Null;
+    let mut v_skipped = CoreValue::Null;
     let mut v_step_event = CoreValue::Null;
     let mut v_step_index = CoreValue::Null;
     let mut v_step_options = CoreValue::Null;
@@ -160025,11 +161569,9 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_too_many = CoreValue::Null;
     let mut v_trace = CoreValue::Null;
     let mut v_traces = CoreValue::Null;
-    let mut v_usage = CoreValue::Null;
     let mut v_when = CoreValue::Null;
     let mut v_worker_log = CoreValue::Null;
     let mut v_worker_traces = CoreValue::Null;
-    let mut v_worker_usage = CoreValue::Null;
     let mut v_writes = CoreValue::Null;
     v_empty_map = CoreValue::new_map();
     v_missing_step = core_is_none(&[v_step.clone()])?;
@@ -160057,6 +161599,12 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         ])?;
         v_skip_guarded_step = core_not(&[v_guard_matches.clone()])?;
         if core_truthy(&v_skip_guarded_step) {
+            v_skipped = _flow_event(&[
+                v_options.clone(),
+                v_name.clone(),
+                CoreValue::from("skipped"),
+            ])?;
+            _flow_progress(&[v_flow.clone(), v_options.clone(), v_skipped.clone()])?;
             return Ok(v_state.clone());
         }
     }
@@ -160134,26 +161682,84 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             v_default_branches.clone(),
         );
         v_current = v_state.clone();
-        v_matched = CoreValue::Bool(false);
+        v_branch_index = CoreValue::Num(0f64);
+        v_selected_index = CoreValue::Num(-1f64);
+        v_branch_steps = v_default_branches.clone();
         for v_branch in core_iter(&v_branches)? {
             let mut v_branch = v_branch;
             v_when = core_get(&v_branch, &CoreValue::from("when"), CoreValue::Null);
             v_matches = core_eq(&[v_when.clone(), v_branch_value.clone()])?;
             if core_truthy(&v_matches) {
+                v_selected_index = v_branch_index.clone();
                 v_branch_steps = core_get(
                     &v_branch,
                     &CoreValue::from("steps"),
                     v_default_branches.clone(),
                 );
-                v_current = _flow_execute_nested_steps(&[
-                    v_flow.clone(),
-                    v_client.clone(),
-                    v_branch_steps.clone(),
-                    v_current.clone(),
-                    v_options.clone(),
-                ])?;
-                v_matched = CoreValue::Bool(true);
+                break;
             }
+            v_branch_index = core_add(&[v_branch_index.clone(), CoreValue::Num(1f64)])?;
+        }
+        v_selection = CoreValue::new_map();
+        v_root = core_get(
+            &v_options,
+            &CoreValue::from("execution_path"),
+            CoreValue::from("root"),
+        );
+        v_root = core_get(
+            &v_options,
+            &CoreValue::from("executionPath"),
+            v_root.clone(),
+        );
+        core_set(&v_selection, CoreValue::from("path"), v_root.clone())?;
+        core_set(
+            &v_selection,
+            CoreValue::from("status"),
+            CoreValue::from("branch"),
+        )?;
+        core_set(
+            &v_selection,
+            CoreValue::from("branchIndex"),
+            v_selected_index.clone(),
+        )?;
+        _flow_progress(&[v_flow.clone(), v_options.clone(), v_selection.clone()])?;
+        v_arm_index = CoreValue::Num(0f64);
+        for v_arm in core_iter(&v_branches)? {
+            let mut v_arm = v_arm;
+            v_inactive = core_ne(&[v_arm_index.clone(), v_selected_index.clone()])?;
+            if core_truthy(&v_inactive) {
+                v_inactive_steps = core_get(
+                    &v_arm,
+                    &CoreValue::from("steps"),
+                    v_default_branches.clone(),
+                );
+                for v_inactive_step in core_iter(&v_inactive_steps)? {
+                    let mut v_inactive_step = v_inactive_step;
+                    v_node = core_get(
+                        &v_inactive_step,
+                        &CoreValue::from("name"),
+                        CoreValue::from(""),
+                    );
+                    v_skip = _flow_event(&[
+                        v_options.clone(),
+                        v_node.clone(),
+                        CoreValue::from("skipped"),
+                    ])?;
+                    core_set(&v_skip, CoreValue::from("tokens"), CoreValue::Num(0f64))?;
+                    _flow_progress(&[v_flow.clone(), v_options.clone(), v_skip.clone()])?;
+                }
+            }
+            v_arm_index = core_add(&[v_arm_index.clone(), CoreValue::Num(1f64)])?;
+        }
+        v_chosen = core_gte(&[v_selected_index.clone(), CoreValue::Num(0f64)])?;
+        if core_truthy(&v_chosen) {
+            v_current = _flow_execute_nested_steps(&[
+                v_flow.clone(),
+                v_client.clone(),
+                v_branch_steps.clone(),
+                v_current.clone(),
+                v_options.clone(),
+            ])?;
         }
         return Ok(v_current.clone());
     }
@@ -160339,6 +161945,7 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 ])?;
             } else {
                 v_report = core_list_get(&[v_reports.clone(), v_index.clone(), CoreValue::Null])?;
+                _flow_merge_worker(&[v_flow.clone(), v_options.clone(), v_report.clone()])?;
                 v_error_message = core_get(&v_report, &CoreValue::from("error"), CoreValue::Null);
                 v_failed = core_is_not_none(&[v_error_message.clone()])?;
                 if core_truthy(&v_failed) {
@@ -160362,11 +161969,6 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                     let mut v_item = v_item;
                     core_append(&v_log, v_item.clone())?;
                 }
-                v_usage = core_get(&v_flow, &CoreValue::from("usage"), CoreValue::Null);
-                v_worker_usage =
-                    core_get(&v_report, &CoreValue::from("usage"), v_empty_map.clone());
-                v_usage = core_map_merge(&[v_usage.clone(), v_worker_usage.clone()])?;
-                core_set(&v_flow, CoreValue::from("usage"), v_usage.clone())?;
             }
             v_branch_name = core_get(&v_child, &CoreValue::from("name"), CoreValue::Null);
             v_key = core_string_format(&[CoreValue::from("{}Result"), v_branch_name.clone()])?;
@@ -160472,6 +162074,22 @@ fn _flow_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             core_set(&v_out, v_output_field.clone(), v_derived.clone())?;
         }
         return Ok(v_out.clone());
+    }
+    v_each = core_get(
+        &v_step_options_for_guard,
+        &CoreValue::from("each"),
+        CoreValue::Null,
+    );
+    v_listed = core_is_not_none(&[v_each.clone()])?;
+    if core_truthy(&v_listed) {
+        v_each_out = _flow_execute_each(&[
+            v_flow.clone(),
+            v_step.clone(),
+            v_client.clone(),
+            v_state.clone(),
+            v_options.clone(),
+        ])?;
+        return Ok(v_each_out.clone());
     }
     v_program_out = _flow_execute_program_node(&[
         v_flow.clone(),
@@ -160587,6 +162205,7 @@ fn flow_execute_owned_worker(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_chat_log = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_error = CoreValue::Null;
+    let mut v_events = CoreValue::Null;
     let mut v_has_program = CoreValue::Null;
     let mut v_message = CoreValue::Null;
     let mut v_name = CoreValue::Null;
@@ -160602,6 +162221,8 @@ fn flow_execute_owned_worker(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_flow, CoreValue::from("traces"), v_traces.clone())?;
     core_set(&v_flow, CoreValue::from("chat_log"), v_chat_log.clone())?;
     core_set(&v_flow, CoreValue::from("usage"), v_usage.clone())?;
+    v_events = CoreValue::new_list();
+    core_set(&v_flow, CoreValue::from("events"), v_events.clone())?;
     core_set(
         &v_flow,
         CoreValue::from("_ax_owned_node"),
@@ -160647,6 +162268,7 @@ fn flow_execute_owned_worker(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_traces = core_get(&v_flow, &CoreValue::from("traces"), CoreValue::Null);
     v_chat_log = core_get(&v_flow, &CoreValue::from("chat_log"), CoreValue::Null);
     v_usage = core_get(&v_flow, &CoreValue::from("usage"), CoreValue::Null);
+    core_set(&v_report, CoreValue::from("events"), v_events.clone())?;
     core_set(&v_report, CoreValue::from("traces"), v_traces.clone())?;
     core_set(&v_report, CoreValue::from("chat_log"), v_chat_log.clone())?;
     core_set(&v_report, CoreValue::from("usage"), v_usage.clone())?;
@@ -160694,7 +162316,6 @@ fn _flow_execute_steps(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_is_parallel_group = CoreValue::Null;
     let mut v_level = CoreValue::Null;
     let mut v_location = CoreValue::Null;
-    let mut v_merged_usage = CoreValue::Null;
     let mut v_message = CoreValue::Null;
     let mut v_option_auto = CoreValue::Null;
     let mut v_option_auto_camel = CoreValue::Null;
@@ -160720,10 +162341,8 @@ fn _flow_execute_steps(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_steps = CoreValue::Null;
     let mut v_trace = CoreValue::Null;
     let mut v_traces = CoreValue::Null;
-    let mut v_usage = CoreValue::Null;
     let mut v_worker_log = CoreValue::Null;
     let mut v_worker_traces = CoreValue::Null;
-    let mut v_worker_usage = CoreValue::Null;
     v_empty_map = CoreValue::new_map();
     v_empty_list = CoreValue::new_list();
     v_steps = core_get(&v_flow, &CoreValue::from("steps"), v_empty_list.clone());
@@ -160899,11 +162518,7 @@ fn _flow_execute_steps(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                         let mut v_entry = v_entry;
                         core_append(&v_chat_log, v_entry.clone())?;
                     }
-                    v_worker_usage =
-                        core_get(&v_report, &CoreValue::from("usage"), v_empty_map.clone());
-                    v_usage = core_get(&v_flow, &CoreValue::from("usage"), v_empty_map.clone());
-                    v_merged_usage = core_map_merge(&[v_usage.clone(), v_worker_usage.clone()])?;
-                    core_set(&v_flow, CoreValue::from("usage"), v_merged_usage.clone())?;
+                    _flow_merge_worker(&[v_flow.clone(), v_options.clone(), v_report.clone()])?;
                     v_failure = core_get(&v_report, &CoreValue::from("error"), CoreValue::Null);
                     v_failed = core_is_not_none(&[v_failure.clone()])?;
                     if core_truthy(&v_failed) {
@@ -160985,29 +162600,20 @@ fn _flow_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_client = core_arg(args, 1);
     let mut v_values = core_arg(args, 2);
     let mut v_options = core_arg(args, 3);
-    let mut v_begin = CoreValue::Null;
-    let mut v_cache_fn = CoreValue::Null;
-    let mut v_cache_hit = CoreValue::Null;
-    let mut v_cache_key = CoreValue::Null;
-    let mut v_cache_read = CoreValue::Null;
-    let mut v_cached_value = CoreValue::Null;
-    let mut v_done = CoreValue::Null;
-    let mut v_done_payload = CoreValue::Null;
+    let mut v_cached = CoreValue::Null;
+    let mut v_callbacks = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
-    let mut v_flow_cache_key = CoreValue::Null;
-    let mut v_fresh_chat_log = CoreValue::Null;
-    let mut v_fresh_node_turns = CoreValue::Null;
-    let mut v_fresh_traces = CoreValue::Null;
-    let mut v_fresh_usage = CoreValue::Null;
-    let mut v_host_lookup = CoreValue::Null;
-    let mut v_looked_up = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_hit = CoreValue::Null;
+    let mut v_inputs = CoreValue::Null;
+    let mut v_lookup = CoreValue::Null;
+    let mut v_missing = CoreValue::Null;
+    let mut v_observer = CoreValue::Null;
     let mut v_opts = CoreValue::Null;
     let mut v_opts_missing = CoreValue::Null;
     let mut v_output = CoreValue::Null;
-    let mut v_program_id = CoreValue::Null;
-    let mut v_returns = CoreValue::Null;
-    let mut v_state = CoreValue::Null;
-    let mut v_traces = CoreValue::Null;
+    let mut v_run = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
     v_empty_map = CoreValue::new_map();
     v_opts_missing = core_is_none(&[v_options.clone()])?;
     v_opts = v_options.clone();
@@ -161015,49 +162621,100 @@ fn _flow_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_opts = v_empty_map.clone();
     }
     v_opts = core_map_merge(&[v_empty_map.clone(), v_opts.clone()])?;
-    v_cache_fn = core_none(&[])?;
-    v_flow_cache_key = CoreValue::from("");
-    v_host_lookup = core_get(
+    v_lookup = core_get(
         &v_opts,
         &CoreValue::from("_ax_flow_cache_lookup"),
         CoreValue::Null,
     );
-    v_looked_up = core_is_not_none(&[v_host_lookup.clone()])?;
-    if core_truthy(&v_looked_up) {
-        v_cache_fn = core_get(&v_host_lookup, &CoreValue::from("fn"), CoreValue::Null);
-        v_flow_cache_key = core_get(&v_host_lookup, &CoreValue::from("key"), CoreValue::from(""));
-    } else {
-        v_cache_read =
-            _flow_cache_lookup_impl(&[v_flow.clone(), v_values.clone(), v_opts.clone()])?;
-        v_cache_hit = core_get(
-            &v_cache_read,
-            &CoreValue::from("hit"),
-            CoreValue::Bool(false),
-        );
-        if core_truthy(&v_cache_hit) {
-            v_cached_value = core_get(&v_cache_read, &CoreValue::from("value"), CoreValue::Null);
-            return Ok(v_cached_value.clone());
+    v_missing = core_is_none(&[v_lookup.clone()])?;
+    if core_truthy(&v_missing) {
+        v_lookup = _flow_cache_lookup_impl(&[v_flow.clone(), v_values.clone(), v_opts.clone()])?;
+        v_hit = core_get(&v_lookup, &CoreValue::from("hit"), CoreValue::Null);
+        if core_truthy(&v_hit) {
+            v_cached = core_get(&v_lookup, &CoreValue::from("value"), CoreValue::Null);
+            return Ok(v_cached.clone());
         }
-        v_cache_fn = core_get(&v_cache_read, &CoreValue::from("fn"), CoreValue::Null);
-        v_flow_cache_key = core_get(&v_cache_read, &CoreValue::from("key"), CoreValue::from(""));
     }
     core_map_delete(&[v_opts.clone(), CoreValue::from("_ax_flow_cache_lookup")])?;
-    v_fresh_traces = CoreValue::new_list();
-    v_fresh_chat_log = CoreValue::new_list();
-    v_fresh_usage = CoreValue::new_map();
-    v_fresh_node_turns = CoreValue::new_map();
+    v_run = core_get(&v_lookup, &CoreValue::from("run"), CoreValue::Null);
+    v_callbacks = CoreValue::new_map();
+    v_observer = core_get(&v_opts, &CoreValue::from("onProgress"), CoreValue::Null);
     core_set(
-        &v_flow,
-        CoreValue::from("node_turns"),
-        v_fresh_node_turns.clone(),
+        &v_callbacks,
+        CoreValue::from("onProgress"),
+        v_observer.clone(),
     )?;
-    core_set(&v_flow, CoreValue::from("traces"), v_fresh_traces.clone())?;
-    core_set(
-        &v_flow,
-        CoreValue::from("chat_log"),
-        v_fresh_chat_log.clone(),
-    )?;
-    core_set(&v_flow, CoreValue::from("usage"), v_fresh_usage.clone())?;
+    core_set(&v_run, CoreValue::from("_callbacks"), v_callbacks.clone())?;
+    v_inputs = core_get(&v_lookup, &CoreValue::from("inputs"), CoreValue::Null);
+    v_output = CoreValue::new_map();
+    let __core_try: Result<CoreFlow, AxError> = (|| {
+        v_output = _flow_run_steps(&[
+            v_run.clone(),
+            v_client.clone(),
+            v_inputs.clone(),
+            v_opts.clone(),
+            v_lookup.clone(),
+        ])?;
+        Ok(CoreFlow::Normal)
+    })();
+    match __core_try {
+        Ok(CoreFlow::Normal) => {}
+        Ok(CoreFlow::Return(value)) => return Ok(value),
+        Ok(CoreFlow::Break) => unreachable!("break outside loop"),
+        Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
+        Err(__core_caught) => {
+            v_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+            v_status = _flow_failure_status(&[v_error.clone()])?;
+            _flow_publish(&[
+                v_flow.clone(),
+                v_run.clone(),
+                v_opts.clone(),
+                v_status.clone(),
+            ])?;
+            return Err(core_as_error(&v_error));
+        }
+    }
+    _flow_publish(&[
+        v_flow.clone(),
+        v_run.clone(),
+        v_opts.clone(),
+        CoreValue::from("completed"),
+    ])?;
+    return Ok(v_output.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_run_steps(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_run_steps");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_client = core_arg(args, 1);
+    let mut v_values = core_arg(args, 2);
+    let mut v_opts = core_arg(args, 3);
+    let mut v_lookup = core_arg(args, 4);
+    let mut v_begin = CoreValue::Null;
+    let mut v_cache_fn = CoreValue::Null;
+    let mut v_cache_key = CoreValue::Null;
+    let mut v_done = CoreValue::Null;
+    let mut v_done_payload = CoreValue::Null;
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_flow_cache_key = CoreValue::Null;
+    let mut v_identity = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_program_id = CoreValue::Null;
+    let mut v_result_key = CoreValue::Null;
+    let mut v_returns = CoreValue::Null;
+    let mut v_state = CoreValue::Null;
+    let mut v_terminal = CoreValue::Null;
+    let mut v_traces = CoreValue::Null;
+    v_empty_map = CoreValue::new_map();
+    v_cache_fn = core_get(&v_lookup, &CoreValue::from("fn"), CoreValue::Null);
+    v_flow_cache_key = core_get(&v_lookup, &CoreValue::from("key"), CoreValue::from(""));
     v_state = core_map_merge(&[v_empty_map.clone(), v_values.clone()])?;
     v_traces = core_get(&v_flow, &CoreValue::from("traces"), CoreValue::Null);
     v_program_id = core_get(
@@ -161079,7 +162736,16 @@ fn _flow_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_opts.clone(),
     ])?;
     v_returns = core_get(&v_flow, &CoreValue::from("returns"), v_empty_map.clone());
-    v_output = _flow_project_returns(&[v_state.clone(), v_returns.clone()])?;
+    v_terminal = core_get(&v_flow, &CoreValue::from("terminal"), CoreValue::from(""));
+    v_identity = core_truthy_value(&[v_terminal.clone()])?;
+    v_output = CoreValue::new_map();
+    if core_truthy(&v_identity) {
+        v_result_key = core_string_format(&[CoreValue::from("{}Result"), v_terminal.clone()])?;
+        v_output = core_get(&v_state, &v_result_key.clone(), CoreValue::Null);
+    } else {
+        v_output = _flow_project_returns(&[v_state.clone(), v_returns.clone()])?;
+    }
+    v_output = _flow_public_values(&[v_flow.clone(), v_output.clone(), CoreValue::from("output")])?;
     _flow_cache_store_impl(&[
         v_cache_fn.clone(),
         v_flow_cache_key.clone(),
@@ -162627,6 +164293,8 @@ fn _flow_mermaid_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     axir_coverage_mark("_flow_mermaid_execute_step");
     let mut v_info = core_arg(args, 0);
     let mut v_guard = core_arg(args, 1);
+    let mut v_bound = CoreValue::Null;
+    let mut v_carry = CoreValue::Null;
     let mut v_guard_node = CoreValue::Null;
     let mut v_guard_read = CoreValue::Null;
     let mut v_has_guard = CoreValue::Null;
@@ -162653,6 +164321,11 @@ fn _flow_mermaid_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         CoreValue::from("execute"),
     );
     v_options = CoreValue::new_map();
+    v_carry = core_get(&v_info, &CoreValue::from("carryPaths"), CoreValue::Null);
+    v_bound = core_truthy_value(&[v_carry.clone()])?;
+    if core_truthy(&v_bound) {
+        core_set(&v_options, CoreValue::from("_carry"), v_carry.clone())?;
+    }
     v_reads = core_get(&v_info, &CoreValue::from("reads"), CoreValue::Null);
     v_resolved_reads = CoreValue::new_list();
     for v_read in core_iter(&v_reads)? {
@@ -162743,6 +164416,103 @@ fn _flow_mermaid_parse_max(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _flow_carry_path(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_carry_path");
+    let mut v_id = core_arg(args, 0);
+    let mut v_field = core_arg(args, 1);
+    let mut v_path = core_arg(args, 2);
+    let mut v_producers = core_arg(args, 3);
+    let mut v_back_edges = core_arg(args, 4);
+    let mut v_forward_edges = core_arg(args, 5);
+    let mut v_after = CoreValue::Null;
+    let mut v_before = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_edge = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_from_head = CoreValue::Null;
+    let mut v_from_tail = CoreValue::Null;
+    let mut v_head = CoreValue::Null;
+    let mut v_inside = CoreValue::Null;
+    let mut v_known = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_optional = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_owners = CoreValue::Null;
+    let mut v_pair = CoreValue::Null;
+    let mut v_parts = CoreValue::Null;
+    let mut v_producer = CoreValue::Null;
+    let mut v_resolved = CoreValue::Null;
+    let mut v_tail = CoreValue::Null;
+    let mut v_target = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::Null);
+    v_optional = core_get(
+        &v_field,
+        &CoreValue::from("isOptional"),
+        CoreValue::Bool(false),
+    );
+    v_parts = core_string_split(&[v_path.clone(), CoreValue::from(".")])?;
+    v_producer = core_list_get(&[v_parts.clone(), CoreValue::Num(0f64), CoreValue::from("")])?;
+    v_output = core_list_get(&[v_parts.clone(), CoreValue::Num(1f64), CoreValue::from("")])?;
+    v_count = core_len(&[v_parts.clone()])?;
+    v_pair = core_eq(&[v_count.clone(), CoreValue::Num(2f64)])?;
+    v_empty = CoreValue::new_list();
+    v_owners = core_get(&v_producers, &v_output.clone(), v_empty.clone());
+    v_known = core_contains(&[v_owners.clone(), v_producer.clone()])?;
+    v_valid = core_and(&[v_optional.clone(), v_pair.clone()])?;
+    v_valid = core_and(&[v_valid.clone(), v_known.clone()])?;
+    if core_truthy(&v_valid) {
+        for v_edge in core_iter(&v_back_edges)? {
+            let mut v_edge = v_edge;
+            v_target = core_get(&v_edge, &CoreValue::from("to"), CoreValue::Null);
+            v_head = core_eq(&[v_target.clone(), v_id.clone()])?;
+            if core_truthy(&v_head) {
+                v_tail = core_get(&v_edge, &CoreValue::from("from"), CoreValue::Null);
+                v_after = _flow_mermaid_reachable(&[
+                    v_id.clone(),
+                    v_producer.clone(),
+                    v_forward_edges.clone(),
+                ])?;
+                v_before = _flow_mermaid_reachable(&[
+                    v_producer.clone(),
+                    v_tail.clone(),
+                    v_forward_edges.clone(),
+                ])?;
+                v_from_head = core_eq(&[v_id.clone(), v_producer.clone()])?;
+                v_from_tail = core_eq(&[v_producer.clone(), v_tail.clone()])?;
+                v_after = core_or(&[v_after.clone(), v_from_head.clone()])?;
+                v_before = core_or(&[v_before.clone(), v_from_tail.clone()])?;
+                v_inside = core_and(&[v_after.clone(), v_before.clone()])?;
+                if core_truthy(&v_inside) {
+                    v_resolved = core_string_format(&[
+                        CoreValue::from("{}Result.{}"),
+                        v_producer.clone(),
+                        v_output.clone(),
+                    ])?;
+                    return Ok(v_resolved.clone());
+                }
+            }
+        }
+    }
+    v_message = core_string_format(&[
+        CoreValue::from("Invalid loop binding {} for {}.{}"),
+        v_path.clone(),
+        v_id.clone(),
+        v_name.clone(),
+    ])?;
+    v_error = core_runtime_error(&[v_message.clone()])?;
+    return Err(core_as_error(&v_error));
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_mermaid_compile");
     let mut v_ast = core_arg(args, 0);
@@ -162765,7 +164535,10 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_body_index = CoreValue::Null;
     let mut v_body_info = CoreValue::Null;
     let mut v_body_step = CoreValue::Null;
+    let mut v_bound = CoreValue::Null;
     let mut v_branch_path = CoreValue::Null;
+    let mut v_carry = CoreValue::Null;
+    let mut v_carry_default = CoreValue::Null;
     let mut v_check_options = CoreValue::Null;
     let mut v_closes_cycle = CoreValue::Null;
     let mut v_compatible = CoreValue::Null;
@@ -162828,6 +164601,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_loop_options = CoreValue::Null;
     let mut v_loop_step = CoreValue::Null;
     let mut v_main = CoreValue::Null;
+    let mut v_mapping = CoreValue::Null;
     let mut v_matches = CoreValue::Null;
     let mut v_matches_source = CoreValue::Null;
     let mut v_max = CoreValue::Null;
@@ -163131,6 +164905,12 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             }
         }
     }
+    v_carry_default = core_get(&v_opts, &CoreValue::from("carry"), v_empty_map.clone());
+    v_carry = core_get(
+        &v_bindings,
+        &CoreValue::from("carry"),
+        v_carry_default.clone(),
+    );
     v_natural_inputs = CoreValue::new_map();
     for v_id in core_iter(&v_compile_order)? {
         let mut v_id = v_id;
@@ -163139,10 +164919,27 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_has_signature = core_is_not_none(&[v_signature.clone()])?;
         if core_truthy(&v_has_signature) {
             v_inputs = core_get(&v_info, &CoreValue::from("inputs"), v_empty_list.clone());
+            v_mapping = core_get(&v_carry, &v_id.clone(), v_empty_map.clone());
+            v_paths = CoreValue::new_map();
+            core_set(&v_info, CoreValue::from("carryPaths"), v_paths.clone())?;
             v_reads = CoreValue::new_list();
             for v_field in core_iter(&v_inputs)? {
                 let mut v_field = v_field;
                 v_field_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::from(""));
+                v_path = core_get(&v_mapping, &v_field_name.clone(), CoreValue::Null);
+                v_bound = core_is_not_none(&[v_path.clone()])?;
+                if core_truthy(&v_bound) {
+                    v_resolved = _flow_carry_path(&[
+                        v_id.clone(),
+                        v_field.clone(),
+                        v_path.clone(),
+                        v_producers.clone(),
+                        v_back_edges.clone(),
+                        v_forward_edges.clone(),
+                    ])?;
+                    core_set(&v_paths, v_field_name.clone(), v_resolved.clone())?;
+                    continue;
+                }
                 v_all_producers =
                     core_get(&v_producers, &v_field_name.clone(), v_empty_list.clone());
                 v_upstream = CoreValue::new_list();
@@ -169165,7 +170962,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1297 of 1297 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1319 of 1319 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

@@ -265,11 +265,432 @@ module @ax.flow version "0.1" {
     }
   }
 
+  op ax.flow.semantic @flow_policy_record {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/evaluation.ts"
+    type signature = "(version:json, decide:json, id:json, input:json) -> json throws"
+    body @entry(%version: json, %decide: json, %id: json, %input: json) {
+      %text = core.call intrinsic.json.stringify(%input)
+      %snapshot = core.call intrinsic.json.parse(%text)
+      %copy = core.call intrinsic.json.parse(%text)
+      %route = core.call intrinsic.object.call_method(%decide, "call", %copy)
+      %label = core.type_is %route type "string"
+      core.if %label {} else {
+        %err = core.call intrinsic.error.runtime("Expected a synchronous route label")
+        core.raise %err
+      }
+      %record = core.map
+      core.set %record["id"] = %id
+      core.set %record["version"] = %version
+      core.set %record["input"] = %snapshot
+      core.set %record["route"] = %route
+      core.return %record
+    }
+  }
+
+  op ax.flow.semantic @flow_policy_replay {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/evaluation.ts"
+    type signature = "(version:json, decide:json, records:json) -> json throws"
+    body @entry(%version: json, %decide: json, %records: json) {
+      %cases = core.list
+      %changed = core.list
+      %covered = core.let 0
+      core.for %record in %records {
+        %id = core.get %record["id"]
+        %input = core.get %record["input"]
+        %previous = core.get %record["route"]
+        %next = core.call @flow_policy_record(%version, %decide, %id, %input)
+        %route = core.get %next["route"]
+        %different = core.call intrinsic.ne(%previous, %route)
+        %row = core.map
+        core.set %row["id"] = %id
+        core.set %row["previous"] = %previous
+        core.set %row["route"] = %route
+        core.set %row["changed"] = %different
+        core.if %different {
+          core.append %changed, %id
+          core.set %row["outcome"] = "unknown"
+        } else {
+          %covered = core.call intrinsic.add(%covered, 1)
+          core.set %row["outcome"] = "observed"
+        }
+        core.append %cases, %row
+      }
+      %total = core.call intrinsic.len(%cases)
+      %report = core.map
+      core.set %report["version"] = %version
+      core.set %report["cases"] = %cases
+      core.set %report["changed"] = %changed
+      core.set %report["covered"] = %covered
+      core.set %report["total"] = %total
+      core.return %report
+    }
+  }
+
+  op ax.flow.semantic @flow_public_values {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/contract.ts"
+    type signature = "(flow:json, values:json, side:json) -> json throws"
+    body @entry(%flow: json, %values: json, %side: json) {
+      %signature = core.get %flow["signature"] default null
+      %absent = core.call intrinsic.is_none(%signature)
+      core.if %absent { core.return %values }
+      %key = core.call intrinsic.string.format("{}_fields", %side)
+      %fields = core.get %signature[%key]
+      %public_values = core.call @flow_public_fields(%fields, %values, %side)
+      core.return %public_values
+    }
+  }
+
+  op ax.flow.semantic @flow_public_fields {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/contract.ts"
+    type signature = "(fields:json, values:json, side:json) -> json throws"
+    body @entry(%fields: json, %values: json, %side: json) {
+      %object = core.type_is %values type "object"
+      core.if %object {} else {
+        %message = core.call intrinsic.string.format("Expected flow {} to be an object", %side)
+        %err = core.call intrinsic.error.validation(%message)
+        core.raise %err
+      }
+      %projected_fields = core.map
+      core.for %field in %fields {
+        %internal = core.get %field["is_internal"] default false
+        core.if %internal { core.continue }
+        %name = core.get %field["name"]
+        %value = core.get %values[%name] default null
+        %missing = core.call intrinsic.is_none(%value)
+        core.if %missing {
+          %optional = core.get %field["is_optional"] default false
+          %provided = core.call intrinsic.map.contains(%values, %name)
+          %omitted = core.call intrinsic.not(%provided)
+          %skip = core.call intrinsic.and(%optional, %omitted)
+          core.if %skip { core.continue }
+          %message = core.call intrinsic.string.format("Missing flow {} field '{}'", %side, %name)
+          %error = core.call intrinsic.error.validation(%message)
+          core.raise %error
+        }
+        core.call @validate_value_impl(%field, %value, %name)
+        %typ = core.get %field["type"]
+        %many = core.get %typ["is_array"] default false
+        core.if %many {
+          %items = core.list
+          core.for %item in %value {
+            %clean = core.call @flow_public_item(%typ, %item, %side, %name)
+            core.append %items, %clean
+          }
+          %value = core.let %items
+        } else {
+          %value = core.call @flow_public_item(%typ, %value, %side, %name)
+        }
+        core.set %projected_fields[%name] = %value
+      }
+      core.return %projected_fields
+    }
+  }
+
+  op ax.flow.semantic @flow_public_item {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/contract.ts"
+    type signature = "(typ:json, value:json, side:json, name:json) -> json throws"
+    body @entry(%typ: json, %value: json, %side: json, %name: json) {
+      %children = core.get %typ["fields"] default null
+      %nested = core.call intrinsic.truthy(%children)
+      core.if %nested {
+        %fields = core.call @validate_keyed_fields_impl(%children)
+        %projected = core.call @flow_public_fields(%fields, %value, %side)
+        core.return %projected
+      }
+      %evidence = core.get %typ["evidence"] default null
+      %rich = core.call intrinsic.is_not_none(%evidence)
+      core.if %rich {
+        %policy = core.get %evidence["onRefusal"] default ""
+        %allow = core.call intrinsic.eq(%policy, "return")
+        %status = core.get %value["status"] default ""
+        %refused = core.call intrinsic.eq(%status, "refused")
+        %allowed = core.call intrinsic.and(%allow, %refused)
+        core.if %allowed { core.return %value }
+        %kind = core.get %typ["name"]
+        %selected = core.get %value["value"]
+        %is_boolean = core.call intrinsic.eq(%kind, "boolean")
+        %category = core.call intrinsic.eq(%kind, "class")
+        %valid = core.let true
+        core.if %is_boolean {
+          %score = core.get %value["probability"]
+          %probability = core.call @evidence_probability_impl(%score, %name)
+          %cutoff = core.get %evidence["threshold"] default 0.5
+          %expected = core.call intrinsic.gte(%probability, %cutoff)
+          %valid = core.call intrinsic.eq(%expected, %selected)
+        }
+        core.if %category {
+          %labels = core.get %typ["options"]
+          %valid = core.call intrinsic.contains(%labels, %selected)
+        }
+        core.if %valid {} else {
+          %message = core.call intrinsic.string.format("Invalid {} evidence for {}", %kind, %name)
+          %error = core.call intrinsic.error.validation(%message)
+          core.raise %error
+        }
+      }
+      core.return %value
+    }
+  }
+
+  op ax.flow.semantic @flow_set_returns_node {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/flow.ts"
+    type signature = "(flow:json, name:json) -> json throws"
+    body @entry(%flow: json, %name: json) {
+      %steps = core.get %flow["steps"]
+      %size = core.call intrinsic.len(%steps)
+      %index = core.call intrinsic.add(%size, -1)
+      %last = core.call intrinsic.list.get(%steps, %index, null)
+      %node = core.get %last["name"] default ""
+      %kind = core.get %last["kind"] default ""
+      %program = core.get %last["program"] default null
+      %text = core.call intrinsic.program.signature(%program)
+      %generator = core.call intrinsic.truthy(%text)
+      %matches = core.call intrinsic.eq(%node, %name)
+      %execute = core.call intrinsic.eq(%kind, "execute")
+      %valid = core.call intrinsic.and(%matches, %execute)
+      %valid = core.call intrinsic.and(%valid, %generator)
+      %settings = core.get %last["options"]
+      %each = core.get %settings["each"] default null
+      %single = core.call intrinsic.is_none(%each)
+      %valid = core.call intrinsic.and(%valid, %single)
+      core.if %valid {} else {
+        %err = core.call intrinsic.error.runtime("returnsNode requires an immediately preceding generator execution")
+        core.raise %err
+      }
+      // A narrower public contract must never leak unprojected deltas.
+      %contract = core.get %flow["signature"] default null
+      %explicit = core.call intrinsic.is_not_none(%contract)
+      %identity = core.let true
+      core.if %explicit {
+        %signature = core.call @parse_signature(%text)
+        %outputs = core.call @signature_output_fields(%signature)
+        %declared = core.call @signature_output_fields(%contract)
+        %left = core.call intrinsic.json.stable_stringify(%outputs)
+        %right = core.call intrinsic.json.stable_stringify(%declared)
+        %identity = core.call intrinsic.eq(%left, %right)
+      }
+      core.set %flow["streamIdentity"] = %identity
+      core.set %last["isBarrier"] = true
+      core.set %flow["terminal"] = %name
+      core.return %flow
+    }
+  }
+
+  op ax.flow.semantic @flow_elapsed {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(start:json) -> json throws"
+    body @entry(%start: json) {
+      %now = core.call intrinsic.flow.now_ms()
+      %negative = core.call intrinsic.mul(%start, -1)
+      %elapsed = core.call intrinsic.add(%now, %negative)
+      core.return %elapsed
+    }
+  }
+
+  op ax.flow.semantic @flow_new_run {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(flow:json) -> json throws"
+    body @entry(%flow: json) {
+      %empty = core.map
+      %run = core.call intrinsic.map.merge(%flow, %empty)
+      %start = core.call intrinsic.flow.now_ms()
+      %nonce = core.call intrinsic.math.random()
+      %id = core.call intrinsic.string.format("flow-{}-{}", %start, %nonce)
+      core.call intrinsic.map.delete(%run, "completed_state")
+      core.set %run["runId"] = %id
+      core.set %run["started"] = %start
+      %events = core.list
+      %traces = core.list
+      %log = core.list
+      %usage = core.map
+      %turns = core.map
+      core.set %run["events"] = %events
+      core.set %run["traces"] = %traces
+      core.set %run["chat_log"] = %log
+      core.set %run["usage"] = %usage
+      core.set %run["node_turns"] = %turns
+      core.return %run
+    }
+  }
+
+  op ax.flow.semantic @flow_notify {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(options:json, key:json, data:json) -> json throws"
+    body @entry(%options: json, %key: json, %data: json) {
+      %fn = core.get %options[%key] default null
+      %present = core.call intrinsic.is_not_none(%fn)
+      core.if %present {
+        %text = core.call intrinsic.json.stringify(%data)
+        %copy = core.call intrinsic.json.parse(%text)
+        core.call intrinsic.object.call_method(%fn, "call", %copy)
+      }
+      core.return %data
+    }
+  }
+
+  op ax.flow.semantic @flow_progress {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(run:json, options:json, event:json) -> json throws"
+    body @entry(%run: json, %options: json, %event: json) {
+      %events = core.get %run["events"] default null
+      %collect = core.call intrinsic.is_not_none(%events)
+      core.if %collect { core.append %events, %event }
+      %worker = core.get %run["_ax_owned_node"] default false
+      core.if %worker {} else {
+        core.call @flow_notify(%options, "onProgress", %event)
+      }
+      core.return %event
+    }
+  }
+
+  op ax.flow.semantic @flow_append_usage {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(usage:json, name:json, rows:json) -> json"
+    body @entry(%usage: json, %name: json, %rows: json) {
+      %empty = core.list
+      %prior = core.get %usage[%name] default %empty
+      %list = core.type_is %rows type "list"
+      core.if %list {
+        core.for %row in %rows { core.append %prior, %row }
+        core.set %usage[%name] = %prior
+      } else {
+        core.set %usage[%name] = %rows
+      }
+      core.return %usage
+    }
+  }
+
+  op ax.flow.semantic @flow_merge_worker {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(flow:json, options:json, report:json) -> json throws"
+    body @entry(%flow: json, %options: json, %report: json) {
+      %empty = core.list
+      %events = core.get %report["events"] default %empty
+      core.for %event in %events {
+        core.call @flow_progress(%flow, %options, %event)
+      }
+      %usage = core.get %flow["usage"]
+      %worker_usage = core.get %report["usage"]
+      %names = core.call intrinsic.map.keys(%worker_usage)
+      core.for %name in %names {
+        %rows = core.get %worker_usage[%name]
+        core.call @flow_append_usage(%usage, %name, %rows)
+      }
+      core.return %flow
+    }
+  }
+
+  op ax.flow.semantic @flow_collect_usage {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(usage:json, rows:json) -> json throws"
+    body @entry(%usage: json, %rows: json) {
+      %groups = core.call intrinsic.map.values(%usage)
+      core.for %group in %groups {
+        %list = core.type_is %group type "list"
+        core.if %list {
+          core.for %row in %group { core.append %rows, %row }
+        }
+        %nested = core.type_is %group type "object"
+        core.if %nested { core.call @flow_collect_usage(%group, %rows) }
+      }
+      core.return %rows
+    }
+  }
+
+  op ax.flow.semantic @flow_publish {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(flow:json, run:json, options:json, status:json) -> json throws"
+    body @entry(%flow: json, %run: json, %options: json, %status: json) {
+      %report = core.map
+      %start = core.get %run["started"]
+      %elapsed = core.call @flow_elapsed(%start)
+      %id = core.get %run["runId"]
+      %events = core.get %run["events"]
+      %traces = core.get %run["traces"]
+      %log = core.get %run["chat_log"]
+      %usage = core.get %run["usage"]
+      %rows = core.list
+      core.call @flow_collect_usage(%usage, %rows)
+      core.set %report["runId"] = %id
+      core.set %report["durationMs"] = %elapsed
+      core.set %report["status"] = %status
+      core.set %report["events"] = %events
+      core.set %report["usage"] = %rows
+      core.set %flow["usage"] = %usage
+      core.set %flow["traces"] = %traces
+      core.set %flow["chat_log"] = %log
+      %completed = core.get %run["completed_state"] default null
+      core.set %flow["completed_state"] = %completed
+      core.set %flow["lastRun"] = %report
+      core.call @flow_notify(%options, "onRun", %report)
+      core.return %report
+    }
+  }
+
+  op ax.flow.semantic @flow_failure_status {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(error:json) -> json throws"
+    body @entry(%error: json) {
+      %message = core.call intrinsic.exception.message(%error)
+      %lower = core.call intrinsic.string.lower(%message)
+      %abort = core.call intrinsic.contains(%lower, "abort")
+      %cancel = core.call intrinsic.contains(%lower, "cancel")
+      %stopped = core.call intrinsic.or(%abort, %cancel)
+      core.if %stopped { core.return "aborted" }
+      core.return "failed"
+    }
+  }
+
   op ax.flow.semantic @flow_factory {
     attr core_kind = "func"
     attr emit_module = "flow"
     attr private = true
-    type signature = "(options?:json) -> json"
+    type signature = "(options?:json) -> json throws"
     body @entry(%options: json) {
       %empty_map = core.map
       %empty_list = core.list
@@ -288,6 +709,12 @@ module @ax.flow version "0.1" {
       core.set %state["program_kind"] = "axflow"
       core.set %state["program_id"] = %id
       core.set %state["options"] = %opts
+      %text = core.get %opts["signature"] default ""
+      %explicit = core.call intrinsic.truthy(%text)
+      core.if %explicit {
+        %signature = core.call @parse_signature(%text)
+        core.set %state["signature"] = %signature
+      }
       core.set %state["steps"] = %steps
       core.set %state["returns"] = %empty_map
       core.set %state["demos"] = %demos
@@ -364,6 +791,26 @@ module @ax.flow version "0.1" {
       %barrier_from_snake = core.get %opts["is_barrier"] default %default_barrier
       %barrier_from_camel = core.get %opts["isBarrier"] default %barrier_from_snake
       %barrier = core.get %opts["barrier"] default %barrier_from_camel
+      %fields = core.get %opts["fields"] default null
+      %wired = core.call intrinsic.is_not_none(%fields)
+      core.if %wired {
+        %reads = core.list
+        %sources = core.call intrinsic.map.values(%fields)
+        core.for %source in %sources {
+          %parts = core.call intrinsic.string.split(%source, ".")
+          %first = core.call intrinsic.list.get(%parts, 0, "")
+          core.append %reads, %first
+        }
+      }
+      %each = core.get %opts["each"] default null
+      %listed = core.call intrinsic.is_not_none(%each)
+      core.if %listed {
+        %barrier = core.let true
+        %reads = core.list
+        %items = core.get %each["items"]
+        core.append %reads, %items
+        %writes = core.let %writes_default
+      }
       core.set %step["reads"] = %reads
       core.set %step["writes"] = %writes
       core.set %step["isBarrier"] = %barrier
@@ -388,6 +835,7 @@ module @ax.flow version "0.1" {
           core.raise %err
         }
       }
+      core.call intrinsic.map.delete(%flow, "terminal")
       core.append %steps, %step
       core.set %flow["steps"] = %steps
       core.return %flow
@@ -406,6 +854,7 @@ module @ax.flow version "0.1" {
       core.if %missing {
         %spec = core.let %empty_map
       }
+      core.call intrinsic.map.delete(%flow, "terminal")
       core.set %flow["returns"] = %spec
       core.return %flow
     }
@@ -654,6 +1103,9 @@ module @ax.flow version "0.1" {
       core.set %revision["plan"] = %plan
       core.set %revision["nodes"] = %revisions
       core.set %revision["returns"] = %returns
+      %terminal = core.get %flow["terminal"] default null
+      %has_terminal = core.call intrinsic.is_not_none(%terminal)
+      core.if %has_terminal { core.set %revision["terminal"] = %terminal }
       core.return %revision
     }
   }
@@ -682,7 +1134,7 @@ module @ax.flow version "0.1" {
     attr core_kind = "func"
     attr emit_module = "flow"
     attr private = true
-    type signature = "(flow:json, values:json, options:json) -> json"
+    type signature = "(flow:json, values:json, options:json) -> json throws"
     body @entry(%flow: json, %values: json, %options: json) {
       // TS AxFlow's cache read: {fn, key, hit, value}, fn none when the run
       // does not cache. The function is the call's, else the process-wide one
@@ -696,6 +1148,44 @@ module @ax.flow version "0.1" {
       core.if %opts_missing {
         %opts = core.let %empty_map
       }
+      %run = core.call @flow_new_run(%flow)
+      %lookup = core.map
+      core.try {
+        %inputs = core.call @flow_public_values(%flow, %values, "input")
+        %lookup = core.call @flow_read_cache(%flow, %inputs, %opts)
+        core.set %lookup["inputs"] = %inputs
+        %hit = core.get %lookup["hit"]
+        core.if %hit {
+          %cached = core.get %lookup["value"]
+          %output = core.call @flow_public_values(%flow, %cached, "output")
+          core.set %lookup["value"] = %output
+          %event = core.map
+          %root = core.get %opts["execution_path"] default "root"
+          %root = core.get %opts["executionPath"] default %root
+          core.set %event["path"] = %root
+          core.set %event["status"] = "cached"
+          core.set %event["tokens"] = 0
+          core.call @flow_progress(%run, %opts, %event)
+        }
+      } catch %error {
+        core.call @flow_publish(%flow, %run, %opts, "failed")
+        core.raise %error
+      }
+      %cached_hit = core.get %lookup["hit"]
+      core.if %cached_hit {
+        core.call @flow_publish(%flow, %run, %opts, "cached")
+      }
+      core.set %lookup["run"] = %run
+      core.return %lookup
+    }
+  }
+
+  op ax.flow.semantic @flow_read_cache {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(flow:json, values:json, opts:json) -> json"
+    body @entry(%flow: json, %values: json, %opts: json) {
       %none = core.call intrinsic.none()
       %lookup = core.map
       core.set %lookup["fn"] = %none
@@ -891,7 +1381,7 @@ module @ax.flow version "0.1" {
       %child_usage = core.call intrinsic.agent.stage_usage(%program)
       %has_usage = core.call intrinsic.truthy(%child_usage)
       core.if %has_usage {
-        core.set %usage[%node] = %child_usage
+        core.call @flow_append_usage(%usage, %node, %child_usage)
       }
       core.set %flow["usage"] = %usage
       core.return %usage
@@ -919,6 +1409,195 @@ module @ax.flow version "0.1" {
     }
   }
 
+  op ax.flow.semantic @flow_bindings {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/flow.ts"
+    type signature = "(step:json, state:json) -> json throws"
+    body @entry(%step: json, %state: json) {
+      %options = core.get %step["options"]
+      %inputs = core.get %options["_itemInput"] default %state
+      %fields = core.get %options["fields"] default null
+      %bound = core.call intrinsic.is_not_none(%fields)
+      core.if %bound {
+        %inputs = core.call @flow_project_returns(%state, %fields)
+      }
+      %carry = core.get %options["_carry"] default null
+      %revision = core.call intrinsic.is_not_none(%carry)
+      core.if %revision {
+        %empty = core.map
+        %inputs = core.call intrinsic.map.merge(%state, %empty)
+        %keys = core.call intrinsic.map.keys(%carry)
+        core.for %key in %keys {
+          %path = core.get %carry[%key]
+          %value = core.call @flow_get_path(%state, %path)
+          %missing = core.call intrinsic.is_none(%value)
+          core.if %missing {
+            core.call intrinsic.map.delete(%inputs, %key)
+          } else {
+            core.set %inputs[%key] = %value
+          }
+        }
+      }
+      core.return %inputs
+    }
+  }
+
+  op ax.flow.semantic @flow_execute_each {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/flow.ts"
+    type signature = "(flow:json, step:json, client:json, state:json, options:json) -> json throws"
+    body @entry(%flow: json, %step: json, %client: json, %state: json, %options: json) {
+      // Materialize every identity before starting any worker. Reuse the
+      // explicit parallel step for isolation, ordered joins and serial fallback.
+      %name = core.get %step["name"]
+      %config = core.get %step["options"]
+      %spec = core.get %config["each"]
+      %limit = core.get %spec["concurrency"] default 4
+      %number = core.type_is %limit type "number"
+      %valid = core.let false
+      core.if %number {
+        %whole = core.call intrinsic.math.floor(%limit)
+        %integer = core.call intrinsic.eq(%whole, %limit)
+        %positive = core.call intrinsic.gte(%whole, 1)
+        %valid = core.call intrinsic.and(%integer, %positive)
+      }
+      core.if %valid {} else {
+        %err = core.call intrinsic.error.runtime("Expected positive integer concurrency")
+        core.raise %err
+      }
+      %source = core.get %spec["items"]
+      %items = core.call @flow_get_path(%state, %source)
+      %list = core.type_is %items type "list"
+      core.if %list {} else {
+        %err = core.call intrinsic.error.runtime("executeEach expected a list")
+        core.raise %err
+      }
+      %id_path = core.get %spec["id"]
+      %fields = core.get %spec["input"]
+      %seen = core.map
+      %jobs = core.list
+      %turns = core.get %flow["node_turns"]
+      %next = core.get %turns[%name] default 0
+      %empty = core.map
+      core.for %item in %items {
+        %context = core.map
+        core.set %context["item"] = %item
+        core.set %context["state"] = %state
+        %id = core.call @flow_get_path(%context, %id_path)
+        %label = core.type_is %id type "string"
+        %nonempty = core.call intrinsic.truthy(%id)
+        %usable = core.call intrinsic.and(%label, %nonempty)
+        core.if %usable {
+          %duplicate = core.call intrinsic.map.contains(%seen, %id)
+          %usable = core.call intrinsic.not(%duplicate)
+        }
+        core.if %usable {} else {
+          %err = core.call intrinsic.error.runtime("executeEach requires unique non-empty string IDs")
+          core.raise %err
+        }
+        core.set %seen[%id] = true
+        %inputs = core.call @flow_project_returns(%context, %fields)
+        %child = core.call intrinsic.map.merge(%step, %empty)
+        %opts = core.call intrinsic.map.merge(%config, %empty)
+        core.call intrinsic.map.delete(%opts, "each")
+        core.set %opts["_itemInput"] = %inputs
+        core.set %opts["_itemId"] = %id
+        core.set %opts["_itemTurn"] = %next
+        %next = core.call intrinsic.add(%next, 1)
+        core.set %child["options"] = %opts
+        core.append %jobs, %child
+      }
+      core.set %turns[%name] = %next
+      %remaining = core.call intrinsic.len(%jobs)
+      %batch = core.list
+      %rows = core.list
+      core.for %job in %jobs {
+        core.append %batch, %job
+        %remaining = core.call intrinsic.add(%remaining, -1)
+        %size = core.call intrinsic.len(%batch)
+        %full = core.call intrinsic.gte(%size, %limit)
+        %last = core.call intrinsic.eq(%remaining, 0)
+        %flush = core.call intrinsic.or(%full, %last)
+        core.if %flush {
+          %group = core.map
+          core.set %group["steps"] = %batch
+          %parallel = core.call @flow_step("parallel", %name, null, %group)
+          %result = core.call @flow_execute_step(%flow, %parallel, %empty, %client, %state, %options)
+          %outputs = core.get %result["_parallelResults"]
+          %index = core.let 0
+          core.for %member in %batch {
+            %settings = core.get %member["options"]
+            %item_id = core.get %settings["_itemId"]
+            %output = core.call intrinsic.list.get(%outputs, %index, null)
+            %row = core.map
+            core.set %row["id"] = %item_id
+            core.set %row["output"] = %output
+            core.append %rows, %row
+            %index = core.call intrinsic.add(%index, 1)
+          }
+          %batch = core.list
+          core.call @flow_check_abort(%options, %name)
+        }
+      }
+      %out = core.call intrinsic.map.merge(%state, %empty)
+      %key = core.call intrinsic.string.format("{}Result", %name)
+      core.set %out[%key] = %rows
+      core.return %out
+    }
+  }
+
+  op ax.flow.semantic @flow_event {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(options:json, name:json, status:json) -> json throws"
+    body @entry(%options: json, %name: json, %status: json) {
+      %parent = core.get %options["execution_path"] default "root"
+      %parent = core.get %options["executionPath"] default %parent
+      %path = core.call intrinsic.string.format("{}/{}", %parent, %name)
+      %event = core.map
+      core.set %event["path"] = %path
+      core.set %event["status"] = %status
+      core.return %event
+    }
+  }
+
+  op ax.flow.semantic @flow_complete_event {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/run.ts"
+    type signature = "(event:json, program:json) -> json throws"
+    body @entry(%event: json, %program: json) {
+      %rows = core.call intrinsic.agent.stage_usage(%program)
+      %nested = core.type_is %rows type "object"
+      core.if %nested {
+        %flat = core.list
+        %rows = core.call @flow_collect_usage(%rows, %flat)
+      }
+      %list = core.type_is %rows type "list"
+      core.if %list {
+        %total = core.let 0
+        core.for %row in %rows {
+          %tokens = core.get %row["tokens"] default %row
+          %count = core.get %tokens["total_tokens"] default 0
+          %count = core.get %tokens["totalTokens"] default %count
+          %total = core.call intrinsic.add(%total, %count)
+          %model = core.get %row["model"] default ""
+          %named = core.call intrinsic.truthy(%model)
+          core.if %named { core.set %event["model"] = %model }
+        }
+        core.set %event["tokens"] = %total
+      }
+      core.return %event
+    }
+  }
+
   op ax.flow.semantic @flow_prepare_program_node {
     attr core_kind = "func"
     attr emit_module = "flow"
@@ -943,13 +1622,21 @@ module @ax.flow version "0.1" {
       // Service and model pins belong to the program and take precedence.
       %route_parent_snake = core.get %runtime_base["execution_path"] default "root"
       %route_parent = core.get %runtime_base["executionPath"] default %route_parent_snake
+      %base_path = core.call intrinsic.string.format("{}/{}", %route_parent, %name)
+      %item_id = core.get %step_options["_itemId"] default null
+      %item = core.call intrinsic.is_not_none(%item_id)
+      core.if %item {
+        %route_parent = core.call intrinsic.string.format("{}/items/{}", %route_parent, %item_id)
+      }
       %route_key = core.call intrinsic.string.format("{}/{}", %route_parent, %name)
       %model_map_snake = core.get %options["node_models"] default %empty_map
       %model_map = core.get %options["nodeModels"] default %model_map_snake
-      %choice = core.get %model_map[%route_key] default null
+      %assignment = core.get %model_map[%base_path] default null
+      %choice = core.get %model_map[%route_key] default %assignment
       %decision_map_snake = core.get %options["node_decision_models"] default %empty_map
       %decision_map = core.get %options["nodeDecisionModels"] default %decision_map_snake
-      %decision = core.get %decision_map[%route_key] default null
+      %default_decision = core.get %decision_map[%base_path] default null
+      %decision = core.get %decision_map[%route_key] default %default_decision
       %has_choice = core.type_is %choice type "string"
       %has_decision = core.call intrinsic.is_not_none(%decision)
       %routed = core.call intrinsic.or(%has_choice, %has_decision)
@@ -973,7 +1660,8 @@ module @ax.flow version "0.1" {
           }
         }
       }
-      %runtime_options = core.call @flow_decision_options(%program, %state, %step_options, %runtime_options, %policy)
+      %inputs = core.call @flow_bindings(%step, %state)
+      %runtime_options = core.call @flow_decision_options(%program, %inputs, %step_options, %runtime_options, %policy)
       core.call intrinsic.map.delete(%runtime_options, "decisionModel")
       core.call intrinsic.map.delete(%runtime_options, "decision_model")
       core.set %runtime_options["_ax_parent_decision"] = %policy
@@ -1010,10 +1698,14 @@ module @ax.flow version "0.1" {
         core.set %flow["node_turns"] = %node_turns
       }
       %turn = core.get %node_turns[%name] default 0
-      %next_turn = core.call intrinsic.add(%turn, 1)
-      core.set %node_turns[%name] = %next_turn
+      core.if %item {
+        %turn = core.get %step_options["_itemTurn"] default %turn
+      } else {
+        %next_turn = core.call intrinsic.add(%turn, 1)
+        core.set %node_turns[%name] = %next_turn
+      }
       %identity = core.map
-      core.set %identity["agentId"] = "root"
+      core.set %identity["agentId"] = %route_parent
       core.set %identity["stage"] = %name
       %component_id = core.call intrinsic.string.format("flow.node.{}", %name)
       core.set %identity["componentId"] = %component_id
@@ -1047,6 +1739,40 @@ module @ax.flow version "0.1" {
       }
       %prepared = core.map
       core.set %prepared["name"] = %name
+      core.set %prepared["inputs"] = %inputs
+      %progress = core.map
+      core.set %progress["path"] = %route_key
+      core.set %progress["turn"] = %turn
+      core.set %progress["status"] = "started"
+      %route = core.let "primary"
+      %pinned = core.call intrinsic.map.contains(%step_options, "model")
+      %pinned = core.call intrinsic.or(%pinned, %different_service)
+      %resolved = core.get %runtime_options["model"] default ""
+      %candidate = core.call intrinsic.eq(%resolved, %choice)
+      %selected = core.call intrinsic.and(%has_choice, %candidate)
+      core.if %selected { %route = core.let "candidate" }
+      %deciding = core.call intrinsic.truthy(%policy)
+      core.if %deciding { %route = core.let "decision" }
+      core.if %pinned { %route = core.let "pinned" }
+      core.set %progress["route"] = %route
+      core.set %prepared["progress"] = %progress
+      %terminal = core.get %flow["terminal"] default ""
+      %identity_stream = core.call intrinsic.eq(%terminal, %name)
+      %samples = core.get %options["sampleCount"] default 1
+      %single = core.call intrinsic.eq(%samples, 1)
+      %stream_identity = core.get %flow["streamIdentity"] default false
+      %stream = core.call intrinsic.and(%identity_stream, %single)
+      %stream = core.call intrinsic.and(%stream, %stream_identity)
+      core.if %stream {
+        %sink = core.get %options["_ax_flow_sink"] default null
+        core.set %prepared["sink"] = %sink
+      }
+      core.call intrinsic.map.delete(%runtime_options, "_ax_flow_sink")
+      core.call intrinsic.map.delete(%runtime_options, "_itemInput")
+      core.call intrinsic.map.delete(%runtime_options, "_itemId")
+      core.call intrinsic.map.delete(%runtime_options, "_itemTurn")
+      core.call intrinsic.map.delete(%runtime_options, "onProgress")
+      core.call intrinsic.map.delete(%runtime_options, "onRun")
       core.call intrinsic.map.delete(%runtime_options, "ai")
       core.set %prepared["client"] = %node_client
       core.set %prepared["program"] = %program
@@ -1102,7 +1828,34 @@ module @ax.flow version "0.1" {
       %program = core.get %prepared["program"]
       %runtime_options = core.get %prepared["options"]
       %selected = core.get %prepared["client"] default %client
-      %result = core.call intrinsic.agent.stage_forward(%program, %selected, %state, %runtime_options)
+      %inputs = core.get %prepared["inputs"] default %state
+      %event = core.get %prepared["progress"]
+      %empty = core.map
+      %callbacks = core.get %flow["_callbacks"] default %empty
+      %start = core.call intrinsic.flow.now_ms()
+      core.call @flow_progress(%flow, %callbacks, %event)
+      %end = core.call intrinsic.map.merge(%empty, %event)
+      %sink = core.get %prepared["sink"] default null
+      %stream = core.call intrinsic.is_not_none(%sink)
+      %result = core.map
+      core.try {
+        core.call @flow_check_abort(%runtime_options, "flow-node")
+        core.if %stream {
+          %result = core.call intrinsic.agent.stage_streaming_forward(%program, %empty, %selected, %inputs, %runtime_options, %sink)
+        } else {
+          %result = core.call intrinsic.agent.stage_forward(%program, %selected, %inputs, %runtime_options)
+        }
+      } catch %failure {
+        %failed_status = core.call @flow_failure_status(%failure)
+        core.set %end["status"] = %failed_status
+        core.call @flow_progress(%flow, %callbacks, %end)
+        core.raise %failure
+      }
+      %duration = core.call @flow_elapsed(%start)
+      core.set %end["durationMs"] = %duration
+      core.set %end["status"] = "completed"
+      core.call @flow_complete_event(%end, %program)
+      core.call @flow_progress(%flow, %callbacks, %end)
       %out = core.call @flow_finish_program_node(%flow, %prepared, %result, %state)
       core.return %out
     }
@@ -1128,6 +1881,8 @@ module @ax.flow version "0.1" {
         %guard_matches = core.call @flow_evaluate_data_predicate(%guard, %state, false)
         %skip_guarded_step = core.call intrinsic.not(%guard_matches)
         core.if %skip_guarded_step {
+          %skipped = core.call @flow_event(%options, %name, "skipped")
+          core.call @flow_progress(%flow, %options, %skipped)
           core.return %state
         }
       }
@@ -1165,15 +1920,43 @@ module @ax.flow version "0.1" {
         %default_branches = core.list
         %branches = core.get %step_options["branches"] default %default_branches
         %current = core.let %state
-        %matched = core.let false
+        %branch_index = core.let 0
+        %selected_index = core.let -1
+        %branch_steps = core.let %default_branches
         core.for %branch in %branches {
           %when = core.get %branch["when"] default null
           %matches = core.call intrinsic.eq(%when, %branch_value)
           core.if %matches {
+            %selected_index = core.let %branch_index
             %branch_steps = core.get %branch["steps"] default %default_branches
-            %current = core.call @flow_execute_nested_steps(%flow, %client, %branch_steps, %current, %options)
-            %matched = core.let true
+            core.break
           }
+          %branch_index = core.call intrinsic.add(%branch_index, 1)
+        }
+        %selection = core.map
+        %root = core.get %options["execution_path"] default "root"
+        %root = core.get %options["executionPath"] default %root
+        core.set %selection["path"] = %root
+        core.set %selection["status"] = "branch"
+        core.set %selection["branchIndex"] = %selected_index
+        core.call @flow_progress(%flow, %options, %selection)
+        %arm_index = core.let 0
+        core.for %arm in %branches {
+          %inactive = core.call intrinsic.ne(%arm_index, %selected_index)
+          core.if %inactive {
+            %inactive_steps = core.get %arm["steps"] default %default_branches
+            core.for %inactive_step in %inactive_steps {
+              %node = core.get %inactive_step["name"] default ""
+              %skip = core.call @flow_event(%options, %node, "skipped")
+              core.set %skip["tokens"] = 0
+              core.call @flow_progress(%flow, %options, %skip)
+            }
+          }
+          %arm_index = core.call intrinsic.add(%arm_index, 1)
+        }
+        %chosen = core.call intrinsic.gte(%selected_index, 0)
+        core.if %chosen {
+          %current = core.call @flow_execute_nested_steps(%flow, %client, %branch_steps, %current, %options)
         }
         core.return %current
       }
@@ -1277,6 +2060,7 @@ module @ax.flow version "0.1" {
             %branch_state = core.call @flow_execute_step(%flow, %child, %entry, %client, %branch_state, %options)
           } else {
             %report = core.call intrinsic.list.get(%reports, %index, null)
+            core.call @flow_merge_worker(%flow, %options, %report)
             %error_message = core.get %report["error"] default null
             %failed = core.call intrinsic.is_not_none(%error_message)
             core.if %failed {
@@ -1293,10 +2077,6 @@ module @ax.flow version "0.1" {
             core.for %item in %worker_log {
               core.append %log, %item
             }
-            %usage = core.get %flow["usage"]
-            %worker_usage = core.get %report["usage"] default %empty_map
-            %usage = core.call intrinsic.map.merge(%usage, %worker_usage)
-            core.set %flow["usage"] = %usage
           }
           %branch_name = core.get %child["name"]
           %key = core.call intrinsic.string.format("{}Result", %branch_name)
@@ -1370,6 +2150,12 @@ module @ax.flow version "0.1" {
         }
         core.return %out
       }
+      %each = core.get %step_options_for_guard["each"] default null
+      %listed = core.call intrinsic.is_not_none(%each)
+      core.if %listed {
+        %each_out = core.call @flow_execute_each(%flow, %step, %client, %state, %options)
+        core.return %each_out
+      }
       %program_out = core.call @flow_execute_program_node(%flow, %step, %client, %state, %options)
       core.return %program_out
     }
@@ -1430,6 +2216,8 @@ module @ax.flow version "0.1" {
       core.set %flow["traces"] = %traces
       core.set %flow["chat_log"] = %chat_log
       core.set %flow["usage"] = %usage
+      %events = core.list
+      core.set %flow["events"] = %events
       core.set %flow["_ax_owned_node"] = true
       %report = core.map
       core.try {
@@ -1451,6 +2239,7 @@ module @ax.flow version "0.1" {
       %traces = core.get %flow["traces"]
       %chat_log = core.get %flow["chat_log"]
       %usage = core.get %flow["usage"]
+      core.set %report["events"] = %events
       core.set %report["traces"] = %traces
       core.set %report["chat_log"] = %chat_log
       core.set %report["usage"] = %usage
@@ -1550,10 +2339,7 @@ module @ax.flow version "0.1" {
               core.for %entry in %worker_log {
                 core.append %chat_log, %entry
               }
-              %worker_usage = core.get %report["usage"] default %empty_map
-              %usage = core.get %flow["usage"] default %empty_map
-              %merged_usage = core.call intrinsic.map.merge(%usage, %worker_usage)
-              core.set %flow["usage"] = %merged_usage
+              core.call @flow_merge_worker(%flow, %options, %report)
               %failure = core.get %report["error"] default null
               %failed = core.call intrinsic.is_not_none(%failure)
               core.if %failed {
@@ -1603,32 +2389,45 @@ module @ax.flow version "0.1" {
       // As in TS, the flow reads its cache before it runs; a host that read
       // it before opening the flow's telemetry passes that lookup.
       %opts = core.call intrinsic.map.merge(%empty_map, %opts)
-      %cache_fn = core.call intrinsic.none()
-      %flow_cache_key = core.let ""
-      %host_lookup = core.get %opts["_ax_flow_cache_lookup"] default null
-      %looked_up = core.call intrinsic.is_not_none(%host_lookup)
-      core.if %looked_up {
-        %cache_fn = core.get %host_lookup["fn"]
-        %flow_cache_key = core.get %host_lookup["key"] default ""
-      } else {
-        %cache_read = core.call @flow_cache_lookup_impl(%flow, %values, %opts)
-        %cache_hit = core.get %cache_read["hit"] default false
-        core.if %cache_hit {
-          %cached_value = core.get %cache_read["value"]
-          core.return %cached_value
+      %lookup = core.get %opts["_ax_flow_cache_lookup"] default null
+      %missing = core.call intrinsic.is_none(%lookup)
+      core.if %missing {
+        %lookup = core.call @flow_cache_lookup_impl(%flow, %values, %opts)
+        %hit = core.get %lookup["hit"]
+        core.if %hit {
+          %cached = core.get %lookup["value"]
+          core.return %cached
         }
-        %cache_fn = core.get %cache_read["fn"]
-        %flow_cache_key = core.get %cache_read["key"] default ""
       }
       core.call intrinsic.map.delete(%opts, "_ax_flow_cache_lookup")
-      %fresh_traces = core.list
-      %fresh_chat_log = core.list
-      %fresh_usage = core.map
-      %fresh_node_turns = core.map
-      core.set %flow["node_turns"] = %fresh_node_turns
-      core.set %flow["traces"] = %fresh_traces
-      core.set %flow["chat_log"] = %fresh_chat_log
-      core.set %flow["usage"] = %fresh_usage
+      %run = core.get %lookup["run"]
+      %callbacks = core.map
+      %observer = core.get %opts["onProgress"] default null
+      core.set %callbacks["onProgress"] = %observer
+      core.set %run["_callbacks"] = %callbacks
+      %inputs = core.get %lookup["inputs"]
+      %output = core.map
+      core.try {
+        %output = core.call @flow_run_steps(%run, %client, %inputs, %opts, %lookup)
+      } catch %error {
+        %status = core.call @flow_failure_status(%error)
+        core.call @flow_publish(%flow, %run, %opts, %status)
+        core.raise %error
+      }
+      core.call @flow_publish(%flow, %run, %opts, "completed")
+      core.return %output
+    }
+  }
+
+  op ax.flow.semantic @flow_run_steps {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(flow:json, client:json, values:json, opts:json, lookup:json) -> json throws"
+    body @entry(%flow: json, %client: json, %values: json, %opts: json, %lookup: json) {
+      %empty_map = core.map
+      %cache_fn = core.get %lookup["fn"]
+      %flow_cache_key = core.get %lookup["key"] default ""
       %state = core.call intrinsic.map.merge(%empty_map, %values)
       %traces = core.get %flow["traces"]
       %program_id = core.get %flow["program_id"] default "root.flow"
@@ -1637,7 +2436,16 @@ module @ax.flow version "0.1" {
       core.append %traces, %begin
       %state = core.call @flow_execute_steps(%flow, %client, %state, %opts)
       %returns = core.get %flow["returns"] default %empty_map
-      %output = core.call @flow_project_returns(%state, %returns)
+      %terminal = core.get %flow["terminal"] default ""
+      %identity = core.call intrinsic.truthy(%terminal)
+      %output = core.map
+      core.if %identity {
+        %result_key = core.call intrinsic.string.format("{}Result", %terminal)
+        %output = core.get %state[%result_key]
+      } else {
+        %output = core.call @flow_project_returns(%state, %returns)
+      }
+      %output = core.call @flow_public_values(%flow, %output, "output")
       core.call @flow_cache_store_impl(%cache_fn, %flow_cache_key, %output)
       %done_payload = core.map
       core.set %done_payload["cache_key"] = %cache_key
@@ -2464,6 +3272,9 @@ module @ax.flow version "0.1" {
       %program = core.get %info["program"] default null
       %kind = core.get %info["kind"] default "execute"
       %options = core.map
+      %carry = core.get %info["carryPaths"] default null
+      %bound = core.call intrinsic.truthy(%carry)
+      core.if %bound { core.set %options["_carry"] = %carry }
       %reads = core.get %info["reads"]
       %resolved_reads = core.list
       core.for %read in %reads {
@@ -2516,6 +3327,51 @@ module @ax.flow version "0.1" {
         }
       }
       core.return %max
+    }
+  }
+
+  op ax.flow.semantic @flow_carry_path {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/mermaid.ts"
+    type signature = "(id:json, field:json, path:json, producers:json, back_edges:json, forward_edges:json) -> json throws"
+    body @entry(%id: json, %field: json, %path: json, %producers: json, %back_edges: json, %forward_edges: json) {
+      %name = core.get %field["name"]
+      %optional = core.get %field["isOptional"] default false
+      %parts = core.call intrinsic.string.split(%path, ".")
+      %producer = core.call intrinsic.list.get(%parts, 0, "")
+      %output = core.call intrinsic.list.get(%parts, 1, "")
+      %count = core.call intrinsic.len(%parts)
+      %pair = core.call intrinsic.eq(%count, 2)
+      %empty = core.list
+      %owners = core.get %producers[%output] default %empty
+      %known = core.call intrinsic.contains(%owners, %producer)
+      %valid = core.call intrinsic.and(%optional, %pair)
+      %valid = core.call intrinsic.and(%valid, %known)
+      core.if %valid {
+        core.for %edge in %back_edges {
+          %target = core.get %edge["to"]
+          %head = core.call intrinsic.eq(%target, %id)
+          core.if %head {
+            %tail = core.get %edge["from"]
+            %after = core.call @flow_mermaid_reachable(%id, %producer, %forward_edges)
+            %before = core.call @flow_mermaid_reachable(%producer, %tail, %forward_edges)
+            %from_head = core.call intrinsic.eq(%id, %producer)
+            %from_tail = core.call intrinsic.eq(%producer, %tail)
+            %after = core.call intrinsic.or(%after, %from_head)
+            %before = core.call intrinsic.or(%before, %from_tail)
+            %inside = core.call intrinsic.and(%after, %before)
+            core.if %inside {
+              %resolved = core.call intrinsic.string.format("{}Result.{}", %producer, %output)
+              core.return %resolved
+            }
+          }
+        }
+      }
+      %message = core.call intrinsic.string.format("Invalid loop binding {} for {}.{}", %path, %id, %name)
+      %error = core.call intrinsic.error.runtime(%message)
+      core.raise %error
     }
   }
 
@@ -2692,6 +3548,8 @@ module @ax.flow version "0.1" {
         }
       }
 
+      %carry_default = core.get %opts["carry"] default %empty_map
+      %carry = core.get %bindings["carry"] default %carry_default
       %natural_inputs = core.map
       core.for %id in %compile_order {
         %info = core.get %infos[%id]
@@ -2699,9 +3557,19 @@ module @ax.flow version "0.1" {
         %has_signature = core.call intrinsic.is_not_none(%signature)
         core.if %has_signature {
           %inputs = core.get %info["inputs"] default %empty_list
+          %mapping = core.get %carry[%id] default %empty_map
+          %paths = core.map
+          core.set %info["carryPaths"] = %paths
           %reads = core.list
           core.for %field in %inputs {
             %field_name = core.get %field["name"] default ""
+            %path = core.get %mapping[%field_name] default null
+            %bound = core.call intrinsic.is_not_none(%path)
+            core.if %bound {
+              %resolved = core.call @flow_carry_path(%id, %field, %path, %producers, %back_edges, %forward_edges)
+              core.set %paths[%field_name] = %resolved
+              core.continue
+            }
             %all_producers = core.get %producers[%field_name] default %empty_list
             %upstream = core.list
             core.for %producer in %all_producers {

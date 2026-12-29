@@ -2329,6 +2329,10 @@ Value Core::program_apply_components(Value program, Value component_map) {
   if (stage_ptr) stage_ptr->apply_optimized_components(std::move(component_map));
   return Value::object();
 }
+Value Core::flow_now_ms() {
+  return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count()));
+}
 Value Core::flow_program_revision(Value program) {
   auto* stage = registered_stage(str(get_key(program, "__agent_stage_id")));
   if (auto* gen = dynamic_cast<AxGen*>(stage)) return _gen_cache_revision(gen->value());
@@ -58521,6 +58525,372 @@ Value Core::_flow_decision_options(Value program, Value state, Value node, Value
   return runtime;
 }
 
+Value Core::_flow_policy_record(Value version, Value decide, Value id, Value input) {
+  axir_coverage_mark("_flow_policy_record");
+  Value text = Core::json_stringify(input);
+  Value snapshot = Core::json_parse(text);
+  Value copy = Core::json_parse(text);
+  Value route = Core::object_call_method(decide, Value("call"), copy);
+  Value label = Core::type_is(route, Value("string"));
+  if (Core::truthy(label)) {
+    // empty
+  }
+  if (!Core::truthy(label)) {
+    Value err = Core::runtime_error(Value("Expected a synchronous route label"));
+    Core::raise_error(err);
+  }
+  Value record = Value::object();
+  Core::set(record, Value("id"), id);
+  Core::set(record, Value("version"), version);
+  Core::set(record, Value("input"), snapshot);
+  Core::set(record, Value("route"), route);
+  return record;
+}
+
+Value Core::_flow_policy_replay(Value version, Value decide, Value records) {
+  axir_coverage_mark("_flow_policy_replay");
+  Value cases = Value::array();
+  Value changed = Value::array();
+  Value covered = Value(0);
+  for (auto record : Core::iter(records)) {
+    Value id = Core::get(record, Value("id"), Value());
+    Value input = Core::get(record, Value("input"), Value());
+    Value previous = Core::get(record, Value("route"), Value());
+    Value next = Core::_flow_policy_record(version, decide, id, input);
+    Value route = Core::get(next, Value("route"), Value());
+    Value different = Core::ne(previous, route);
+    Value row = Value::object();
+    Core::set(row, Value("id"), id);
+    Core::set(row, Value("previous"), previous);
+    Core::set(row, Value("route"), route);
+    Core::set(row, Value("changed"), different);
+    if (Core::truthy(different)) {
+      Core::append(changed, id);
+      Core::set(row, Value("outcome"), Value("unknown"));
+    }
+    if (!Core::truthy(different)) {
+      covered = Core::add(covered, Value(1));
+      Core::set(row, Value("outcome"), Value("observed"));
+    }
+    Core::append(cases, row);
+  }
+  Value total = Core::len(cases);
+  Value report = Value::object();
+  Core::set(report, Value("version"), version);
+  Core::set(report, Value("cases"), cases);
+  Core::set(report, Value("changed"), changed);
+  Core::set(report, Value("covered"), covered);
+  Core::set(report, Value("total"), total);
+  return report;
+}
+
+Value Core::_flow_public_values(Value flow, Value values, Value side) {
+  axir_coverage_mark("_flow_public_values");
+  Value signature = Core::get(flow, Value("signature"), Value());
+  Value absent = Core::is_none(signature);
+  if (Core::truthy(absent)) {
+    return values;
+  }
+  Value key = Core::string_format(Value("{}_fields"), side);
+  Value fields = Core::get(signature, key, Value());
+  Value public_values = Core::_flow_public_fields(fields, values, side);
+  return public_values;
+}
+
+Value Core::_flow_public_fields(Value fields, Value values, Value side) {
+  axir_coverage_mark("_flow_public_fields");
+  Value object = Core::type_is(values, Value("object"));
+  if (Core::truthy(object)) {
+    // empty
+  }
+  if (!Core::truthy(object)) {
+    Value message = Core::string_format(Value("Expected flow {} to be an object"), side);
+    Value err = Core::validation_error(message);
+    Core::raise_error(err);
+  }
+  Value projected_fields = Value::object();
+  for (auto field : Core::iter(fields)) {
+    Value internal = Core::get(field, Value("is_internal"), Value(false));
+    if (Core::truthy(internal)) {
+      continue;
+    }
+    Value name = Core::get(field, Value("name"), Value());
+    Value value = Core::get(values, name, Value());
+    Value missing = Core::is_none(value);
+    if (Core::truthy(missing)) {
+      Value optional = Core::get(field, Value("is_optional"), Value(false));
+      Value provided = Core::map_contains(values, name);
+      Value omitted = Core::not_(provided);
+      Value skip = Core::and_(optional, omitted);
+      if (Core::truthy(skip)) {
+        continue;
+      }
+      Value message = Core::string_format(Value("Missing flow {} field '{}'"), side, name);
+      Value error = Core::validation_error(message);
+      Core::raise_error(error);
+    }
+    Core::_validate_value_impl(field, value, name);
+    Value typ = Core::get(field, Value("type"), Value());
+    Value many = Core::get(typ, Value("is_array"), Value(false));
+    if (Core::truthy(many)) {
+      Value items = Value::array();
+      for (auto item : Core::iter(value)) {
+        Value clean = Core::_flow_public_item(typ, item, side, name);
+        Core::append(items, clean);
+      }
+      value = items;
+    }
+    if (!Core::truthy(many)) {
+      value = Core::_flow_public_item(typ, value, side, name);
+    }
+    Core::set(projected_fields, name, value);
+  }
+  return projected_fields;
+}
+
+Value Core::_flow_public_item(Value typ, Value value, Value side, Value name) {
+  axir_coverage_mark("_flow_public_item");
+  Value children = Core::get(typ, Value("fields"), Value());
+  Value nested = Core::truthy_value(children);
+  if (Core::truthy(nested)) {
+    Value fields = Core::_validate_keyed_fields_impl(children);
+    Value projected = Core::_flow_public_fields(fields, value, side);
+    return projected;
+  }
+  Value evidence = Core::get(typ, Value("evidence"), Value());
+  Value rich = Core::is_not_none(evidence);
+  if (Core::truthy(rich)) {
+    Value policy = Core::get(evidence, Value("onRefusal"), Value(""));
+    Value allow = Core::eq(policy, Value("return"));
+    Value status = Core::get(value, Value("status"), Value(""));
+    Value refused = Core::eq(status, Value("refused"));
+    Value allowed = Core::and_(allow, refused);
+    if (Core::truthy(allowed)) {
+      return value;
+    }
+    Value kind = Core::get(typ, Value("name"), Value());
+    Value selected = Core::get(value, Value("value"), Value());
+    Value is_boolean = Core::eq(kind, Value("boolean"));
+    Value category = Core::eq(kind, Value("class"));
+    Value valid = Value(true);
+    if (Core::truthy(is_boolean)) {
+      Value score = Core::get(value, Value("probability"), Value());
+      Value probability = Core::_evidence_probability_impl(score, name);
+      Value cutoff = Core::get(evidence, Value("threshold"), Value(0.5));
+      Value expected = Core::gte(probability, cutoff);
+      valid = Core::eq(expected, selected);
+    }
+    if (Core::truthy(category)) {
+      Value labels = Core::get(typ, Value("options"), Value());
+      valid = Core::contains(labels, selected);
+    }
+    if (Core::truthy(valid)) {
+      // empty
+    }
+    if (!Core::truthy(valid)) {
+      Value message = Core::string_format(Value("Invalid {} evidence for {}"), kind, name);
+      Value error = Core::validation_error(message);
+      Core::raise_error(error);
+    }
+  }
+  return value;
+}
+
+Value Core::_flow_set_returns_node(Value flow, Value name) {
+  axir_coverage_mark("_flow_set_returns_node");
+  Value steps = Core::get(flow, Value("steps"), Value());
+  Value size = Core::len(steps);
+  Value index = Core::add(size, Value(-1));
+  Value last = Core::list_get(steps, index, Value());
+  Value node = Core::get(last, Value("name"), Value(""));
+  Value kind = Core::get(last, Value("kind"), Value(""));
+  Value program = Core::get(last, Value("program"), Value());
+  Value text = Core::program_signature(program);
+  Value generator = Core::truthy_value(text);
+  Value matches = Core::eq(node, name);
+  Value execute = Core::eq(kind, Value("execute"));
+  Value valid = Core::and_(matches, execute);
+  valid = Core::and_(valid, generator);
+  Value settings = Core::get(last, Value("options"), Value());
+  Value each = Core::get(settings, Value("each"), Value());
+  Value single = Core::is_none(each);
+  valid = Core::and_(valid, single);
+  if (Core::truthy(valid)) {
+    // empty
+  }
+  if (!Core::truthy(valid)) {
+    Value err = Core::runtime_error(Value("returnsNode requires an immediately preceding generator execution"));
+    Core::raise_error(err);
+  }
+  Value contract = Core::get(flow, Value("signature"), Value());
+  Value explicit_ = Core::is_not_none(contract);
+  Value identity = Value(true);
+  if (Core::truthy(explicit_)) {
+    Value signature = Core::parse_signature(text);
+    Value outputs = Core::_signature_output_fields(signature);
+    Value declared = Core::_signature_output_fields(contract);
+    Value left = Core::json_stable_stringify(outputs);
+    Value right = Core::json_stable_stringify(declared);
+    identity = Core::eq(left, right);
+  }
+  Core::set(flow, Value("streamIdentity"), identity);
+  Core::set(last, Value("isBarrier"), Value(true));
+  Core::set(flow, Value("terminal"), name);
+  return flow;
+}
+
+Value Core::_flow_elapsed(Value start) {
+  axir_coverage_mark("_flow_elapsed");
+  Value now = Core::flow_now_ms();
+  Value negative = Core::mul(start, Value(-1));
+  Value elapsed = Core::add(now, negative);
+  return elapsed;
+}
+
+Value Core::_flow_new_run(Value flow) {
+  axir_coverage_mark("_flow_new_run");
+  Value empty = Value::object();
+  Value run = Core::map_merge(flow, empty);
+  Value start = Core::flow_now_ms();
+  Value nonce = Core::math_random();
+  Value id = Core::string_format(Value("flow-{}-{}"), start, nonce);
+  Core::map_delete(run, Value("completed_state"));
+  Core::set(run, Value("runId"), id);
+  Core::set(run, Value("started"), start);
+  Value events = Value::array();
+  Value traces = Value::array();
+  Value log = Value::array();
+  Value usage = Value::object();
+  Value turns = Value::object();
+  Core::set(run, Value("events"), events);
+  Core::set(run, Value("traces"), traces);
+  Core::set(run, Value("chat_log"), log);
+  Core::set(run, Value("usage"), usage);
+  Core::set(run, Value("node_turns"), turns);
+  return run;
+}
+
+Value Core::_flow_notify(Value options, Value key, Value data) {
+  axir_coverage_mark("_flow_notify");
+  Value fn = Core::get(options, key, Value());
+  Value present = Core::is_not_none(fn);
+  if (Core::truthy(present)) {
+    Value text = Core::json_stringify(data);
+    Value copy = Core::json_parse(text);
+    Core::object_call_method(fn, Value("call"), copy);
+  }
+  return data;
+}
+
+Value Core::_flow_progress(Value run, Value options, Value event) {
+  axir_coverage_mark("_flow_progress");
+  Value events = Core::get(run, Value("events"), Value());
+  Value collect = Core::is_not_none(events);
+  if (Core::truthy(collect)) {
+    Core::append(events, event);
+  }
+  Value worker = Core::get(run, Value("_ax_owned_node"), Value(false));
+  if (Core::truthy(worker)) {
+    // empty
+  }
+  if (!Core::truthy(worker)) {
+    Core::_flow_notify(options, Value("onProgress"), event);
+  }
+  return event;
+}
+
+Value Core::_flow_append_usage(Value usage, Value name, Value rows) {
+  axir_coverage_mark("_flow_append_usage");
+  Value empty = Value::array();
+  Value prior = Core::get(usage, name, empty);
+  Value list = Core::type_is(rows, Value("list"));
+  if (Core::truthy(list)) {
+    for (auto row : Core::iter(rows)) {
+      Core::append(prior, row);
+    }
+    Core::set(usage, name, prior);
+  }
+  if (!Core::truthy(list)) {
+    Core::set(usage, name, rows);
+  }
+  return usage;
+}
+
+Value Core::_flow_merge_worker(Value flow, Value options, Value report) {
+  axir_coverage_mark("_flow_merge_worker");
+  Value empty = Value::array();
+  Value events = Core::get(report, Value("events"), empty);
+  for (auto event : Core::iter(events)) {
+    Core::_flow_progress(flow, options, event);
+  }
+  Value usage = Core::get(flow, Value("usage"), Value());
+  Value worker_usage = Core::get(report, Value("usage"), Value());
+  Value names = Core::map_keys(worker_usage);
+  for (auto name : Core::iter(names)) {
+    Value rows = Core::get(worker_usage, name, Value());
+    Core::_flow_append_usage(usage, name, rows);
+  }
+  return flow;
+}
+
+Value Core::_flow_collect_usage(Value usage, Value rows) {
+  axir_coverage_mark("_flow_collect_usage");
+  Value groups = Core::map_values(usage);
+  for (auto group : Core::iter(groups)) {
+    Value list = Core::type_is(group, Value("list"));
+    if (Core::truthy(list)) {
+      for (auto row : Core::iter(group)) {
+        Core::append(rows, row);
+      }
+    }
+    Value nested = Core::type_is(group, Value("object"));
+    if (Core::truthy(nested)) {
+      Core::_flow_collect_usage(group, rows);
+    }
+  }
+  return rows;
+}
+
+Value Core::_flow_publish(Value flow, Value run, Value options, Value status) {
+  axir_coverage_mark("_flow_publish");
+  Value report = Value::object();
+  Value start = Core::get(run, Value("started"), Value());
+  Value elapsed = Core::_flow_elapsed(start);
+  Value id = Core::get(run, Value("runId"), Value());
+  Value events = Core::get(run, Value("events"), Value());
+  Value traces = Core::get(run, Value("traces"), Value());
+  Value log = Core::get(run, Value("chat_log"), Value());
+  Value usage = Core::get(run, Value("usage"), Value());
+  Value rows = Value::array();
+  Core::_flow_collect_usage(usage, rows);
+  Core::set(report, Value("runId"), id);
+  Core::set(report, Value("durationMs"), elapsed);
+  Core::set(report, Value("status"), status);
+  Core::set(report, Value("events"), events);
+  Core::set(report, Value("usage"), rows);
+  Core::set(flow, Value("usage"), usage);
+  Core::set(flow, Value("traces"), traces);
+  Core::set(flow, Value("chat_log"), log);
+  Value completed = Core::get(run, Value("completed_state"), Value());
+  Core::set(flow, Value("completed_state"), completed);
+  Core::set(flow, Value("lastRun"), report);
+  Core::_flow_notify(options, Value("onRun"), report);
+  return report;
+}
+
+Value Core::_flow_failure_status(Value error) {
+  axir_coverage_mark("_flow_failure_status");
+  Value message = Core::exception_message(error);
+  Value lower = Core::string_lower(message);
+  Value abort = Core::contains(lower, Value("abort"));
+  Value cancel = Core::contains(lower, Value("cancel"));
+  Value stopped = Core::or_(abort, cancel);
+  if (Core::truthy(stopped)) {
+    return Value("aborted");
+  }
+  return Value("failed");
+}
+
 Value Core::_flow_factory(Value options) {
   axir_coverage_mark("_flow_factory");
   Value empty_map = Value::object();
@@ -58540,6 +58910,12 @@ Value Core::_flow_factory(Value options) {
   Core::set(state, Value("program_kind"), Value("axflow"));
   Core::set(state, Value("program_id"), id);
   Core::set(state, Value("options"), opts);
+  Value text = Core::get(opts, Value("signature"), Value(""));
+  Value explicit_ = Core::truthy_value(text);
+  if (Core::truthy(explicit_)) {
+    Value signature = Core::parse_signature(text);
+    Core::set(state, Value("signature"), signature);
+  }
   Core::set(state, Value("steps"), steps);
   Core::set(state, Value("returns"), empty_map);
   Core::set(state, Value("demos"), demos);
@@ -58612,6 +58988,26 @@ Value Core::_flow_step(Value kind, Value name, Value program, Value options) {
   Value barrier_from_snake = Core::get(opts, Value("is_barrier"), default_barrier);
   Value barrier_from_camel = Core::get(opts, Value("isBarrier"), barrier_from_snake);
   Value barrier = Core::get(opts, Value("barrier"), barrier_from_camel);
+  Value fields = Core::get(opts, Value("fields"), Value());
+  Value wired = Core::is_not_none(fields);
+  if (Core::truthy(wired)) {
+    reads = Value::array();
+    Value sources = Core::map_values(fields);
+    for (auto source : Core::iter(sources)) {
+      Value parts = Core::string_split(source, Value("."));
+      Value first = Core::list_get(parts, Value(0), Value(""));
+      Core::append(reads, first);
+    }
+  }
+  Value each = Core::get(opts, Value("each"), Value());
+  Value listed = Core::is_not_none(each);
+  if (Core::truthy(listed)) {
+    barrier = Value(true);
+    reads = Value::array();
+    Value items = Core::get(each, Value("items"), Value());
+    Core::append(reads, items);
+    writes = writes_default;
+  }
   Core::set(step, Value("reads"), reads);
   Core::set(step, Value("writes"), writes);
   Core::set(step, Value("isBarrier"), barrier);
@@ -58631,6 +59027,7 @@ Value Core::_flow_add_step(Value flow, Value step) {
       Core::raise_error(err);
     }
   }
+  Core::map_delete(flow, Value("terminal"));
   Core::append(steps, step);
   Core::set(flow, Value("steps"), steps);
   return flow;
@@ -58644,6 +59041,7 @@ Value Core::_flow_set_returns(Value flow, Value returns) {
   if (Core::truthy(missing)) {
     spec = empty_map;
   }
+  Core::map_delete(flow, Value("terminal"));
   Core::set(flow, Value("returns"), spec);
   return flow;
 }
@@ -58866,6 +59264,11 @@ Value Core::_flow_cache_revision(Value flow) {
   Core::set(revision, Value("plan"), plan);
   Core::set(revision, Value("nodes"), revisions);
   Core::set(revision, Value("returns"), returns);
+  Value terminal = Core::get(flow, Value("terminal"), Value());
+  Value has_terminal = Core::is_not_none(terminal);
+  if (Core::truthy(has_terminal)) {
+    Core::set(revision, Value("terminal"), terminal);
+  }
   return revision;
 }
 
@@ -58891,6 +59294,40 @@ Value Core::_flow_cache_lookup_impl(Value flow, Value values, Value options) {
   if (Core::truthy(opts_missing)) {
     opts = empty_map;
   }
+  Value run = Core::_flow_new_run(flow);
+  Value lookup = Value::object();
+  try {
+    Value inputs = Core::_flow_public_values(flow, values, Value("input"));
+    lookup = Core::_flow_read_cache(flow, inputs, opts);
+    Core::set(lookup, Value("inputs"), inputs);
+    Value hit = Core::get(lookup, Value("hit"), Value());
+    if (Core::truthy(hit)) {
+      Value cached = Core::get(lookup, Value("value"), Value());
+      Value output = Core::_flow_public_values(flow, cached, Value("output"));
+      Core::set(lookup, Value("value"), output);
+      Value event = Value::object();
+      Value root = Core::get(opts, Value("execution_path"), Value("root"));
+      root = Core::get(opts, Value("executionPath"), root);
+      Core::set(event, Value("path"), root);
+      Core::set(event, Value("status"), Value("cached"));
+      Core::set(event, Value("tokens"), Value(0));
+      Core::_flow_progress(run, opts, event);
+    }
+  } catch (const std::exception& e) {
+    Value error = Core::exception_value(e);
+    Core::_flow_publish(flow, run, opts, Value("failed"));
+    Core::raise_error(error);
+  }
+  Value cached_hit = Core::get(lookup, Value("hit"), Value());
+  if (Core::truthy(cached_hit)) {
+    Core::_flow_publish(flow, run, opts, Value("cached"));
+  }
+  Core::set(lookup, Value("run"), run);
+  return lookup;
+}
+
+Value Core::_flow_read_cache(Value flow, Value values, Value opts) {
+  axir_coverage_mark("_flow_read_cache");
   Value none = Core::none();
   Value lookup = Value::object();
   Core::set(lookup, Value("fn"), none);
@@ -59066,7 +59503,7 @@ Value Core::_flow_record_child_usage(Value flow, Value node, Value program) {
   Value child_usage = Core::agent_stage_usage(program);
   Value has_usage = Core::truthy_value(child_usage);
   if (Core::truthy(has_usage)) {
-    Core::set(usage, node, child_usage);
+    Core::_flow_append_usage(usage, node, child_usage);
   }
   Core::set(flow, Value("usage"), usage);
   return usage;
@@ -59088,6 +59525,181 @@ Value Core::_flow_record_child_traces(Value flow, Value node, Value program) {
   return traces;
 }
 
+Value Core::_flow_bindings(Value step, Value state) {
+  axir_coverage_mark("_flow_bindings");
+  Value options = Core::get(step, Value("options"), Value());
+  Value inputs = Core::get(options, Value("_itemInput"), state);
+  Value fields = Core::get(options, Value("fields"), Value());
+  Value bound = Core::is_not_none(fields);
+  if (Core::truthy(bound)) {
+    inputs = Core::_flow_project_returns(state, fields);
+  }
+  Value carry = Core::get(options, Value("_carry"), Value());
+  Value revision = Core::is_not_none(carry);
+  if (Core::truthy(revision)) {
+    Value empty = Value::object();
+    inputs = Core::map_merge(state, empty);
+    Value keys = Core::map_keys(carry);
+    for (auto key : Core::iter(keys)) {
+      Value path = Core::get(carry, key, Value());
+      Value value = Core::_flow_get_path(state, path);
+      Value missing = Core::is_none(value);
+      if (Core::truthy(missing)) {
+        Core::map_delete(inputs, key);
+      }
+      if (!Core::truthy(missing)) {
+        Core::set(inputs, key, value);
+      }
+    }
+  }
+  return inputs;
+}
+
+Value Core::_flow_execute_each(Value flow, Value step, Value client, Value state, Value options) {
+  axir_coverage_mark("_flow_execute_each");
+  Value name = Core::get(step, Value("name"), Value());
+  Value config = Core::get(step, Value("options"), Value());
+  Value spec = Core::get(config, Value("each"), Value());
+  Value limit = Core::get(spec, Value("concurrency"), Value(4));
+  Value number = Core::type_is(limit, Value("number"));
+  Value valid = Value(false);
+  if (Core::truthy(number)) {
+    Value whole = Core::math_floor(limit);
+    Value integer = Core::eq(whole, limit);
+    Value positive = Core::gte(whole, Value(1));
+    valid = Core::and_(integer, positive);
+  }
+  if (Core::truthy(valid)) {
+    // empty
+  }
+  if (!Core::truthy(valid)) {
+    Value err = Core::runtime_error(Value("Expected positive integer concurrency"));
+    Core::raise_error(err);
+  }
+  Value source = Core::get(spec, Value("items"), Value());
+  Value items = Core::_flow_get_path(state, source);
+  Value list = Core::type_is(items, Value("list"));
+  if (Core::truthy(list)) {
+    // empty
+  }
+  if (!Core::truthy(list)) {
+    Value err = Core::runtime_error(Value("executeEach expected a list"));
+    Core::raise_error(err);
+  }
+  Value id_path = Core::get(spec, Value("id"), Value());
+  Value fields = Core::get(spec, Value("input"), Value());
+  Value seen = Value::object();
+  Value jobs = Value::array();
+  Value turns = Core::get(flow, Value("node_turns"), Value());
+  Value next = Core::get(turns, name, Value(0));
+  Value empty = Value::object();
+  for (auto item : Core::iter(items)) {
+    Value context = Value::object();
+    Core::set(context, Value("item"), item);
+    Core::set(context, Value("state"), state);
+    Value id = Core::_flow_get_path(context, id_path);
+    Value label = Core::type_is(id, Value("string"));
+    Value nonempty = Core::truthy_value(id);
+    Value usable = Core::and_(label, nonempty);
+    if (Core::truthy(usable)) {
+      Value duplicate = Core::map_contains(seen, id);
+      usable = Core::not_(duplicate);
+    }
+    if (Core::truthy(usable)) {
+      // empty
+    }
+    if (!Core::truthy(usable)) {
+      Value err = Core::runtime_error(Value("executeEach requires unique non-empty string IDs"));
+      Core::raise_error(err);
+    }
+    Core::set(seen, id, Value(true));
+    Value inputs = Core::_flow_project_returns(context, fields);
+    Value child = Core::map_merge(step, empty);
+    Value opts = Core::map_merge(config, empty);
+    Core::map_delete(opts, Value("each"));
+    Core::set(opts, Value("_itemInput"), inputs);
+    Core::set(opts, Value("_itemId"), id);
+    Core::set(opts, Value("_itemTurn"), next);
+    next = Core::add(next, Value(1));
+    Core::set(child, Value("options"), opts);
+    Core::append(jobs, child);
+  }
+  Core::set(turns, name, next);
+  Value remaining = Core::len(jobs);
+  Value batch = Value::array();
+  Value rows = Value::array();
+  for (auto job : Core::iter(jobs)) {
+    Core::append(batch, job);
+    remaining = Core::add(remaining, Value(-1));
+    Value size = Core::len(batch);
+    Value full = Core::gte(size, limit);
+    Value last = Core::eq(remaining, Value(0));
+    Value flush = Core::or_(full, last);
+    if (Core::truthy(flush)) {
+      Value group = Value::object();
+      Core::set(group, Value("steps"), batch);
+      Value parallel = Core::_flow_step(Value("parallel"), name, Value(), group);
+      Value result = Core::_flow_execute_step(flow, parallel, empty, client, state, options);
+      Value outputs = Core::get(result, Value("_parallelResults"), Value());
+      Value index = Value(0);
+      for (auto member : Core::iter(batch)) {
+        Value settings = Core::get(member, Value("options"), Value());
+        Value item_id = Core::get(settings, Value("_itemId"), Value());
+        Value output = Core::list_get(outputs, index, Value());
+        Value row = Value::object();
+        Core::set(row, Value("id"), item_id);
+        Core::set(row, Value("output"), output);
+        Core::append(rows, row);
+        index = Core::add(index, Value(1));
+      }
+      batch = Value::array();
+      Core::_flow_check_abort(options, name);
+    }
+  }
+  Value out = Core::map_merge(state, empty);
+  Value key = Core::string_format(Value("{}Result"), name);
+  Core::set(out, key, rows);
+  return out;
+}
+
+Value Core::_flow_event(Value options, Value name, Value status) {
+  axir_coverage_mark("_flow_event");
+  Value parent = Core::get(options, Value("execution_path"), Value("root"));
+  parent = Core::get(options, Value("executionPath"), parent);
+  Value path = Core::string_format(Value("{}/{}"), parent, name);
+  Value event = Value::object();
+  Core::set(event, Value("path"), path);
+  Core::set(event, Value("status"), status);
+  return event;
+}
+
+Value Core::_flow_complete_event(Value event, Value program) {
+  axir_coverage_mark("_flow_complete_event");
+  Value rows = Core::agent_stage_usage(program);
+  Value nested = Core::type_is(rows, Value("object"));
+  if (Core::truthy(nested)) {
+    Value flat = Value::array();
+    rows = Core::_flow_collect_usage(rows, flat);
+  }
+  Value list = Core::type_is(rows, Value("list"));
+  if (Core::truthy(list)) {
+    Value total = Value(0);
+    for (auto row : Core::iter(rows)) {
+      Value tokens = Core::get(row, Value("tokens"), row);
+      Value count = Core::get(tokens, Value("total_tokens"), Value(0));
+      count = Core::get(tokens, Value("totalTokens"), count);
+      total = Core::add(total, count);
+      Value model = Core::get(row, Value("model"), Value(""));
+      Value named = Core::truthy_value(model);
+      if (Core::truthy(named)) {
+        Core::set(event, Value("model"), model);
+      }
+    }
+    Core::set(event, Value("tokens"), total);
+  }
+  return event;
+}
+
 Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Value state, Value options) {
   axir_coverage_mark("_flow_prepare_program_node");
   Value empty_map = Value::object();
@@ -59106,13 +59718,21 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   Value policy = Core::_flow_decision_policy(flow, options);
   Value route_parent_snake = Core::get(runtime_base, Value("execution_path"), Value("root"));
   Value route_parent = Core::get(runtime_base, Value("executionPath"), route_parent_snake);
+  Value base_path = Core::string_format(Value("{}/{}"), route_parent, name);
+  Value item_id = Core::get(step_options, Value("_itemId"), Value());
+  Value item = Core::is_not_none(item_id);
+  if (Core::truthy(item)) {
+    route_parent = Core::string_format(Value("{}/items/{}"), route_parent, item_id);
+  }
   Value route_key = Core::string_format(Value("{}/{}"), route_parent, name);
   Value model_map_snake = Core::get(options, Value("node_models"), empty_map);
   Value model_map = Core::get(options, Value("nodeModels"), model_map_snake);
-  Value choice = Core::get(model_map, route_key, Value());
+  Value assignment = Core::get(model_map, base_path, Value());
+  Value choice = Core::get(model_map, route_key, assignment);
   Value decision_map_snake = Core::get(options, Value("node_decision_models"), empty_map);
   Value decision_map = Core::get(options, Value("nodeDecisionModels"), decision_map_snake);
-  Value decision = Core::get(decision_map, route_key, Value());
+  Value default_decision = Core::get(decision_map, base_path, Value());
+  Value decision = Core::get(decision_map, route_key, default_decision);
   Value has_choice = Core::type_is(choice, Value("string"));
   Value has_decision = Core::is_not_none(decision);
   Value routed = Core::or_(has_choice, has_decision);
@@ -59137,7 +59757,8 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
       }
     }
   }
-  runtime_options = Core::_flow_decision_options(program, state, step_options, runtime_options, policy);
+  Value inputs = Core::_flow_bindings(step, state);
+  runtime_options = Core::_flow_decision_options(program, inputs, step_options, runtime_options, policy);
   Core::map_delete(runtime_options, Value("decisionModel"));
   Core::map_delete(runtime_options, Value("decision_model"));
   Core::set(runtime_options, Value("_ax_parent_decision"), policy);
@@ -59170,10 +59791,15 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
     Core::set(flow, Value("node_turns"), node_turns);
   }
   Value turn = Core::get(node_turns, name, Value(0));
-  Value next_turn = Core::add(turn, Value(1));
-  Core::set(node_turns, name, next_turn);
+  if (Core::truthy(item)) {
+    turn = Core::get(step_options, Value("_itemTurn"), turn);
+  }
+  if (!Core::truthy(item)) {
+    Value next_turn = Core::add(turn, Value(1));
+    Core::set(node_turns, name, next_turn);
+  }
   Value identity = Value::object();
-  Core::set(identity, Value("agentId"), Value("root"));
+  Core::set(identity, Value("agentId"), route_parent);
   Core::set(identity, Value("stage"), name);
   Value component_id = Core::string_format(Value("flow.node.{}"), name);
   Core::set(identity, Value("componentId"), component_id);
@@ -59207,6 +59833,46 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   }
   Value prepared = Value::object();
   Core::set(prepared, Value("name"), name);
+  Core::set(prepared, Value("inputs"), inputs);
+  Value progress = Value::object();
+  Core::set(progress, Value("path"), route_key);
+  Core::set(progress, Value("turn"), turn);
+  Core::set(progress, Value("status"), Value("started"));
+  Value route = Value("primary");
+  Value pinned = Core::map_contains(step_options, Value("model"));
+  pinned = Core::or_(pinned, different_service);
+  Value resolved = Core::get(runtime_options, Value("model"), Value(""));
+  Value candidate = Core::eq(resolved, choice);
+  Value selected = Core::and_(has_choice, candidate);
+  if (Core::truthy(selected)) {
+    route = Value("candidate");
+  }
+  Value deciding = Core::truthy_value(policy);
+  if (Core::truthy(deciding)) {
+    route = Value("decision");
+  }
+  if (Core::truthy(pinned)) {
+    route = Value("pinned");
+  }
+  Core::set(progress, Value("route"), route);
+  Core::set(prepared, Value("progress"), progress);
+  Value terminal = Core::get(flow, Value("terminal"), Value(""));
+  Value identity_stream = Core::eq(terminal, name);
+  Value samples = Core::get(options, Value("sampleCount"), Value(1));
+  Value single = Core::eq(samples, Value(1));
+  Value stream_identity = Core::get(flow, Value("streamIdentity"), Value(false));
+  Value stream = Core::and_(identity_stream, single);
+  stream = Core::and_(stream, stream_identity);
+  if (Core::truthy(stream)) {
+    Value sink = Core::get(options, Value("_ax_flow_sink"), Value());
+    Core::set(prepared, Value("sink"), sink);
+  }
+  Core::map_delete(runtime_options, Value("_ax_flow_sink"));
+  Core::map_delete(runtime_options, Value("_itemInput"));
+  Core::map_delete(runtime_options, Value("_itemId"));
+  Core::map_delete(runtime_options, Value("_itemTurn"));
+  Core::map_delete(runtime_options, Value("onProgress"));
+  Core::map_delete(runtime_options, Value("onRun"));
   Core::map_delete(runtime_options, Value("ai"));
   Core::set(prepared, Value("client"), node_client);
   Core::set(prepared, Value("program"), program);
@@ -59246,7 +59912,36 @@ Value Core::_flow_forward_prepared_node(Value flow, Value prepared, Value client
   Value program = Core::get(prepared, Value("program"), Value());
   Value runtime_options = Core::get(prepared, Value("options"), Value());
   Value selected = Core::get(prepared, Value("client"), client);
-  Value result = Core::agent_stage_forward(program, selected, state, runtime_options);
+  Value inputs = Core::get(prepared, Value("inputs"), state);
+  Value event = Core::get(prepared, Value("progress"), Value());
+  Value empty = Value::object();
+  Value callbacks = Core::get(flow, Value("_callbacks"), empty);
+  Value start = Core::flow_now_ms();
+  Core::_flow_progress(flow, callbacks, event);
+  Value end = Core::map_merge(empty, event);
+  Value sink = Core::get(prepared, Value("sink"), Value());
+  Value stream = Core::is_not_none(sink);
+  Value result = Value::object();
+  try {
+    Core::_flow_check_abort(runtime_options, Value("flow-node"));
+    if (Core::truthy(stream)) {
+      result = Core::agent_stage_streaming_forward(program, empty, selected, inputs, runtime_options, sink);
+    }
+    if (!Core::truthy(stream)) {
+      result = Core::agent_stage_forward(program, selected, inputs, runtime_options);
+    }
+  } catch (const std::exception& e) {
+    Value failure = Core::exception_value(e);
+    Value failed_status = Core::_flow_failure_status(failure);
+    Core::set(end, Value("status"), failed_status);
+    Core::_flow_progress(flow, callbacks, end);
+    Core::raise_error(failure);
+  }
+  Value duration = Core::_flow_elapsed(start);
+  Core::set(end, Value("durationMs"), duration);
+  Core::set(end, Value("status"), Value("completed"));
+  Core::_flow_complete_event(end, program);
+  Core::_flow_progress(flow, callbacks, end);
   Value out = Core::_flow_finish_program_node(flow, prepared, result, state);
   return out;
 }
@@ -59267,6 +59962,8 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
     Value guard_matches = Core::_flow_evaluate_data_predicate(guard, state, Value(false));
     Value skip_guarded_step = Core::not_(guard_matches);
     if (Core::truthy(skip_guarded_step)) {
+      Value skipped = Core::_flow_event(options, name, Value("skipped"));
+      Core::_flow_progress(flow, options, skipped);
       return state;
     }
   }
@@ -59304,15 +60001,43 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
     Value default_branches = Value::array();
     Value branches = Core::get(step_options, Value("branches"), default_branches);
     Value current = state;
-    Value matched = Value(false);
+    Value branch_index = Value(0);
+    Value selected_index = Value(-1);
+    Value branch_steps = default_branches;
     for (auto branch : Core::iter(branches)) {
       Value when = Core::get(branch, Value("when"), Value());
       Value matches = Core::eq(when, branch_value);
       if (Core::truthy(matches)) {
-        Value branch_steps = Core::get(branch, Value("steps"), default_branches);
-        current = Core::_flow_execute_nested_steps(flow, client, branch_steps, current, options);
-        matched = Value(true);
+        selected_index = branch_index;
+        branch_steps = Core::get(branch, Value("steps"), default_branches);
+        break;
       }
+      branch_index = Core::add(branch_index, Value(1));
+    }
+    Value selection = Value::object();
+    Value root = Core::get(options, Value("execution_path"), Value("root"));
+    root = Core::get(options, Value("executionPath"), root);
+    Core::set(selection, Value("path"), root);
+    Core::set(selection, Value("status"), Value("branch"));
+    Core::set(selection, Value("branchIndex"), selected_index);
+    Core::_flow_progress(flow, options, selection);
+    Value arm_index = Value(0);
+    for (auto arm : Core::iter(branches)) {
+      Value inactive = Core::ne(arm_index, selected_index);
+      if (Core::truthy(inactive)) {
+        Value inactive_steps = Core::get(arm, Value("steps"), default_branches);
+        for (auto inactive_step : Core::iter(inactive_steps)) {
+          Value node = Core::get(inactive_step, Value("name"), Value(""));
+          Value skip = Core::_flow_event(options, node, Value("skipped"));
+          Core::set(skip, Value("tokens"), Value(0));
+          Core::_flow_progress(flow, options, skip);
+        }
+      }
+      arm_index = Core::add(arm_index, Value(1));
+    }
+    Value chosen = Core::gte(selected_index, Value(0));
+    if (Core::truthy(chosen)) {
+      current = Core::_flow_execute_nested_steps(flow, client, branch_steps, current, options);
     }
     return current;
   }
@@ -59415,6 +60140,7 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
       }
       if (!Core::truthy(serial)) {
         Value report = Core::list_get(reports, index, Value());
+        Core::_flow_merge_worker(flow, options, report);
         Value error_message = Core::get(report, Value("error"), Value());
         Value failed = Core::is_not_none(error_message);
         if (Core::truthy(failed)) {
@@ -59431,10 +60157,6 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
         for (auto item : Core::iter(worker_log)) {
           Core::append(log, item);
         }
-        Value usage = Core::get(flow, Value("usage"), Value());
-        Value worker_usage = Core::get(report, Value("usage"), empty_map);
-        usage = Core::map_merge(usage, worker_usage);
-        Core::set(flow, Value("usage"), usage);
       }
       Value branch_name = Core::get(child, Value("name"), Value());
       Value key = Core::string_format(Value("{}Result"), branch_name);
@@ -59509,6 +60231,12 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
     }
     return out;
   }
+  Value each = Core::get(step_options_for_guard, Value("each"), Value());
+  Value listed = Core::is_not_none(each);
+  if (Core::truthy(listed)) {
+    Value each_out = Core::_flow_execute_each(flow, step, client, state, options);
+    return each_out;
+  }
   Value program_out = Core::_flow_execute_program_node(flow, step, client, state, options);
   return program_out;
 }
@@ -59554,6 +60282,8 @@ Value Core::flow_execute_owned_worker(Value flow, Value step, Value plan_step, V
   Core::set(flow, Value("traces"), traces);
   Core::set(flow, Value("chat_log"), chat_log);
   Core::set(flow, Value("usage"), usage);
+  Value events = Value::array();
+  Core::set(flow, Value("events"), events);
   Core::set(flow, Value("_ax_owned_node"), Value(true));
   Value report = Value::object();
   try {
@@ -59576,6 +60306,7 @@ Value Core::flow_execute_owned_worker(Value flow, Value step, Value plan_step, V
   traces = Core::get(flow, Value("traces"), Value());
   chat_log = Core::get(flow, Value("chat_log"), Value());
   usage = Core::get(flow, Value("usage"), Value());
+  Core::set(report, Value("events"), events);
   Core::set(report, Value("traces"), traces);
   Core::set(report, Value("chat_log"), chat_log);
   Core::set(report, Value("usage"), usage);
@@ -59675,10 +60406,7 @@ Value Core::_flow_execute_steps(Value flow, Value client, Value state, Value opt
           for (auto entry : Core::iter(worker_log)) {
             Core::append(chat_log, entry);
           }
-          Value worker_usage = Core::get(report, Value("usage"), empty_map);
-          Value usage = Core::get(flow, Value("usage"), empty_map);
-          Value merged_usage = Core::map_merge(usage, worker_usage);
-          Core::set(flow, Value("usage"), merged_usage);
+          Core::_flow_merge_worker(flow, options, report);
           Value failure = Core::get(report, Value("error"), Value());
           Value failed = Core::is_not_none(failure);
           if (Core::truthy(failed)) {
@@ -59723,33 +60451,41 @@ Value Core::_flow_forward(Value flow, Value client, Value values, Value options)
     opts = empty_map;
   }
   opts = Core::map_merge(empty_map, opts);
-  Value cache_fn = Core::none();
-  Value flow_cache_key = Value("");
-  Value host_lookup = Core::get(opts, Value("_ax_flow_cache_lookup"), Value());
-  Value looked_up = Core::is_not_none(host_lookup);
-  if (Core::truthy(looked_up)) {
-    cache_fn = Core::get(host_lookup, Value("fn"), Value());
-    flow_cache_key = Core::get(host_lookup, Value("key"), Value(""));
-  }
-  if (!Core::truthy(looked_up)) {
-    Value cache_read = Core::_flow_cache_lookup_impl(flow, values, opts);
-    Value cache_hit = Core::get(cache_read, Value("hit"), Value(false));
-    if (Core::truthy(cache_hit)) {
-      Value cached_value = Core::get(cache_read, Value("value"), Value());
-      return cached_value;
+  Value lookup = Core::get(opts, Value("_ax_flow_cache_lookup"), Value());
+  Value missing = Core::is_none(lookup);
+  if (Core::truthy(missing)) {
+    lookup = Core::_flow_cache_lookup_impl(flow, values, opts);
+    Value hit = Core::get(lookup, Value("hit"), Value());
+    if (Core::truthy(hit)) {
+      Value cached = Core::get(lookup, Value("value"), Value());
+      return cached;
     }
-    cache_fn = Core::get(cache_read, Value("fn"), Value());
-    flow_cache_key = Core::get(cache_read, Value("key"), Value(""));
   }
   Core::map_delete(opts, Value("_ax_flow_cache_lookup"));
-  Value fresh_traces = Value::array();
-  Value fresh_chat_log = Value::array();
-  Value fresh_usage = Value::object();
-  Value fresh_node_turns = Value::object();
-  Core::set(flow, Value("node_turns"), fresh_node_turns);
-  Core::set(flow, Value("traces"), fresh_traces);
-  Core::set(flow, Value("chat_log"), fresh_chat_log);
-  Core::set(flow, Value("usage"), fresh_usage);
+  Value run = Core::get(lookup, Value("run"), Value());
+  Value callbacks = Value::object();
+  Value observer = Core::get(opts, Value("onProgress"), Value());
+  Core::set(callbacks, Value("onProgress"), observer);
+  Core::set(run, Value("_callbacks"), callbacks);
+  Value inputs = Core::get(lookup, Value("inputs"), Value());
+  Value output = Value::object();
+  try {
+    output = Core::_flow_run_steps(run, client, inputs, opts, lookup);
+  } catch (const std::exception& e) {
+    Value error = Core::exception_value(e);
+    Value status = Core::_flow_failure_status(error);
+    Core::_flow_publish(flow, run, opts, status);
+    Core::raise_error(error);
+  }
+  Core::_flow_publish(flow, run, opts, Value("completed"));
+  return output;
+}
+
+Value Core::_flow_run_steps(Value flow, Value client, Value values, Value opts, Value lookup) {
+  axir_coverage_mark("_flow_run_steps");
+  Value empty_map = Value::object();
+  Value cache_fn = Core::get(lookup, Value("fn"), Value());
+  Value flow_cache_key = Core::get(lookup, Value("key"), Value(""));
   Value state = Core::map_merge(empty_map, values);
   Value traces = Core::get(flow, Value("traces"), Value());
   Value program_id = Core::get(flow, Value("program_id"), Value("root.flow"));
@@ -59758,7 +60494,17 @@ Value Core::_flow_forward(Value flow, Value client, Value values, Value options)
   Core::append(traces, begin);
   state = Core::_flow_execute_steps(flow, client, state, opts);
   Value returns = Core::get(flow, Value("returns"), empty_map);
-  Value output = Core::_flow_project_returns(state, returns);
+  Value terminal = Core::get(flow, Value("terminal"), Value(""));
+  Value identity = Core::truthy_value(terminal);
+  Value output = Value::object();
+  if (Core::truthy(identity)) {
+    Value result_key = Core::string_format(Value("{}Result"), terminal);
+    output = Core::get(state, result_key, Value());
+  }
+  if (!Core::truthy(identity)) {
+    output = Core::_flow_project_returns(state, returns);
+  }
+  output = Core::_flow_public_values(flow, output, Value("output"));
   Core::_flow_cache_store_impl(cache_fn, flow_cache_key, output);
   Value done_payload = Value::object();
   Core::set(done_payload, Value("cache_key"), cache_key);
@@ -60528,6 +61274,11 @@ Value Core::_flow_mermaid_execute_step(Value info, Value guard) {
   Value program = Core::get(info, Value("program"), Value());
   Value kind = Core::get(info, Value("kind"), Value("execute"));
   Value options = Value::object();
+  Value carry = Core::get(info, Value("carryPaths"), Value());
+  Value bound = Core::truthy_value(carry);
+  if (Core::truthy(bound)) {
+    Core::set(options, Value("_carry"), carry);
+  }
   Value reads = Core::get(info, Value("reads"), Value());
   Value resolved_reads = Value::array();
   for (auto read : Core::iter(reads)) {
@@ -60575,6 +61326,45 @@ Value Core::_flow_mermaid_parse_max(Value label, Value fallback) {
     }
   }
   return max;
+}
+
+Value Core::_flow_carry_path(Value id, Value field, Value path, Value producers, Value back_edges, Value forward_edges) {
+  axir_coverage_mark("_flow_carry_path");
+  Value name = Core::get(field, Value("name"), Value());
+  Value optional = Core::get(field, Value("isOptional"), Value(false));
+  Value parts = Core::string_split(path, Value("."));
+  Value producer = Core::list_get(parts, Value(0), Value(""));
+  Value output = Core::list_get(parts, Value(1), Value(""));
+  Value count = Core::len(parts);
+  Value pair = Core::eq(count, Value(2));
+  Value empty = Value::array();
+  Value owners = Core::get(producers, output, empty);
+  Value known = Core::contains(owners, producer);
+  Value valid = Core::and_(optional, pair);
+  valid = Core::and_(valid, known);
+  if (Core::truthy(valid)) {
+    for (auto edge : Core::iter(back_edges)) {
+      Value target = Core::get(edge, Value("to"), Value());
+      Value head = Core::eq(target, id);
+      if (Core::truthy(head)) {
+        Value tail = Core::get(edge, Value("from"), Value());
+        Value after = Core::_flow_mermaid_reachable(id, producer, forward_edges);
+        Value before = Core::_flow_mermaid_reachable(producer, tail, forward_edges);
+        Value from_head = Core::eq(id, producer);
+        Value from_tail = Core::eq(producer, tail);
+        after = Core::or_(after, from_head);
+        before = Core::or_(before, from_tail);
+        Value inside = Core::and_(after, before);
+        if (Core::truthy(inside)) {
+          Value resolved = Core::string_format(Value("{}Result.{}"), producer, output);
+          return resolved;
+        }
+      }
+    }
+  }
+  Value message = Core::string_format(Value("Invalid loop binding {} for {}.{}"), path, id, name);
+  Value error = Core::runtime_error(message);
+  Core::raise_error(error);
 }
 
 Value Core::_flow_mermaid_compile(Value ast, Value bindings) {
@@ -60749,6 +61539,8 @@ Value Core::_flow_mermaid_compile(Value ast, Value bindings) {
       }
     }
   }
+  Value carry_default = Core::get(opts, Value("carry"), empty_map);
+  Value carry = Core::get(bindings, Value("carry"), carry_default);
   Value natural_inputs = Value::object();
   for (auto id : Core::iter(compile_order)) {
     Value info = Core::get(infos, id, Value());
@@ -60756,9 +61548,19 @@ Value Core::_flow_mermaid_compile(Value ast, Value bindings) {
     Value has_signature = Core::is_not_none(signature);
     if (Core::truthy(has_signature)) {
       Value inputs = Core::get(info, Value("inputs"), empty_list);
+      Value mapping = Core::get(carry, id, empty_map);
+      Value paths = Value::object();
+      Core::set(info, Value("carryPaths"), paths);
       Value reads = Value::array();
       for (auto field : Core::iter(inputs)) {
         Value field_name = Core::get(field, Value("name"), Value(""));
+        Value path = Core::get(mapping, field_name, Value());
+        Value bound = Core::is_not_none(path);
+        if (Core::truthy(bound)) {
+          Value resolved = Core::_flow_carry_path(id, field, path, producers, back_edges, forward_edges);
+          Core::set(paths, field_name, resolved);
+          continue;
+        }
         Value all_producers = Core::get(producers, field_name, empty_list);
         Value upstream = Value::array();
         for (auto producer : Core::iter(all_producers)) {
@@ -69225,6 +70027,27 @@ AxFlow::AxFlow(std::string mermaid, Value bindings, AxRuntimeHooks hooks)
   Core::set(state_, "steps", std::move(steps));
 }
 
+AxFlowPolicy::AxFlowPolicy(std::string version, std::function<Value(Value)> decide)
+    : version_(std::move(version)), decide_(flow_callback(std::move(decide))) {}
+Value AxFlowPolicy::record(const std::string& id, Value input) const {
+  return Core::_flow_policy_record(version_, decide_, id, std::move(input));
+}
+Value AxFlowPolicy::replay(Value records) const {
+  return Core::_flow_policy_replay(version_, decide_, std::move(records));
+}
+AxFlow& AxFlow::execute_fields(std::string name, AxProgram& program, Value fields) {
+  return execute(std::move(name), program, object({{"fields", fields}}));
+}
+AxFlow& AxFlow::execute_each(std::string name, AxProgram& program, std::string items, std::string id, Value input, int concurrency) {
+  Value each = object({{"items", items}, {"id", id}, {"input", input}, {"concurrency", concurrency}});
+  return execute(std::move(name), program, object({{"each", each}}));
+}
+AxFlow& AxFlow::returns_node(std::string name) {
+  Core::_flow_set_returns_node(state_, name);
+  return *this;
+}
+Value AxFlow::get_last_run() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "lastRun"); }
+
 AxFlow& AxFlow::execute(std::string name, AxProgram& program, Value options) {
   if (auto* gen = dynamic_cast<AxGen*>(&program)) {
     Value signature = Core::get(gen->value(), "signature");
@@ -69375,36 +70198,53 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxCan
 }
 
 Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRuntimeHooks& hooks) {
-  check_program_execution("flow", client, Core::get(state_, "options"), options, Core::get(state_, "program_id", "root.flow"), false);
-  // As in TS, the flow reads its cache before its span and metrics, so a hit
-  // records neither (and streaming_forward sends it as its one delta). A miss
-  // hands the lookup to the run, which then only stores.
-  options = Core::map_merge(Value::object(), options);
+  Value local;
   {
-    std::lock_guard<std::mutex> lock(flow_decision_mutex);
-    Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
+    std::lock_guard<std::mutex> lock(*run_mutex_);
+    local = Core::map_merge(Value::object(), state_);
   }
-  Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
-  if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
-  options = Core::map_merge(Value::object(), options);
-  Core::set(options, "_ax_flow_cache_lookup", lookup);
-  // As TypeScript's AxFlow.forward does, a run control hears the flow's own
-  // lifecycle at its path; each node reports at <path>/<node>.
-  auto control = resolve_control(options);
-  std::string run_path = display(Core::get(options, "execution_path", Core::get(options, "executionPath", "root")));
-  if (control) control->emit(object({{"type", "started"}, {"path", run_path}}));
-  Value output;
-  try {
-    AxRuntimeHooks program_hooks = *std::atomic_load(&runtime_hooks_);
-    RuntimeHookScope scope(hooks, program_hooks, "ax_gen_flow_forward", "ax_gen_flow",
-                           object({{"ax.program.id", Core::get(state_, "program_id", "root.flow")}, {"ax.program.type", "AxFlow"}}));
-    output = Core::_flow_forward(state_, Core::client_ref(client), std::move(values), std::move(options));
-  } catch (const std::exception& error) {
-    if (control) control->emit(object({{"type", "failed"}, {"path", run_path}, {"error", std::string(error.what())}}));
-    throw;
-  }
-  if (control) control->emit(object({{"type", "completed"}, {"path", run_path}}));
-  return output;
+  auto run = [&]() -> Value {
+    check_program_execution("flow", client, Core::get(local, "options"), options, Core::get(local, "program_id", "root.flow"), false);
+    // As in TS, the flow reads its cache before its span and metrics, so a hit
+    // records neither (and streaming_forward sends it as its one delta). A miss
+    // hands the lookup to the run, which then only stores.
+    options = Core::map_merge(Value::object(), options);
+    {
+      std::lock_guard<std::mutex> lock(flow_decision_mutex);
+      Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
+    }
+    Value lookup = Core::_flow_cache_lookup_impl(local, values, options);
+    if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
+    options = Core::map_merge(Value::object(), options);
+    Core::set(options, "_ax_flow_cache_lookup", lookup);
+    // As TypeScript's AxFlow.forward does, a run control hears the flow's own
+    // lifecycle at its path; each node reports at <path>/<node>.
+    auto control = resolve_control(options);
+    std::string run_path = display(Core::get(options, "execution_path", Core::get(options, "executionPath", "root")));
+    if (control) control->emit(object({{"type", "started"}, {"path", run_path}}));
+    Value output;
+    try {
+      AxRuntimeHooks program_hooks = *std::atomic_load(&runtime_hooks_);
+      RuntimeHookScope scope(hooks, program_hooks, "ax_gen_flow_forward", "ax_gen_flow",
+                             object({{"ax.program.id", Core::get(local, "program_id", "root.flow")}, {"ax.program.type", "AxFlow"}}));
+      output = Core::_flow_forward(local, Core::client_ref(client), std::move(values), std::move(options));
+    } catch (const std::exception& error) {
+      if (control) control->emit(object({{"type", "failed"}, {"path", run_path}, {"error", std::string(error.what())}}));
+      throw;
+    }
+    if (control) control->emit(object({{"type", "completed"}, {"path", run_path}}));
+    return output;
+  };
+  auto publish = [&]() {
+    std::lock_guard<std::mutex> lock(*run_mutex_);
+    for (auto key : {"lastRun", "completed_state", "usage", "chat_log", "traces"})
+      Core::set(state_, key, Core::get(local, key));
+  };
+  Value result;
+  try { result = run(); }
+  catch (...) { publish(); throw; }
+  publish();
+  return result;
 }
 
 AxFlow& AxFlow::set_rate_limiter(AxRateLimiter limiter) {
@@ -69421,16 +70261,22 @@ AxFlow& AxFlow::set_meter(std::shared_ptr<AxMeter> meter) {
 }
 
 Value AxFlow::streaming_forward(AIClient& client, Value values, Value options) {
-  return array({object({{"version", Value(1)}, {"index", Value(0)}, {"delta", forward(client, std::move(values), std::move(options))}})});
+  Array deltas;
+  AxGenSinkRegistration registration([&deltas](Value envelope) { deltas.push_back(std::move(envelope)); });
+  options = Core::map_merge(Value::object(), options);
+  Core::set(options, "_ax_flow_sink", registration.marker());
+  Value output = forward(client, std::move(values), std::move(options));
+  if (deltas.empty()) deltas.push_back(object({{"version", Value(1)}, {"index", Value(0)}, {"delta", output}}));
+  return Value(std::move(deltas));
 }
 
 Value AxFlow::select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints) {
   return Core::_flow_select_execution(baseline, candidates, Value(objective), constraints);
 }
 Value AxFlow::get_plan() const { return Core::_flow_plan(state_); }
-Value AxFlow::get_traces() const { return Core::get(state_, "traces", Value::array()); }
-Value AxFlow::get_chat_log() const { return Core::get(state_, "chat_log", Value::array()); }
-Value AxFlow::get_usage() const { return Core::get(state_, "usage", Value::object()); }
+Value AxFlow::get_traces() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "traces", Value::array()); }
+Value AxFlow::get_chat_log() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "chat_log", Value::array()); }
+Value AxFlow::get_usage() const { std::lock_guard<std::mutex> lock(*run_mutex_); return Core::get(state_, "usage", Value::object()); }
 
 Value AxFlow::get_optimizable_components() const { return Core::_flow_get_optimizable_components(state_); }
 

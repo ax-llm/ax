@@ -1,6 +1,7 @@
 from __future__ import annotations
 import os
 import uuid
+import time
 from .session import _core_run_control_aborted
 
 from abc import ABC, abstractmethod
@@ -9,6 +10,7 @@ import json
 from typing import Any, Callable
 
 from .ai import (
+    _core_math_floor, _core_math_random, _core_mul,
     AIClient,
     _check_program_execution,
     AxMeter,
@@ -23,6 +25,7 @@ from .ai import (
     _strip_runtime_hooks,
 )
 from .gen import (
+    _core_map_values, _core_validation_error,
     _gen_cache_revision,
     AxGen,
     ax,
@@ -82,6 +85,7 @@ from .agent import (
     _call_optimizer_engine,
     _core_agent_stage_chat_log,
     _core_agent_stage_forward,
+    _core_agent_stage_streaming_forward,
     _core_agent_stage_traces,
     _core_agent_stage_usage,
     _optimization_component,
@@ -210,6 +214,24 @@ def set_decision_model(model: str | dict | None) -> None:
     _decision_model = copy.deepcopy(model or False)
 
 
+def _core_flow_now_ms():
+    return time.monotonic_ns() // 1_000_000
+
+
+class AxFlowPolicy:
+    """Record selected JSON inputs and compare the routes of a pure rule."""
+
+    def __init__(self, version: str, decide: Callable[[dict[str, Any]], str]):
+        self.version = version
+        self.decide = decide
+
+    def record(self, id: str, inputs: dict[str, Any]):
+        return _flow_policy_record(self.version, _FlowCallable(self.decide), id, inputs)
+
+    def replay(self, records):
+        return _flow_policy_replay(self.version, _FlowCallable(self.decide), records)
+
+
 class AxFlow(AxProgram):
     def owned_worker_factory(self):
         if self.execution_context is not None: return None
@@ -310,6 +332,20 @@ class AxFlow(AxProgram):
         if isinstance(program, AxGen):
             opts.setdefault("signatureText", str(program.signature))
         return self._add_step("execute", name, program, opts)
+
+    def execute_fields(self, name: str, program, fields: dict[str, str], options=None):
+        return self.execute(name, program, {**(options or {}), "fields": fields})
+
+    def execute_each(self, name: str, program, items: str, *, id: str, input: dict[str, str], concurrency: int = 4, options=None):
+        each = {"items": items, "id": id, "input": input, "concurrency": concurrency}
+        return self.execute(name, program, {**(options or {}), "each": each})
+
+    def returns_node(self, name: str):
+        _flow_set_returns_node(self.state, name)
+        return self
+
+    def get_last_run(self):
+        return copy.deepcopy(self.state.get("lastRun"))
 
     def derive(self, name: str, program, options: dict[str, Any] | None = None):
         if callable(program):
@@ -472,6 +508,9 @@ class AxFlow(AxProgram):
         # stored output records neither.
         run_options = _strip_runtime_hooks(options) or {}
         _check_program_execution("flow", client, self.options, run_options, self.state.get("program_id", "root.flow"), False)
+        for alias, key in (("on_progress", "onProgress"), ("on_run", "onRun")):
+            if alias in run_options:
+                run_options[key] = run_options.pop(alias)
         run_options["_ax_global_decision"] = _decision_model
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
@@ -510,7 +549,23 @@ class AxFlow(AxProgram):
         return _flow_forward(self.state, client, values or {}, call_options)
 
     def streaming_forward(self, client: AIClient, values: dict[str, Any], options: dict[str, Any] | None = None):
-        yield {"version": 1, "index": 0, "delta": self.forward(client, values or {}, options or {})}
+        if not self.state.get("terminal"):
+            yield {"version": 1, "index": 0, "delta": self.forward(client, values or {}, options or {})}
+            return
+        yield from AxGen._streaming_deltas(self, client, values, options, None)
+
+    def _streaming_forward_with(self, client, values, options, sink, hooks=None):
+        delivered = False
+
+        def emit(envelope):
+            nonlocal delivered
+            delivered = True
+            sink(envelope)
+
+        output = self.forward(client, values, {**(options or {}), "_ax_flow_sink": emit}, hooks)
+        if not delivered:
+            sink({"version": 1, "index": 0, "delta": output})
+        return output
 
     def to_string(self, options: dict[str, Any] | None = None) -> str:
         return _flow_to_mermaid(self.state, options or {})

@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Java Branching Flow
 // group: flows
-// description: Routes a class decision to Luna and drafts the response with Sol.
+// description: Binds the classifier’s route to the reply step and validates the public result.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -30,19 +30,12 @@ public final class BranchFlowExample {
     AxGen classifier = Ax.ax("request:string -> route:class \"support, sales, engineering\"");
     AxGen responder = Ax.ax("request:string, route:string -> response:string");
     AxFlow program =
-        Ax.flow(Map.of("id", "examples.branchFlow", "decisionModel", "gpt-6-luna"))
-            .execute(
-                "classifier",
-                classifier,
-                Map.of(
-                    "reads", List.of("request"),
-                    "writes", List.of("classifierResult", "route")))
-            .execute(
-                "responder",
-                responder,
-                Map.of(
-                    "reads", List.of("request", "route"),
-                    "writes", List.of("responderResult", "response")))
+        Ax.flow(Map.of(
+                "id", "examples.branchFlow",
+                "signature", "request:string -> route:string, response:string",
+                "decisionModel", "gpt-6-luna"))
+            .executeFields("classifier", classifier, Map.of("request", "request"))
+            .executeFields("responder", responder, Map.of("request", "request", "route", "classifierResult.route"))
             .returns(Map.of("route", "route", "response", "response"));
     Map<String, Object> output = program.forward(client(), Map.of("request", "A customer says checkout is down for their enterprise account."));
     for (String key : List.of("route", "response")) {

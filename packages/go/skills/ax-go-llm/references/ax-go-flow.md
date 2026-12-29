@@ -166,7 +166,7 @@ Use the provider-backed Astra examples under `src/examples/go/generation/`, `sho
 
 ## Relevant API Surface
 
-- Flow: `axllm.NewFlow`, `axllm.AxFlow`, `AxOwnedProgramFactory.OwnedWorkerFactory`
+- Flow: `axllm.NewFlow`, `axllm.AxFlow`, `AxFlow.ExecuteFields`, `AxFlow.ExecuteEach`, `AxFlow.ReturnsNode`, `AxFlow.GetLastRun`, `axllm.AxFlowPolicy`, `AxOwnedProgramFactory.OwnedWorkerFactory`
 
 ## Guardrails
 

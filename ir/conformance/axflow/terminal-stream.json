@@ -1,0 +1,80 @@
+{
+  "expected_request_contains": ["checkout"],
+  "expected_streaming_output": [
+    {
+      "delta": {
+        "reply": "Hello from the"
+      },
+      "index": 0,
+      "version": 0
+    },
+    {
+      "delta": {
+        "reply": " checkout department."
+      },
+      "index": 0,
+      "version": 0
+    }
+  ],
+  "flow_options": {
+    "signature": "issue:string -> reply:string"
+  },
+  "input": {
+    "issue": "checkout",
+    "privateNote": "hidden"
+  },
+  "kind": "flow",
+  "name": "terminal-stream",
+  "operation": "streaming",
+  "responses": [
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "content": "Reply: Hello from the ",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "content": "checkout department.",
+              "finish_reason": "stop",
+              "index": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "returns_node": "draft",
+  "source": {
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "name": "terminal-stream",
+    "observed": {},
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "tsDerived": true
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "draft",
+      "options": {
+        "fields": {
+          "ticket": "issue"
+        }
+      },
+      "signature": "ticket:string -> reply:string"
+    }
+  ]
+}

@@ -103,6 +103,45 @@ For a variable number of documents, `.executeEach()` limits concurrent calls and
 
 {{flowRuntimeExample}}
 
+## Follow a list through a flow
+
+Suppose a customer sends three documents. You want to check each one and show
+the answers in the same order as the attachments. Give each document a short,
+opaque ID. A name or email address would appear in the progress log.
+
+```mermaid
+flowchart LR
+  A["3 documents"] --> B{"Unique IDs?"}
+  B -->|No| C["Stop before any model call"]
+  B -->|Yes| D["Check A and B"]
+  D --> E["Check C"]
+  E --> F["Return A, B, C in order"]
+  D -.-> G["Run report"]
+  E -.-> G
+```
+
+With a concurrency limit of two, the first two checks can run together. Even
+when B finishes first, A stays first in the result. The report tells you which
+checks ran and how many tokens they used. It leaves the document text out.
+
+In Python, Go, Java, C++ and Rust, bind a generator input to a path such as
+`item.body` or `state.question`. A step called `check` writes a list of
+`{ id, output }` pairs to `checkResult`. Its progress paths include the item
+ID, for example `root/items/A/check`.
+
+| Task | Python, C++, Rust | Java | Go |
+| --- | --- | --- | --- |
+| Bind fields | `execute_fields` | `executeFields` | `ExecuteFields` |
+| Check each document | `execute_each` | `executeEach` | `ExecuteEach` |
+| Return the final generator's output | `returns_node` | `returnsNode` | `ReturnsNode` |
+| Read the latest run report | `get_last_run` | `getLastRun` | `GetLastRun` |
+| Record and replay a rule | `AxFlowPolicy` | `AxFlow.Policy` | `AxFlowPolicy` |
+
+Set the flow's `signature` option (`with_signature` in Rust) to declare which
+fields may cross its public boundary. Ax checks the inputs before looking in
+the cache. It checks the result even when it came from the cache. A cache hit
+has its own report with zero new model usage.
+
 ## Compare rules and models
 
 [Change the checkout rule](/building-blocks/workflows/examples/#replay) on eight synthetic tickets. Raising the cutoff from 0.60 to 0.90 removes two false escalations and adds four reviews. Two of those reviews are real incidents in the sample. Count the delay and cost of that extra work before choosing a cutoff.
@@ -366,7 +405,7 @@ flowchart TD
   review -->|exhausted| handoff
 ```
 
-In TypeScript, pass the diagram as `flow(diagram, { carry: { draft: { prior: 'draft.replyText', note: 'review.reviewNote' } } })`. The first draft omits those optional inputs. The next receives the previous draft and any review note. The handoff produces a summary. Your application controls delivery.
+In TypeScript, pass the diagram as `flow(diagram, { carry: { draft: { prior: 'draft.replyText', note: 'review.reviewNote' } } })`. Python, Java, C++, Go and Rust accept the same carry mapping in their Mermaid bindings. The first draft omits those optional inputs. The next receives the previous draft and any review note. The handoff produces a summary. Your application controls delivery.
 
 ### More diagrams
 

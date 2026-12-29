@@ -1,0 +1,40 @@
+{
+  "expected_error_contains": "unique",
+  "input": {
+    "docs": ["same", "same"]
+  },
+  "kind": "flow",
+  "name": "duplicate-items",
+  "source": {
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "name": "duplicate-items",
+    "observed": {},
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "tsDerived": true
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "draft",
+      "options": {
+        "each": {
+          "concurrency": 2,
+          "id": "item",
+          "input": {
+            "ticket": "item"
+          },
+          "items": "docs"
+        }
+      },
+      "signature": "ticket:string -> reply:string"
+    }
+  ]
+}

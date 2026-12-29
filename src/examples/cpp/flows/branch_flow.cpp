@@ -1,7 +1,7 @@
 // ax-example:start
 // title: C++ Branching Flow
 // group: flows
-// description: Routes a class decision to Luna and drafts the response with Sol.
+// description: Binds the classifier’s route to the reply step and validates the public result.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -30,13 +30,12 @@ int main() {
   axllm::AxGen classifier =
       axllm::ax("request:string -> route:class \"support, sales, engineering\"");
   axllm::AxGen responder = axllm::ax("request:string, route:string -> response:string");
-  axllm::AxFlow program = axllm::flow(axllm::object({{"id", "examples.branchFlow"}, {"decisionModel", "gpt-6-luna"}}))
-      .execute("classifier", classifier,
-               axllm::object({{"reads", axllm::array({"request"})},
-                              {"writes", axllm::array({"classifierResult", "route"})}}))
-      .execute("responder", responder,
-               axllm::object({{"reads", axllm::array({"request", "route"})},
-                              {"writes", axllm::array({"responderResult", "response"})}}))
+  axllm::AxFlow program = axllm::flow(axllm::object({
+      {"id", "examples.branchFlow"},
+      {"signature", "request:string -> route:string, response:string"},
+      {"decisionModel", "gpt-6-luna"}}))
+      .execute_fields("classifier", classifier, axllm::object({{"request", "request"}}))
+      .execute_fields("responder", responder, axllm::object({{"request", "request"}, {"route", "classifierResult.route"}}))
       .returns(axllm::object({{"route", "route"}, {"response", "response"}}));
   axllm::Value output = program.forward(*client, axllm::object({{"request", "A customer says checkout is down for their enterprise account."}}));
   for (const char* key : {"route", "response"}) {

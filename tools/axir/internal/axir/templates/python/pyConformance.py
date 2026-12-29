@@ -68,6 +68,7 @@ from .gen import (
     _validate_optimized_artifact,
 )
 from .flow import (
+    AxFlowPolicy,
     _FlowCallable,
     _flow_add_step,
     _flow_condition_from_spec,
@@ -2119,6 +2120,12 @@ def _run_flow(fixture):
     control_events = []
     try:
         fl = _build_flow(fixture)
+        if "returns_node" in fixture:
+            fl.returns_node(fixture["returns_node"])
+        if "policy_check" in fixture:
+            check = fixture["policy_check"]
+            policy = AxFlowPolicy("v8", lambda row: "approve" if row["score"] >= 8 else "review")
+            _assert_equal(policy.replay(check["records"]), check["expected"], "policy replay")
         for row in fixture.get("execution_checks", []):
             selected = fl.select_execution(row["baseline"], row["candidates"], row["objective"], row["constraints"])
             _assert_equal(selected, row["expected"], "execution selection")
@@ -2150,6 +2157,9 @@ def _run_flow(fixture):
         _assert_equal(output, fixture["expected_output"], "flow output")
     _assert_flow_control_events(fixture, control_events, node_events)
     _assert_turn_fixture(fixture, client, turn_records)
+    if "expected_starts" in fixture:
+        _assert_equal(fl.get_last_run()["status"], "completed", "flow status")
+        _assert_list_subset(fl.get_last_run()["events"], fixture["expected_starts"], "flow progress")
     if "expected_streaming_output" in fixture:
         _assert_equal(output, fixture["expected_streaming_output"], "flow streaming output")
     if "expected_request_count" in fixture and len(client.requests) != fixture["expected_request_count"]:
@@ -2175,7 +2185,7 @@ def _run_flow(fixture):
 def _run_flow_mermaid(fixture):
     operation = fixture.get("operation")
     conditions = {name: (lambda _state: False) for name in fixture.get("condition_names") or []}
-    bindings = {"conditions": conditions}
+    bindings = {"conditions": conditions, "carry": fixture.get("carry", {})}
     if operation == "error":
         try:
             flow(fixture.get("document", ""), bindings)
@@ -2201,6 +2211,9 @@ def _run_flow_mermaid(fixture):
     if operation == "forward":
         client = ConformanceScriptedAI(fixture.get("responses") or [], [], [])
         output = first.forward(client, fixture.get("input") or {}, {})
+        for value in fixture.get("expected_revision", []):
+            if value not in json.dumps(client.requests[2]):
+                raise FixtureError(f"revision missing {value}")
         _assert_equal(output, fixture["expected_output"], "flow mermaid forward output")
         if "expected_request_count" in fixture and len(client.requests) != fixture["expected_request_count"]:
             raise FixtureError(f"expected {fixture['expected_request_count']} requests, got {len(client.requests)}")

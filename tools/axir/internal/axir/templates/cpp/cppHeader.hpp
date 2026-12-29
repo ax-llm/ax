@@ -515,6 +515,7 @@ struct Core {
   static Value program_components(Value program);
   static Value program_apply_components(Value program, Value component_map);
   static Value flow_generator_options(Value program);
+  static Value flow_now_ms();
   static Value flow_program_revision(Value program);
   static Value flow_run_prepared_node(Value flow, Value prepared, Value client, Value state);
   static Value program_signature(Value program);
@@ -1473,11 +1474,25 @@ class AxGen : public AxProgram {
   void refresh_prompt_template();
 };
 
+class AxFlowPolicy {
+ public:
+  AxFlowPolicy(std::string version, std::function<Value(Value)> decide);
+  Value record(const std::string& id, Value input) const;
+  Value replay(Value records) const;
+ private:
+  std::string version_;
+  Value decide_;
+};
+
 class AxFlow : public AxProgram {
  public:
   std::function<std::shared_ptr<AxProgram>()> owned_worker_factory() const override;
   explicit AxFlow(Value options = Value::object(), AxRuntimeHooks hooks = {});
   explicit AxFlow(std::string mermaid, Value bindings = Value::object(), AxRuntimeHooks hooks = {});
+  AxFlow& execute_fields(std::string name, AxProgram& program, Value fields);
+  AxFlow& execute_each(std::string name, AxProgram& program, std::string items, std::string id, Value input, int concurrency = 4);
+  AxFlow& returns_node(std::string name);
+  Value get_last_run() const;
   AxFlow& execute(std::string name, AxProgram& program, Value options = Value::object());
   AxFlow& derive(std::string name, AxProgram& program, Value options = Value::object());
   AxFlow& map(std::string name, std::function<Value(Value)> mapper);
@@ -1516,6 +1531,7 @@ class AxFlow : public AxProgram {
 
  private:
   Value state_;
+  std::shared_ptr<std::mutex> run_mutex_ = std::make_shared<std::mutex>();
   std::vector<std::shared_ptr<AxGen>> mermaid_programs_;
   std::shared_ptr<std::vector<std::shared_ptr<AxProgram>>> owned_programs_ = std::make_shared<std::vector<std::shared_ptr<AxProgram>>>();
   std::shared_ptr<const AxRuntimeHooks> runtime_hooks_;

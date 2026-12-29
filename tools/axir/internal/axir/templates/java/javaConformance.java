@@ -2122,6 +2122,12 @@ public final class Conformance {
     List<Object> flowEvents = new ArrayList<>();
     try {
       AxFlow fl = buildFlow(fixture);
+      if (fixture.containsKey("returns_node")) fl.returnsNode(String.valueOf(fixture.get("returns_node")));
+      if (fixture.containsKey("policy_check")) {
+        var check = Core.asMap(fixture.get("policy_check"));
+        var policy = new AxFlow.Policy("v8", input -> ((Number)input.get("score")).intValue() >= 8 ? "approve" : "review");
+        assertEqual(policy.replay(Core.asList(check.get("records")).stream().map(Core::asMap).toList()), check.get("expected"), "policy replay");
+      }
       for (Object item : Core.asList(fixture.getOrDefault("execution_checks",List.of()))) {
         var row = Core.asMap(item);
         var selected = AxFlow.selectExecution(Core.asMap(row.get("baseline")),Core.asList(row.get("candidates")),String.valueOf(row.get("objective")),Core.asMap(row.get("constraints")));
@@ -2137,6 +2143,10 @@ public final class Conformance {
       Object output = "streaming".equals(fixture.get("operation"))
         ? fl.streamingForward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions)
         : fl.forward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions);
+      if (fixture.containsKey("expected_starts")) {
+        assertEqual(fl.getLastRun().get("status"), "completed", "flow status");
+        assertListSubset(fl.getLastRun().get("events"), fixture.get("expected_starts"), "flow progress");
+      }
       if (fixture.containsKey("expected_output")) assertEqual(output, fixture.get("expected_output"), "flow output");
       assertTurnFixture(fixture, client, turnRecords, null);
       if (fixture.containsKey("expected_control_events")) assertEqual(new ArrayList<>(flowEvents), fixture.get("expected_control_events"), "flow run control events");
@@ -2176,7 +2186,7 @@ public final class Conformance {
     for (Object raw : Core.asList(fixture.getOrDefault("condition_names", List.of()))) {
       conditions.put(String.valueOf(raw), (AxFlow.Mapper) state -> false);
     }
-    Map<String, Object> bindings = Map.of("conditions", conditions);
+    Map<String, Object> bindings = Map.of("conditions", conditions, "carry", fixture.getOrDefault("carry", Map.of()));
     if ("error".equals(operation)) {
       try {
         new AxFlow(String.valueOf(fixture.getOrDefault("document", "")), bindings);
@@ -2209,6 +2219,9 @@ public final class Conformance {
     if ("forward".equals(operation)) {
       ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), List.of());
       Object output = first.forward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), new LinkedHashMap<>());
+      for (Object value : Core.asList(fixture.getOrDefault("expected_revision", List.of()))) {
+        if (!Json.stringify(client.requests.get(2)).contains(String.valueOf(value))) throw new FixtureError("revision missing " + value);
+      }
       assertEqual(output, fixture.get("expected_output"), "flow mermaid forward output");
       if (fixture.containsKey("expected_request_count") && client.requests.size() != Core.asInt(fixture.get("expected_request_count"))) throw new FixtureError("expected request count mismatch");
     }

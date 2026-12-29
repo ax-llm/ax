@@ -1,0 +1,55 @@
+{
+  "kind": "flow",
+  "name": "policy-replay",
+  "operation": "plan",
+  "policy_check": {
+    "expected": {
+      "cases": [
+        {
+          "changed": true,
+          "id": "one",
+          "outcome": "unknown",
+          "previous": "approve",
+          "route": "review"
+        },
+        {
+          "changed": false,
+          "id": "two",
+          "outcome": "observed",
+          "previous": "approve",
+          "route": "approve"
+        }
+      ],
+      "changed": ["one"],
+      "covered": 1,
+      "total": 2,
+      "version": "v8"
+    },
+    "records": [
+      {
+        "id": "one",
+        "input": {
+          "score": 7
+        },
+        "route": "approve",
+        "version": "v6"
+      },
+      {
+        "id": "two",
+        "input": {
+          "score": 9
+        },
+        "route": "approve",
+        "version": "v6"
+      }
+    ]
+  },
+  "source": {
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "name": "policy-replay",
+    "observed": {},
+    "reference": ["src/ax/flow/evaluation.ts"],
+    "tsDerived": true
+  },
+  "steps": []
+}

@@ -515,6 +515,7 @@ struct Core {
   static Value program_components(Value program);
   static Value program_apply_components(Value program, Value component_map);
   static Value flow_generator_options(Value program);
+  static Value flow_now_ms();
   static Value flow_program_revision(Value program);
   static Value flow_run_prepared_node(Value flow, Value prepared, Value client, Value state);
   static Value program_signature(Value program);
@@ -1813,6 +1814,21 @@ struct Core {
   static Value _program_slice_component_map(Value component_map, Value prefix);
   static Value _flow_decision_policy(Value flow, Value options);
   static Value _flow_decision_options(Value program, Value state, Value node, Value runtime, Value policy);
+  static Value _flow_policy_record(Value version, Value decide, Value id, Value input);
+  static Value _flow_policy_replay(Value version, Value decide, Value records);
+  static Value _flow_public_values(Value flow, Value values, Value side);
+  static Value _flow_public_fields(Value fields, Value values, Value side);
+  static Value _flow_public_item(Value typ, Value value, Value side, Value name);
+  static Value _flow_set_returns_node(Value flow, Value name);
+  static Value _flow_elapsed(Value start);
+  static Value _flow_new_run(Value flow);
+  static Value _flow_notify(Value options, Value key, Value data);
+  static Value _flow_progress(Value run, Value options, Value event);
+  static Value _flow_append_usage(Value usage, Value name, Value rows);
+  static Value _flow_merge_worker(Value flow, Value options, Value report);
+  static Value _flow_collect_usage(Value usage, Value rows);
+  static Value _flow_publish(Value flow, Value run, Value options, Value status);
+  static Value _flow_failure_status(Value error);
   static Value _flow_factory(Value options);
   static Value _flow_step(Value kind, Value name, Value program, Value options);
   static Value _flow_add_step(Value flow, Value step);
@@ -1824,6 +1840,7 @@ struct Core {
   static Value _flow_cache_revision(Value flow);
   static Value _flow_cache_key(Value flow, Value values);
   static Value _flow_cache_lookup_impl(Value flow, Value values, Value options);
+  static Value _flow_read_cache(Value flow, Value values, Value opts);
   static Value _flow_cache_store_impl(Value cache_fn, Value key, Value output);
   static Value _flow_check_abort(Value options, Value location);
   static Value _flow_project_returns(Value state, Value returns);
@@ -1831,6 +1848,10 @@ struct Core {
   static Value _flow_record_child_chat_log(Value flow, Value node, Value program);
   static Value _flow_record_child_usage(Value flow, Value node, Value program);
   static Value _flow_record_child_traces(Value flow, Value node, Value program);
+  static Value _flow_bindings(Value step, Value state);
+  static Value _flow_execute_each(Value flow, Value step, Value client, Value state, Value options);
+  static Value _flow_event(Value options, Value name, Value status);
+  static Value _flow_complete_event(Value event, Value program);
   static Value _flow_prepare_program_node(Value flow, Value step, Value client, Value state, Value options);
   static Value _flow_finish_program_node(Value flow, Value prepared, Value result, Value state);
   static Value _flow_execute_program_node(Value flow, Value step, Value client, Value state, Value options);
@@ -1841,6 +1862,7 @@ struct Core {
   static Value flow_execute_owned_worker(Value flow, Value step, Value plan_step, Value client, Value state, Value options);
   static Value _flow_execute_steps(Value flow, Value client, Value state, Value options);
   static Value _flow_forward(Value flow, Value client, Value values, Value options);
+  static Value _flow_run_steps(Value flow, Value client, Value values, Value opts, Value lookup);
   static Value _flow_get_optimizable_components(Value flow);
   static Value _flow_apply_optimized_components(Value flow, Value component_map);
   static Value _flow_snapshot_components(Value flow);
@@ -1859,6 +1881,7 @@ struct Core {
   static Value _flow_mermaid_guards_compatible(Value nodes, Value guards);
   static Value _flow_mermaid_execute_step(Value info, Value guard);
   static Value _flow_mermaid_parse_max(Value label, Value fallback);
+  static Value _flow_carry_path(Value id, Value field, Value path, Value producers, Value back_edges, Value forward_edges);
   static Value _flow_mermaid_compile(Value ast, Value bindings);
   static Value _flow_mermaid_render_ast(Value ast, Value options);
   static Value _flow_mermaid_render_flow(Value flow, Value options);
@@ -2771,11 +2794,25 @@ class AxGen : public AxProgram {
   void refresh_prompt_template();
 };
 
+class AxFlowPolicy {
+ public:
+  AxFlowPolicy(std::string version, std::function<Value(Value)> decide);
+  Value record(const std::string& id, Value input) const;
+  Value replay(Value records) const;
+ private:
+  std::string version_;
+  Value decide_;
+};
+
 class AxFlow : public AxProgram {
  public:
   std::function<std::shared_ptr<AxProgram>()> owned_worker_factory() const override;
   explicit AxFlow(Value options = Value::object(), AxRuntimeHooks hooks = {});
   explicit AxFlow(std::string mermaid, Value bindings = Value::object(), AxRuntimeHooks hooks = {});
+  AxFlow& execute_fields(std::string name, AxProgram& program, Value fields);
+  AxFlow& execute_each(std::string name, AxProgram& program, std::string items, std::string id, Value input, int concurrency = 4);
+  AxFlow& returns_node(std::string name);
+  Value get_last_run() const;
   AxFlow& execute(std::string name, AxProgram& program, Value options = Value::object());
   AxFlow& derive(std::string name, AxProgram& program, Value options = Value::object());
   AxFlow& map(std::string name, std::function<Value(Value)> mapper);
@@ -2814,6 +2851,7 @@ class AxFlow : public AxProgram {
 
  private:
   Value state_;
+  std::shared_ptr<std::mutex> run_mutex_ = std::make_shared<std::mutex>();
   std::vector<std::shared_ptr<AxGen>> mermaid_programs_;
   std::shared_ptr<std::vector<std::shared_ptr<AxProgram>>> owned_programs_ = std::make_shared<std::vector<std::shared_ptr<AxProgram>>>();
   std::shared_ptr<const AxRuntimeHooks> runtime_hooks_;

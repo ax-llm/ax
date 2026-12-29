@@ -1,0 +1,127 @@
+{
+  "expected_output": {
+    "results": [
+      {
+        "id": "third",
+        "output": {
+          "reply": "sent"
+        }
+      },
+      {
+        "id": "second",
+        "output": {
+          "reply": "sent"
+        }
+      },
+      {
+        "id": "first",
+        "output": {
+          "reply": "sent"
+        }
+      }
+    ]
+  },
+  "expected_request_count": 3,
+  "expected_starts": [
+    {
+      "path": "root/items/third/draft",
+      "status": "started",
+      "turn": 0
+    },
+    {
+      "path": "root/items/second/draft",
+      "status": "started",
+      "turn": 1
+    },
+    {
+      "path": "root/items/first/draft",
+      "status": "started",
+      "turn": 2
+    }
+  ],
+  "expected_usage_subset": {
+    "draft": [
+      {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      },
+      {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      },
+      {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    ]
+  },
+  "input": {
+    "docs": ["third", "second", "first"]
+  },
+  "kind": "flow",
+  "name": "ordered-items",
+  "responses": [
+    {
+      "content": "Reply: sent",
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    {
+      "content": "Reply: sent",
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    {
+      "content": "Reply: sent",
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    }
+  ],
+  "returns": {
+    "results": "draftResult"
+  },
+  "source": {
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "name": "ordered-items",
+    "observed": {},
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "tsDerived": true
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "draft",
+      "options": {
+        "each": {
+          "concurrency": 2,
+          "id": "item",
+          "input": {
+            "ticket": "item"
+          },
+          "items": "docs"
+        }
+      },
+      "signature": "ticket:string -> reply:string"
+    }
+  ]
+}

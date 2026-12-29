@@ -405,6 +405,52 @@ except Exception as error:
 assert len(file_requests)==before
 
 # Independent built-in clients must overlap; a serial implementation times out.
+def flow_contract_and_run_reports():
+    from axllm import AxFlowPolicy, flow
+    from axllm.conformance import ConformanceScriptedAI
+
+    client = ConformanceScriptedAI([{"content": "Answer: OK", "usage": {"total_tokens": 4}}])
+    workflow = (flow({"signature": "question:string, notes?:string -> answer:string"})
+                .execute_fields("reply", ax("question -> answer"), {"question": "question"})
+                .returns_node("reply"))
+    reports, events = [], []
+    options = {"on_progress": events.append, "on_run": reports.append}
+    values = {"question": "secret", "extra": "ignore"}
+    assert workflow.forward(client, values, options) == {"answer": "OK"}
+    assert reports[0]["events"] == events and "secret" not in str(reports)
+    assert events[-1]["tokens"] == 4
+
+    hit = {**options, "caching_function": lambda key: {"answer": "cached", "extra": "ignore"}}
+    assert workflow.forward(client, values, hit) == {"answer": "cached"}
+    assert not workflow.get_chat_log() and not workflow.get_usage()
+    assert reports[-1]["status"] == "cached" and reports[-1]["usage"] == []
+    assert reports[-1]["events"] == [{"path": "root", "status": "cached", "tokens": 0}]
+
+    invalid = {**options, "caching_function": lambda key: {"answer": False}}
+    for data, field in [({"question": 1}, "question"), (values, "answer")]:
+        try:
+            workflow.forward(client, data, invalid)
+        except Exception as error:
+            assert field in str(error), error
+        else:
+            raise AssertionError("invalid flow value accepted")
+        assert reports[-1]["status"] == "failed"
+    assert len(client.requests) == 1
+    assert len({r["runId"] for r in reports}) == 4
+
+    # Neither mutation by the caller nor mutation inside a rule can rewrite history.
+    source = {"nested": {"score": 1}}
+    def decide(data):
+        data["nested"]["score"] = 2
+        return "review"
+    policy = AxFlowPolicy("v2", decide)
+    record = policy.record("ticket", source)
+    source["nested"]["score"] = 3
+    assert policy.replay([record])["covered"] == 1
+    assert record["input"]["nested"]["score"] == 1
+
+flow_contract_and_run_reports()
+
 def owned_flow_overlap():
     import json, threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -434,6 +480,14 @@ def owned_flow_overlap():
         assert result=={'first':{'answer':'DONE'},'second':{'answer':'DONE'}},result
         assert len(requests)==2,requests
         assert len(workflow.state['chat_log'])==2,workflow.state
+        # A two-party barrier also proves list jobs run concurrently.
+        listed = (flow().execute_each("reply", program, "questions", id="item",
+                  input={"question": "item"}, concurrency=2).returns({"rows": "replyResult"}))
+        result = listed.forward(client, {"questions": ["b", "a"]}, {"stream": False, "model": "smart"})
+        assert [row["id"] for row in result["rows"]] == ["b", "a"]
+        report = listed.get_last_run()
+        assert [e["turn"] for e in report["events"] if e["status"] == "started"] == [0, 1]
+        assert len(report["usage"]) == 2, report
         print('Python owned flow HTTP barrier passed')
     finally:
         server.shutdown();server.server_close();thread.join()
