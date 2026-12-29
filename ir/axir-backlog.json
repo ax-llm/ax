@@ -5238,7 +5238,7 @@
     },
     {
       "id": "axir-2026-12-26-expose-openai-api-shutdown-dates-in-generated-model-catalogs",
-      "status": "open",
+      "status": "done",
       "title": "Expose OpenAI API shutdown dates in generated model catalogs",
       "createdAt": "2026-12-26",
       "sourcePR": null,
@@ -5255,9 +5255,9 @@
         "Add hosted OpenAI lifecycle metadata to generated model catalogs without removing model IDs.",
         "Scope published dates to OpenAI-hosted endpoints and verify the generated metadata against the TypeScript catalog."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-29",
+      "completedByCommit": "working-tree",
+      "verification": "OpenAI Chat Completions and Responses model catalog metadata and full catalog conformance on Python, Go, Java, C++ and Rust"
     }
   ],
   "nonPortableExemptions": [

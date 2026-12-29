@@ -74,8 +74,10 @@ These hosted profiles select a chat model when you omit it.
 
 Ax routes OpenAI's Luna requests through Responses so function tools work
 with reasoning enabled. Set a model explicitly to pin it for your application.
-The TypeScript Chat Completions and Responses enums show published shutdown dates
-for the [hosted OpenAI API](https://developers.openai.com/api/docs/deprecations).
+The OpenAI and OpenAI Responses catalogs expose published shutdown dates for
+listed models in `deprecatedOn`. These dates apply to the
+[hosted OpenAI API](https://developers.openai.com/api/docs/deprecations).
+Check your provider’s catalog when using a separate deployment or gateway.
 
 ### December 2026 model catalog
 

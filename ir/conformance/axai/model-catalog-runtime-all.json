@@ -2413,6 +2413,7 @@
             },
             "completionTokenCostPer1M": 0.4,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5-nano",
             "notSupported": {
@@ -2444,6 +2445,7 @@
             },
             "completionTokenCostPer1M": 0.4,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-4.1-nano",
             "promptTokenCostPer1M": 0.1,
@@ -2514,6 +2516,7 @@
             },
             "completionTokenCostPer1M": 0.6,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4o-mini",
             "promptTokenCostPer1M": 0.15,
@@ -2586,6 +2589,7 @@
             },
             "completionTokenCostPer1M": 1.25,
             "currency": "usd",
+            "deprecatedOn": "2027-04-01",
             "isDefault": false,
             "name": "gpt-5.4-nano",
             "notSupported": {
@@ -2619,6 +2623,7 @@
             },
             "completionTokenCostPer1M": 1.5,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-3.5-turbo",
             "promptTokenCostPer1M": 0.5,
@@ -2640,6 +2645,7 @@
             },
             "completionTokenCostPer1M": 1.6,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4.1-mini",
             "promptTokenCostPer1M": 0.4,
@@ -2664,6 +2670,7 @@
             },
             "completionTokenCostPer1M": 2,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5-mini",
             "notSupported": {
@@ -2695,6 +2702,7 @@
             },
             "completionTokenCostPer1M": 2,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-mini",
             "notSupported": {
@@ -2756,6 +2764,7 @@
             },
             "completionTokenCostPer1M": 4.4,
             "currency": "usd",
+            "deprecatedOn": "2025-10-27",
             "isDefault": false,
             "name": "o1-mini",
             "notSupported": {
@@ -2786,6 +2795,7 @@
             },
             "completionTokenCostPer1M": 4.4,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "o3-mini",
             "notSupported": {
@@ -2817,6 +2827,7 @@
             },
             "completionTokenCostPer1M": 4.4,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "o4-mini",
             "notSupported": {
@@ -2918,6 +2929,7 @@
             },
             "completionTokenCostPer1M": 8,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4.1",
             "promptTokenCostPer1M": 2,
@@ -2942,6 +2954,7 @@
             },
             "completionTokenCostPer1M": 8,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "o3",
             "notSupported": {
@@ -2973,6 +2986,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5",
             "notSupported": {
@@ -3032,6 +3046,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5-chat-latest",
             "notSupported": {
@@ -3060,6 +3075,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5-codex",
             "notSupported": {
@@ -3088,6 +3104,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2027-04-01",
             "isDefault": false,
             "name": "gpt-5.1",
             "notSupported": {
@@ -3121,6 +3138,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-chat-latest",
             "notSupported": {
@@ -3149,6 +3167,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex",
             "notSupported": {
@@ -3177,6 +3196,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-max",
             "notSupported": {
@@ -3372,6 +3392,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4o",
             "promptTokenCostPer1M": 2.5,
@@ -3477,6 +3498,7 @@
             },
             "completionTokenCostPer1M": 14,
             "currency": "usd",
+            "deprecatedOn": "2026-08-10",
             "isDefault": false,
             "name": "gpt-5.2-chat-latest",
             "notSupported": {
@@ -3505,6 +3527,7 @@
             },
             "completionTokenCostPer1M": 14,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.2-codex",
             "notSupported": {
@@ -3566,6 +3589,7 @@
             },
             "completionTokenCostPer1M": 15,
             "currency": "usd",
+            "deprecatedOn": "2026-02-17",
             "isDefault": false,
             "name": "chatgpt-4o-latest",
             "promptTokenCostPer1M": 5,
@@ -3685,6 +3709,7 @@
             },
             "completionTokenCostPer1M": 30,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-4-turbo",
             "promptTokenCostPer1M": 10,
@@ -3871,6 +3896,7 @@
             },
             "completionTokenCostPer1M": 60,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "o1",
             "notSupported": {
@@ -3902,6 +3928,7 @@
             },
             "completionTokenCostPer1M": 60,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-4",
             "promptTokenCostPer1M": 30,
@@ -3923,6 +3950,7 @@
             },
             "completionTokenCostPer1M": 120,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5-pro",
             "notSupported": {
@@ -4022,6 +4050,7 @@
               "thinkingLevels": [],
               "topP": true
             },
+            "deprecatedOn": "2027-01-20",
             "isDefault": false,
             "name": "gpt-audio",
             "provider": "openai",
@@ -4044,6 +4073,7 @@
               "thinkingLevels": [],
               "topP": true
             },
+            "deprecatedOn": "2027-01-20",
             "isDefault": false,
             "name": "gpt-audio-mini",
             "provider": "openai",
@@ -4117,6 +4147,7 @@
               ],
               "topP": true
             },
+            "deprecatedOn": "2027-06-01",
             "isDefault": false,
             "name": "gpt-realtime-2",
             "provider": "openai",
@@ -6623,6 +6654,7 @@
             },
             "completionTokenCostPer1M": 0.4,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5-nano",
             "notSupported": {
@@ -6656,6 +6688,7 @@
             },
             "completionTokenCostPer1M": 0.4,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-4.1-nano",
             "promptTokenCostPer1M": 0.1,
@@ -6726,6 +6759,7 @@
             },
             "completionTokenCostPer1M": 0.6,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4o-mini",
             "promptTokenCostPer1M": 0.15,
@@ -6806,6 +6840,7 @@
             },
             "completionTokenCostPer1M": 1.25,
             "currency": "usd",
+            "deprecatedOn": "2027-04-01",
             "isDefault": false,
             "name": "gpt-5.4-nano",
             "notSupported": {
@@ -6841,6 +6876,7 @@
             },
             "completionTokenCostPer1M": 1.5,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-3.5-turbo",
             "promptTokenCostPer1M": 0.5,
@@ -6862,6 +6898,7 @@
             },
             "completionTokenCostPer1M": 1.6,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4.1-mini",
             "promptTokenCostPer1M": 0.4,
@@ -6893,6 +6930,7 @@
             },
             "completionTokenCostPer1M": 2,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5-mini",
             "notSupported": {
@@ -6933,6 +6971,7 @@
             },
             "completionTokenCostPer1M": 2,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-mini",
             "notSupported": {
@@ -7012,6 +7051,7 @@
             },
             "completionTokenCostPer1M": 4.4,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "o3-mini",
             "notSupported": {
@@ -7051,6 +7091,7 @@
             },
             "completionTokenCostPer1M": 4.4,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "o4-mini",
             "notSupported": {
@@ -7153,6 +7194,7 @@
             },
             "completionTokenCostPer1M": 8,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4.1",
             "promptTokenCostPer1M": 2,
@@ -7184,6 +7226,7 @@
             },
             "completionTokenCostPer1M": 8,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "o3",
             "notSupported": {
@@ -7224,6 +7267,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5",
             "notSupported": {
@@ -7301,6 +7345,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5-chat-latest",
             "notSupported": {
@@ -7338,6 +7383,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5-codex",
             "notSupported": {
@@ -7375,6 +7421,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2027-04-01",
             "isDefault": false,
             "name": "gpt-5.1",
             "notSupported": {
@@ -7417,6 +7464,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-chat-latest",
             "notSupported": {
@@ -7454,6 +7502,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex",
             "notSupported": {
@@ -7491,6 +7540,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.1-codex-max",
             "notSupported": {
@@ -7687,6 +7737,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
+            "deprecatedOn": "2027-01-14",
             "isDefault": false,
             "name": "gpt-4o",
             "promptTokenCostPer1M": 2.5,
@@ -7809,6 +7860,7 @@
             },
             "completionTokenCostPer1M": 14,
             "currency": "usd",
+            "deprecatedOn": "2026-08-10",
             "isDefault": false,
             "name": "gpt-5.2-chat-latest",
             "notSupported": {
@@ -7846,6 +7898,7 @@
             },
             "completionTokenCostPer1M": 14,
             "currency": "usd",
+            "deprecatedOn": "2026-07-23",
             "isDefault": false,
             "name": "gpt-5.2-codex",
             "notSupported": {
@@ -7918,6 +7971,7 @@
             },
             "completionTokenCostPer1M": 15,
             "currency": "usd",
+            "deprecatedOn": "2026-02-17",
             "isDefault": false,
             "name": "chatgpt-4o-latest",
             "promptTokenCostPer1M": 5,
@@ -8039,6 +8093,7 @@
             },
             "completionTokenCostPer1M": 30,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-4-turbo",
             "promptTokenCostPer1M": 10,
@@ -8230,6 +8285,7 @@
             },
             "completionTokenCostPer1M": 60,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "o1",
             "notSupported": {
@@ -8263,6 +8319,7 @@
             },
             "completionTokenCostPer1M": 60,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "name": "gpt-4",
             "promptTokenCostPer1M": 30,
@@ -8291,6 +8348,7 @@
             },
             "completionTokenCostPer1M": 80,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "isExpensive": true,
             "name": "o3-pro",
@@ -8331,6 +8389,7 @@
             },
             "completionTokenCostPer1M": 120,
             "currency": "usd",
+            "deprecatedOn": "2026-12-11",
             "isDefault": false,
             "name": "gpt-5-pro",
             "notSupported": {
@@ -8447,6 +8506,7 @@
             },
             "completionTokenCostPer1M": 600,
             "currency": "usd",
+            "deprecatedOn": "2026-10-23",
             "isDefault": false,
             "isExpensive": true,
             "name": "o1-pro",

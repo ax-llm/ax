@@ -380,6 +380,7 @@
               "thinkingLevels": [],
               "topP": true
             },
+            "deprecatedOn": "2027-01-20",
             "isDefault": false,
             "name": "gpt-audio",
             "provider": "openai",
@@ -402,6 +403,7 @@
               "thinkingLevels": [],
               "topP": true
             },
+            "deprecatedOn": "2027-01-20",
             "isDefault": false,
             "name": "gpt-audio-mini",
             "provider": "openai",
@@ -475,6 +477,7 @@
               ],
               "topP": true
             },
+            "deprecatedOn": "2027-06-01",
             "isDefault": false,
             "name": "gpt-realtime-2",
             "provider": "openai",
