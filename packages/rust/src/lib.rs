@@ -9819,6 +9819,16 @@ impl AxAgent {
                 let mut service = service
                     .try_borrow_mut()
                     .map_err(|_| AxError::runtime("Decision service is busy"))?;
+                if core_arg(args, 0).text() == "relevanceRerank" {
+                    return with_flow_client(&mut *service, || {
+                        _flow_public_rerank(&[
+                            CoreValue::Null,
+                            core_arg(args, 1),
+                            core_arg(args, 2),
+                            core_arg(args, 3),
+                        ])
+                    });
+                }
                 let mut program = AxGen::with_signature(s(&core_arg(args, 0).text())?);
                 program.options = core_value_to_json(&core_arg(args, 1));
                 let output = program.forward_with_options(
@@ -9829,8 +9839,14 @@ impl AxAgent {
                 Ok(core_value_from_json(&output))
             }),
         }));
-        let decision = core_agent_map(&[("ai", host)])?;
         let options = core_get(&self.state, &CoreValue::from("options"), CoreValue::Null);
+        let settings = core_get(
+            &options,
+            &CoreValue::from("decisionOptions"),
+            CoreValue::Null,
+        );
+        let decision = core_map_merge(&[CoreValue::new_map(), settings])?;
+        core_set(&decision, CoreValue::from("ai"), host)?;
         for target in [&self.configured_options, &options] {
             core_set(target, CoreValue::from("decisionOptions"), decision.clone())?;
         }
@@ -23081,9 +23097,24 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             return Err(error);
         }
     };
+    let mut decision_client = None;
     if let Some(script) = fixture.get("decision_responses").and_then(Value::as_array) {
-        let service = FixtureClient::scripted(script.clone(), fixture["features"].clone());
-        agent = agent.with_decision_service(Rc::new(RefCell::new(service)))?;
+        let mut features = fixture["features"].clone();
+        if fixture["decision_mode"] == "rank" {
+            features["structured_outputs"] = json!(true);
+            let options = core_get(&agent.state, &CoreValue::from("options"), CoreValue::Null);
+            core_set(
+                &options,
+                CoreValue::from("decisionOptions"),
+                core_value_from_json(&json!({"mode": "rank"})),
+            )?;
+        }
+        let service = Rc::new(RefCell::new(FixtureClient::scripted(
+            script.clone(),
+            features,
+        )));
+        agent = agent.with_decision_service(service.clone())?;
+        decision_client = Some(service);
     }
     if fixture["stop_before_run"].as_bool() == Some(true) {
         agent.stop();
@@ -23673,8 +23704,13 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
         .into_iter()
         .flatten()
     {
-        let request = &client.requests[check["index"].as_u64().unwrap() as usize];
-        let text = stable_stringify(request);
+        let index = check["index"].as_u64().unwrap() as usize;
+        let request = if check["decision"] == true {
+            decision_client.as_ref().unwrap().borrow().requests[index].clone()
+        } else {
+            client.requests[index].clone()
+        };
+        let text = stable_stringify(&request);
         for value in check
             .get("contains")
             .and_then(Value::as_array)
@@ -23705,6 +23741,12 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
                 "Agent runtime tools leaked into native functions",
             ));
         }
+    }
+    if let Some(expected) = fixture.get("expected_decision_requests") {
+        let count = decision_client
+            .as_ref()
+            .map_or(0, |client| client.borrow().requests.len());
+        expect_json_equal("advisory requests", &json!(count), expected)?;
     }
     if let Some(items) = fixture
         .get("expected_request_contains")
@@ -36431,6 +36473,13 @@ fn core_exception_rewrap(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 }
 
 #[allow(dead_code)]
+fn core_exception_is_denied(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let denied = matches!(core_arg(args, 0), CoreValue::Error(error)
+        if error.error_type.as_deref() == Some("AxExecutionDeniedError"));
+    Ok(CoreValue::Bool(denied))
+}
+
+#[allow(dead_code)]
 fn core_exception_is_aborted(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let aborted = match core_arg(args, 0) {
         CoreValue::Error(error) => {
@@ -39165,6 +39214,25 @@ fn core_agent_stage_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 
 // A one-off AxGen (the context map's distiller and cartographer), forwarded
 // like an agent stage.
+fn core_agent_rerank(args: &[CoreValue]) -> AxResult<CoreValue> {
+    if let CoreValue::Host(host) = core_arg(args, 0) {
+        if host.host_type() == "AxAgentDecisionService" {
+            return host.call_method(
+                "call",
+                &[
+                    CoreValue::from("relevanceRerank"),
+                    core_arg(args, 1),
+                    core_arg(args, 2),
+                    core_arg(args, 3),
+                ],
+            );
+        }
+    }
+    Err(AxError::runtime(
+        "Bind an AI client with with_decision_service",
+    ))
+}
+
 fn core_agent_program_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     if core_get(&core_arg(args, 1), &CoreValue::from("id"), CoreValue::Null).text()
         == "contextSelection"
@@ -119637,6 +119705,69 @@ fn _stream_session_add_turns_impl(args: &[CoreValue]) -> Result<CoreValue, AxErr
     unreachable_code,
     clippy::all
 )]
+fn _agent_advisory_shortlist(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_advisory_shortlist");
+    let mut v_catalog = core_arg(args, 0);
+    let mut v_local = core_arg(args, 1);
+    let mut v_id_key = core_arg(args, 2);
+    let mut v_count = CoreValue::Null;
+    let mut v_current = CoreValue::Null;
+    let mut v_full = CoreValue::Null;
+    let mut v_hint = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_indexed = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_seen = CoreValue::Null;
+    let mut v_used = CoreValue::Null;
+    v_indexed = CoreValue::new_map();
+    for v_item in core_iter(&v_catalog)? {
+        let mut v_item = v_item;
+        v_id = core_get(&v_item, &v_id_key.clone(), CoreValue::Null);
+        core_set(&v_indexed, v_id.clone(), v_item.clone())?;
+    }
+    v_out = CoreValue::new_list();
+    v_seen = CoreValue::new_map();
+    for v_hint in core_iter(&v_local)? {
+        let mut v_hint = v_hint;
+        v_count = core_len(&[v_out.clone()])?;
+        v_full = core_gte(&[v_count.clone(), CoreValue::Num(4f64)])?;
+        if core_truthy(&v_full) {
+            return Ok(v_out.clone());
+        }
+        v_id = core_get(&v_hint, &v_id_key.clone(), CoreValue::Null);
+        v_item = core_get(&v_indexed, &v_id.clone(), CoreValue::Null);
+        v_current = core_is_not_none(&[v_item.clone()])?;
+        if core_truthy(&v_current) {
+            core_append(&v_out, v_item.clone())?;
+            core_set(&v_seen, v_id.clone(), CoreValue::Bool(true))?;
+        }
+    }
+    for v_item in core_iter(&v_catalog)? {
+        let mut v_item = v_item;
+        v_count = core_len(&[v_out.clone()])?;
+        v_full = core_gte(&[v_count.clone(), CoreValue::Num(4f64)])?;
+        if core_truthy(&v_full) {
+            return Ok(v_out.clone());
+        }
+        v_id = core_get(&v_item, &v_id_key.clone(), CoreValue::Null);
+        v_used = core_map_contains(&[v_seen.clone(), v_id.clone()])?;
+        if core_truthy(&v_used) {
+            continue;
+        }
+        core_append(&v_out, v_item.clone())?;
+        core_set(&v_seen, v_id.clone(), CoreValue::Bool(true))?;
+    }
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _agent_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_agent_factory");
     let mut v_signature = core_arg(args, 0);
@@ -120525,6 +120656,251 @@ fn _optimized_artifact(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _agent_advisory_candidate(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_advisory_candidate");
+    let mut v_kind = core_arg(args, 0);
+    let mut v_id = core_arg(args, 1);
+    let mut v_preview = core_arg(args, 2);
+    let mut v_hint = core_arg(args, 3);
+    let mut v_entry = CoreValue::Null;
+    let mut v_qualified = CoreValue::Null;
+    v_entry = CoreValue::new_map();
+    v_qualified = core_string_format(&[CoreValue::from("{}/{}"), v_kind.clone(), v_id.clone()])?;
+    core_set(&v_entry, CoreValue::from("id"), v_qualified.clone())?;
+    core_set(&v_entry, CoreValue::from("text"), v_preview.clone())?;
+    core_set(&v_entry, CoreValue::from("kind"), v_kind.clone())?;
+    core_set(&v_entry, CoreValue::from("hint"), v_hint.clone())?;
+    return Ok(v_entry.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_advisory_candidates(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_advisory_candidates");
+    let mut v_state = core_arg(args, 0);
+    let mut v_local = core_arg(args, 1);
+    let mut v_all_memories = CoreValue::Null;
+    let mut v_candidates = CoreValue::Null;
+    let mut v_catalog = CoreValue::Null;
+    let mut v_content = CoreValue::Null;
+    let mut v_description = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_entry = CoreValue::Null;
+    let mut v_flags = CoreValue::Null;
+    let mut v_functions = CoreValue::Null;
+    let mut v_group = CoreValue::Null;
+    let mut v_groups = CoreValue::Null;
+    let mut v_hint = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_line = CoreValue::Null;
+    let mut v_loaded = CoreValue::Null;
+    let mut v_member = CoreValue::Null;
+    let mut v_members = CoreValue::Null;
+    let mut v_memories = CoreValue::Null;
+    let mut v_memory = CoreValue::Null;
+    let mut v_memory_hints = CoreValue::Null;
+    let mut v_module_hints = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_namespace = CoreValue::Null;
+    let mut v_preferred = CoreValue::Null;
+    let mut v_preview = CoreValue::Null;
+    let mut v_seen = CoreValue::Null;
+    let mut v_selection = CoreValue::Null;
+    let mut v_skill = CoreValue::Null;
+    let mut v_skill_hints = CoreValue::Null;
+    let mut v_skills = CoreValue::Null;
+    let mut v_snippet = CoreValue::Null;
+    let mut v_split = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_title = CoreValue::Null;
+    let mut v_trimmed = CoreValue::Null;
+    v_candidates = CoreValue::new_list();
+    v_empty = CoreValue::new_list();
+    v_flags = core_get(&v_state, &CoreValue::from("policy_flags"), CoreValue::Null);
+    v_module_hints = core_get(
+        &v_flags,
+        &CoreValue::from("moduleHintEnabled"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_module_hints) {
+        v_split = core_get(
+            &v_state,
+            &CoreValue::from("callable_split"),
+            CoreValue::Null,
+        );
+        v_catalog = core_get(&v_split, &CoreValue::from("discoverable"), v_empty.clone());
+        v_preferred = core_get(&v_local, &CoreValue::from("modules"), v_empty.clone());
+        v_groups = _agent_advisory_shortlist(&[
+            v_catalog.clone(),
+            v_preferred.clone(),
+            CoreValue::from("namespace"),
+        ])?;
+        for v_group in core_iter(&v_groups)? {
+            let mut v_group = v_group;
+            v_namespace = core_get(&v_group, &CoreValue::from("namespace"), CoreValue::Null);
+            v_title = core_get(&v_group, &CoreValue::from("title"), CoreValue::from(""));
+            v_description = core_get(
+                &v_group,
+                &CoreValue::from("description"),
+                CoreValue::from(""),
+            );
+            v_selection = core_get(
+                &v_group,
+                &CoreValue::from("selection_criteria"),
+                CoreValue::from(""),
+            );
+            v_members = core_get(&v_group, &CoreValue::from("callables"), v_empty.clone());
+            v_names = CoreValue::new_list();
+            for v_member in core_iter(&v_members)? {
+                let mut v_member = v_member;
+                v_name = core_get(&v_member, &CoreValue::from("name"), CoreValue::from(""));
+                core_append(&v_names, v_name.clone())?;
+            }
+            v_functions = core_string_join_intrinsic(&[CoreValue::from(" "), v_names.clone()])?;
+            v_text = core_string_format(&[
+                CoreValue::from("Tool module {} {} {} {} {}"),
+                v_namespace.clone(),
+                v_title.clone(),
+                v_selection.clone(),
+                v_description.clone(),
+                v_functions.clone(),
+            ])?;
+            v_preview =
+                core_string_slice(&[v_text.clone(), CoreValue::Num(0f64), CoreValue::Num(512f64)])?;
+            v_hint = CoreValue::new_map();
+            core_set(&v_hint, CoreValue::from("namespace"), v_namespace.clone())?;
+            core_set(&v_hint, CoreValue::from("callables"), v_members.clone())?;
+            v_entry = _agent_advisory_candidate(&[
+                CoreValue::from("modules"),
+                v_namespace.clone(),
+                v_preview.clone(),
+                v_hint.clone(),
+            ])?;
+            core_append(&v_candidates, v_entry.clone())?;
+        }
+    }
+    v_skill_hints = core_get(
+        &v_flags,
+        &CoreValue::from("skillsHintEnabled"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_skill_hints) {
+        v_catalog = core_get(
+            &v_state,
+            &CoreValue::from("skills_catalog"),
+            v_empty.clone(),
+        );
+        v_preferred = core_get(&v_local, &CoreValue::from("skills"), v_empty.clone());
+        v_skills = _agent_advisory_shortlist(&[
+            v_catalog.clone(),
+            v_preferred.clone(),
+            CoreValue::from("id"),
+        ])?;
+        for v_skill in core_iter(&v_skills)? {
+            let mut v_skill = v_skill;
+            v_id = core_get(&v_skill, &CoreValue::from("id"), CoreValue::Null);
+            v_name = core_get(&v_skill, &CoreValue::from("name"), v_id.clone());
+            v_description = core_get(
+                &v_skill,
+                &CoreValue::from("description"),
+                CoreValue::from(""),
+            );
+            v_text = core_string_format(&[
+                CoreValue::from("Skill {} {}"),
+                v_name.clone(),
+                v_description.clone(),
+            ])?;
+            v_preview =
+                core_string_slice(&[v_text.clone(), CoreValue::Num(0f64), CoreValue::Num(384f64)])?;
+            v_hint = CoreValue::new_map();
+            core_set(&v_hint, CoreValue::from("id"), v_id.clone())?;
+            core_set(&v_hint, CoreValue::from("name"), v_name.clone())?;
+            v_entry = _agent_advisory_candidate(&[
+                CoreValue::from("skills"),
+                v_id.clone(),
+                v_preview.clone(),
+                v_hint.clone(),
+            ])?;
+            core_append(&v_candidates, v_entry.clone())?;
+        }
+    }
+    v_memory_hints = core_get(
+        &v_flags,
+        &CoreValue::from("memoriesHintEnabled"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_memory_hints) {
+        v_all_memories = core_get(
+            &v_state,
+            &CoreValue::from("memories_catalog"),
+            v_empty.clone(),
+        );
+        v_loaded = core_get(
+            &v_state,
+            &CoreValue::from("loaded_memories"),
+            v_empty.clone(),
+        );
+        v_catalog = CoreValue::new_list();
+        for v_memory in core_iter(&v_all_memories)? {
+            let mut v_memory = v_memory;
+            v_id = core_get(&v_memory, &CoreValue::from("id"), CoreValue::Null);
+            v_seen =
+                _agent_relevance_has_id(&[v_loaded.clone(), CoreValue::from("id"), v_id.clone()])?;
+            if core_truthy(&v_seen) {
+            } else {
+                core_append(&v_catalog, v_memory.clone())?;
+            }
+        }
+        v_preferred = core_get(&v_local, &CoreValue::from("memories"), v_empty.clone());
+        v_memories = _agent_advisory_shortlist(&[
+            v_catalog.clone(),
+            v_preferred.clone(),
+            CoreValue::from("id"),
+        ])?;
+        for v_memory in core_iter(&v_memories)? {
+            let mut v_memory = v_memory;
+            v_id = core_get(&v_memory, &CoreValue::from("id"), CoreValue::Null);
+            v_content = core_get(&v_memory, &CoreValue::from("content"), CoreValue::from(""));
+            v_line = core_regex_replace(&[
+                CoreValue::from("\\s+"),
+                CoreValue::from(" "),
+                v_content.clone(),
+            ])?;
+            v_trimmed = core_string_trim(&v_line);
+            v_snippet = core_string_slice(&[
+                v_trimmed.clone(),
+                CoreValue::Num(0f64),
+                CoreValue::Num(160f64),
+            ])?;
+            v_preview = core_string_format(&[CoreValue::from("Memory {}"), v_snippet.clone()])?;
+            v_hint = CoreValue::new_map();
+            core_set(&v_hint, CoreValue::from("id"), v_id.clone())?;
+            core_set(&v_hint, CoreValue::from("snippet"), v_snippet.clone())?;
+            v_entry = _agent_advisory_candidate(&[
+                CoreValue::from("memories"),
+                v_id.clone(),
+                v_preview.clone(),
+                v_hint.clone(),
+            ])?;
+            core_append(&v_candidates, v_entry.clone())?;
+        }
+    }
+    return Ok(v_candidates.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _environment_verify_pair(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_environment_verify_pair");
     let mut v_snapshots = core_arg(args, 0);
@@ -120777,6 +121153,356 @@ fn _environment_compare_row(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_changes.clone(),
     )?;
     return Ok(v_result.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_advisory_apply(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_advisory_apply");
+    let mut v_ranked = core_arg(args, 0);
+    let mut v_limit = core_arg(args, 1);
+    let mut v_bucket = CoreValue::Null;
+    let mut v_callables = CoreValue::Null;
+    let mut v_copy = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_description = CoreValue::Null;
+    let mut v_domain = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_full = CoreValue::Null;
+    let mut v_hint = CoreValue::Null;
+    let mut v_hints = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_member = CoreValue::Null;
+    let mut v_memories = CoreValue::Null;
+    let mut v_modules = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_namespace = CoreValue::Null;
+    let mut v_preview = CoreValue::Null;
+    let mut v_qualified = CoreValue::Null;
+    let mut v_room = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_score = CoreValue::Null;
+    let mut v_skills = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_tool = CoreValue::Null;
+    let mut v_tools = CoreValue::Null;
+    v_hints = CoreValue::new_map();
+    v_modules = CoreValue::new_list();
+    v_skills = CoreValue::new_list();
+    v_memories = CoreValue::new_list();
+    v_tools = CoreValue::new_list();
+    v_empty = CoreValue::new_list();
+    core_set(&v_hints, CoreValue::from("modules"), v_modules.clone())?;
+    core_set(&v_hints, CoreValue::from("skills"), v_skills.clone())?;
+    core_set(&v_hints, CoreValue::from("memories"), v_memories.clone())?;
+    core_set(
+        &v_hints,
+        CoreValue::from("tool_candidates"),
+        v_tools.clone(),
+    )?;
+    for v_row in core_iter(&v_ranked)? {
+        let mut v_row = v_row;
+        v_item = core_get(&v_row, &CoreValue::from("item"), CoreValue::Null);
+        v_domain = core_get(&v_item, &CoreValue::from("kind"), CoreValue::Null);
+        v_bucket = core_get(&v_hints, &v_domain.clone(), CoreValue::Null);
+        v_count = core_len(&[v_bucket.clone()])?;
+        v_room = core_lt(&[v_count.clone(), v_limit.clone()])?;
+        if core_truthy(&v_room) {
+        } else {
+            continue;
+        }
+        v_hint = core_get(&v_item, &CoreValue::from("hint"), CoreValue::Null);
+        v_score = core_get(&v_row, &CoreValue::from("probability"), CoreValue::Null);
+        v_copy = CoreValue::new_map();
+        v_copy = core_map_merge(&[v_copy.clone(), v_hint.clone()])?;
+        core_set(&v_copy, CoreValue::from("score"), v_score.clone())?;
+        core_map_delete(&[v_copy.clone(), CoreValue::from("callables")])?;
+        core_append(&v_bucket, v_copy.clone())?;
+        v_namespace = core_get(&v_hint, &CoreValue::from("namespace"), CoreValue::Null);
+        v_callables = core_get(&v_hint, &CoreValue::from("callables"), v_empty.clone());
+        for v_member in core_iter(&v_callables)? {
+            let mut v_member = v_member;
+            v_count = core_len(&[v_tools.clone()])?;
+            v_full = core_gte(&[v_count.clone(), CoreValue::Num(12f64)])?;
+            if core_truthy(&v_full) {
+                break;
+            }
+            v_name = core_get(&v_member, &CoreValue::from("name"), CoreValue::from(""));
+            v_qualified = core_get(
+                &v_member,
+                &CoreValue::from("qualified_name"),
+                CoreValue::Null,
+            );
+            v_description = core_get(
+                &v_member,
+                &CoreValue::from("description"),
+                CoreValue::from(""),
+            );
+            v_text = core_string_format(&[
+                CoreValue::from("{} {} {}"),
+                v_namespace.clone(),
+                v_name.clone(),
+                v_description.clone(),
+            ])?;
+            v_preview =
+                core_string_slice(&[v_text.clone(), CoreValue::Num(0f64), CoreValue::Num(512f64)])?;
+            v_tool = CoreValue::new_map();
+            core_set(&v_tool, CoreValue::from("id"), v_qualified.clone())?;
+            core_set(&v_tool, CoreValue::from("text"), v_preview.clone())?;
+            core_append(&v_tools, v_tool.clone())?;
+        }
+    }
+    return Ok(v_hints.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_rank_decision_hints(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_rank_decision_hints");
+    let mut v_state = core_arg(args, 0);
+    let mut v_values = core_arg(args, 1);
+    let mut v_options = core_arg(args, 2);
+    let mut v_aborted = CoreValue::Null;
+    let mut v_active = CoreValue::Null;
+    let mut v_available = CoreValue::Null;
+    let mut v_base = CoreValue::Null;
+    let mut v_bound = CoreValue::Null;
+    let mut v_call = CoreValue::Null;
+    let mut v_candidates = CoreValue::Null;
+    let mut v_compare_tools = CoreValue::Null;
+    let mut v_config = CoreValue::Null;
+    let mut v_deadline = CoreValue::Null;
+    let mut v_denial = CoreValue::Null;
+    let mut v_eligible = CoreValue::Null;
+    let mut v_enabled = CoreValue::Null;
+    let mut v_ended = CoreValue::Null;
+    let mut v_entries = CoreValue::Null;
+    let mut v_entry = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_flags = CoreValue::Null;
+    let mut v_hints = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_inputs = CoreValue::Null;
+    let mut v_limit = CoreValue::Null;
+    let mut v_local = CoreValue::Null;
+    let mut v_matches = CoreValue::Null;
+    let mut v_mode = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_negative = CoreValue::Null;
+    let mut v_nonempty = CoreValue::Null;
+    let mut v_now = CoreValue::Null;
+    let mut v_path = CoreValue::Null;
+    let mut v_path0 = CoreValue::Null;
+    let mut v_positive = CoreValue::Null;
+    let mut v_query = CoreValue::Null;
+    let mut v_rank = CoreValue::Null;
+    let mut v_ranked = CoreValue::Null;
+    let mut v_ranking = CoreValue::Null;
+    let mut v_remaining = CoreValue::Null;
+    let mut v_report = CoreValue::Null;
+    let mut v_reports = CoreValue::Null;
+    let mut v_service = CoreValue::Null;
+    let mut v_slot = CoreValue::Null;
+    let mut v_split = CoreValue::Null;
+    let mut v_started = CoreValue::Null;
+    let mut v_task = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_timely = CoreValue::Null;
+    let mut v_timeout = CoreValue::Null;
+    let mut v_tool = CoreValue::Null;
+    let mut v_tool_count = CoreValue::Null;
+    let mut v_tools = CoreValue::Null;
+    let mut v_tools_path = CoreValue::Null;
+    let mut v_two = CoreValue::Null;
+    let mut v_usage = CoreValue::Null;
+    let mut v_within = CoreValue::Null;
+    v_base = core_get(&v_state, &CoreValue::from("options"), CoreValue::Null);
+    v_config = core_get(
+        &v_base,
+        &CoreValue::from("decisionOptions"),
+        CoreValue::Null,
+    );
+    v_config = core_get(
+        &v_base,
+        &CoreValue::from("decision_options"),
+        v_config.clone(),
+    );
+    v_mode = core_get(&v_config, &CoreValue::from("mode"), CoreValue::Null);
+    v_rank = core_eq(&[v_mode.clone(), CoreValue::from("rank")])?;
+    v_service = core_get(&v_config, &CoreValue::from("ai"), CoreValue::Null);
+    v_bound = core_truthy_value(&[v_service.clone()])?;
+    v_eligible = core_and(&[v_rank.clone(), v_bound.clone()])?;
+    if core_truthy(&v_eligible) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_flags = core_get(&v_state, &CoreValue::from("policy_flags"), CoreValue::Null);
+    v_enabled = core_get(
+        &v_flags,
+        &CoreValue::from("relevanceHintsEnabled"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_enabled) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_split = _split_context_values(&[v_state.clone(), v_values.clone()])?;
+    v_inputs = core_get(&v_split, &CoreValue::from("values"), CoreValue::Null);
+    v_text = _agent_rank_task_text(&[v_inputs.clone(), CoreValue::from("")])?;
+    v_task = core_string_trim(&v_text);
+    v_query = core_string_slice(&[
+        v_task.clone(),
+        CoreValue::Num(0f64),
+        CoreValue::Num(2048f64),
+    ])?;
+    v_nonempty = core_ne(&[v_query.clone(), CoreValue::from("")])?;
+    v_ranking = core_get(
+        &v_state,
+        &CoreValue::from("relevance_ranking_options"),
+        CoreValue::Null,
+    );
+    v_limit = core_get(&v_ranking, &CoreValue::from("topK"), CoreValue::Num(3f64));
+    v_positive = core_gt(&[v_limit.clone(), CoreValue::Num(0f64)])?;
+    v_active = core_and(&[v_nonempty.clone(), v_positive.clone()])?;
+    if core_truthy(&v_active) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_local =
+        _agent_build_relevance_hints(&[v_state.clone(), v_inputs.clone(), CoreValue::from("")])?;
+    v_candidates = _agent_advisory_candidates(&[v_state.clone(), v_local.clone()])?;
+    v_available = core_truthy_value(&[v_candidates.clone()])?;
+    if core_truthy(&v_available) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_slot = _agent_take_subquery_slot(&[v_state.clone(), v_options.clone()])?;
+    if core_truthy(&v_slot) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    v_timeout = core_get(
+        &v_ranking,
+        &CoreValue::from("decisionTimeoutMs"),
+        CoreValue::Num(2000f64),
+    );
+    v_started = core_flow_now(&[])?;
+    v_deadline = core_add(&[v_started.clone(), v_timeout.clone()])?;
+    v_call = CoreValue::new_map();
+    v_call = core_map_merge(&[v_call.clone(), v_options.clone()])?;
+    v_reports = CoreValue::new_list();
+    v_path0 = core_get(
+        &v_options,
+        &CoreValue::from("executionPath"),
+        CoreValue::from("root"),
+    );
+    v_path = core_string_format(&[CoreValue::from("{}/executor/relevance"), v_path0.clone()])?;
+    core_set(&v_call, CoreValue::from("executionPath"), v_path.clone())?;
+    core_set(&v_call, CoreValue::from("timeoutMs"), v_timeout.clone())?;
+    core_set(
+        &v_call,
+        CoreValue::from("_ax_execution_reports"),
+        v_reports.clone(),
+    )?;
+    core_map_delete(&[v_call.clone(), CoreValue::from("model")])?;
+    core_map_delete(&[v_call.clone(), CoreValue::from("topK")])?;
+    let __core_try: Result<CoreFlow, AxError> = (|| {
+        v_ranked = core_agent_rerank(&[
+            v_service.clone(),
+            v_query.clone(),
+            v_candidates.clone(),
+            v_call.clone(),
+        ])?;
+        v_hints = _agent_advisory_apply(&[v_ranked.clone(), v_limit.clone()])?;
+        v_tools = core_get(
+            &v_hints,
+            &CoreValue::from("tool_candidates"),
+            CoreValue::Null,
+        );
+        core_map_delete(&[v_hints.clone(), CoreValue::from("tool_candidates")])?;
+        v_tool_count = core_len(&[v_tools.clone()])?;
+        v_compare_tools = core_gt(&[v_tool_count.clone(), CoreValue::Num(1f64)])?;
+        v_now = core_flow_now(&[])?;
+        v_negative = core_mul(&[v_now.clone(), CoreValue::Num(-1f64)])?;
+        v_remaining = core_add(&[v_deadline.clone(), v_negative.clone()])?;
+        v_within = core_gt(&[v_remaining.clone(), CoreValue::Num(0f64)])?;
+        v_two = core_and(&[v_compare_tools.clone(), v_within.clone()])?;
+        if core_truthy(&v_two) {
+            v_slot = _agent_take_subquery_slot(&[v_state.clone(), v_options.clone()])?;
+            if core_truthy(&v_slot) {
+                v_tools_path = core_string_format(&[CoreValue::from("{}/tools"), v_path.clone()])?;
+                core_set(
+                    &v_call,
+                    CoreValue::from("executionPath"),
+                    v_tools_path.clone(),
+                )?;
+                core_set(&v_call, CoreValue::from("timeoutMs"), v_remaining.clone())?;
+                core_set(&v_call, CoreValue::from("topK"), v_limit.clone())?;
+                v_matches = core_agent_rerank(&[
+                    v_service.clone(),
+                    v_query.clone(),
+                    v_tools.clone(),
+                    v_call.clone(),
+                ])?;
+                v_names = CoreValue::new_list();
+                for v_entry in core_iter(&v_matches)? {
+                    let mut v_entry = v_entry;
+                    v_tool = core_get(&v_entry, &CoreValue::from("item"), CoreValue::Null);
+                    v_id = core_get(&v_tool, &CoreValue::from("id"), CoreValue::Null);
+                    core_append(&v_names, v_id.clone())?;
+                }
+                core_set(&v_hints, CoreValue::from("tools"), v_names.clone())?;
+            }
+        }
+        v_ended = core_flow_now(&[])?;
+        v_timely = core_lte(&[v_ended.clone(), v_deadline.clone()])?;
+        if core_truthy(&v_timely) {
+            core_set(
+                &v_state,
+                CoreValue::from("relevance_hints_for_turn"),
+                v_hints.clone(),
+            )?;
+        }
+        Ok(CoreFlow::Normal)
+    })();
+    match __core_try {
+        Ok(CoreFlow::Normal) => {}
+        Ok(CoreFlow::Return(value)) => return Ok(value),
+        Ok(CoreFlow::Break) => unreachable!("break outside loop"),
+        Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
+        Err(__core_caught) => {
+            v_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+            v_aborted = core_exception_is_aborted(&[v_error.clone()])?;
+            if core_truthy(&v_aborted) {
+                return Err(core_as_error(&v_error));
+            }
+            v_denial = core_exception_is_denied(&[v_error.clone()])?;
+            if core_truthy(&v_denial) {
+                return Err(core_as_error(&v_error));
+            }
+        }
+    }
+    v_usage = CoreValue::new_list();
+    for v_report in core_iter(&v_reports)? {
+        let mut v_report = v_report;
+        v_entries = core_get(&v_report, &CoreValue::from("usage"), CoreValue::Null);
+        for v_entry in core_iter(&v_entries)? {
+            let mut v_entry = v_entry;
+            core_append(&v_usage, v_entry.clone())?;
+        }
+    }
+    core_set(&v_state, CoreValue::from("decision_usage"), v_usage.clone())?;
+    return Ok(CoreValue::Null);
 }
 
 #[allow(
@@ -139913,6 +140639,7 @@ fn _agent_render_relevance_hints(args: &[CoreValue]) -> Result<CoreValue, AxErro
     let mut v_has_modules = CoreValue::Null;
     let mut v_has_skills = CoreValue::Null;
     let mut v_has_snippet = CoreValue::Null;
+    let mut v_has_tools = CoreValue::Null;
     let mut v_id = CoreValue::Null;
     let mut v_id2 = CoreValue::Null;
     let mut v_line = CoreValue::Null;
@@ -139939,6 +140666,7 @@ fn _agent_render_relevance_hints(args: &[CoreValue]) -> Result<CoreValue, AxErro
     let mut v_skill_section = CoreValue::Null;
     let mut v_skills = CoreValue::Null;
     let mut v_snippet = CoreValue::Null;
+    let mut v_tools = CoreValue::Null;
     v_empty_list = CoreValue::new_list();
     v_sections = CoreValue::new_list();
     v_modules = core_get(&v_hints, &CoreValue::from("modules"), v_empty_list.clone());
@@ -139958,6 +140686,16 @@ fn _agent_render_relevance_hints(args: &[CoreValue]) -> Result<CoreValue, AxErro
         }
         v_body = core_string_join_intrinsic(&[CoreValue::from("\n"), v_lines.clone()])?;
         v_section = core_string_format(&[CoreValue::from("Modules:\n{}"), v_body.clone()])?;
+        core_append(&v_sections, v_section.clone())?;
+    }
+    v_tools = core_get(&v_hints, &CoreValue::from("tools"), v_empty_list.clone());
+    v_has_tools = core_truthy_value(&[v_tools.clone()])?;
+    if core_truthy(&v_has_tools) {
+        v_body = core_string_join_intrinsic(&[CoreValue::from("\n"), v_tools.clone()])?;
+        v_section = core_string_format(&[
+            CoreValue::from("Tools to inspect after discovery\n{}"),
+            v_body.clone(),
+        ])?;
         core_append(&v_sections, v_section.clone())?;
     }
     v_skills = core_get(&v_hints, &CoreValue::from("skills"), v_empty_list.clone());
@@ -143045,12 +143783,14 @@ fn _merge_agent_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_children = CoreValue::Null;
     let mut v_children_count = CoreValue::Null;
     let mut v_count = CoreValue::Null;
+    let mut v_decisions = CoreValue::Null;
     let mut v_distiller_usage = CoreValue::Null;
     let mut v_empty_list = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_entry = CoreValue::Null;
     let mut v_executor_usage = CoreValue::Null;
     let mut v_has_children = CoreValue::Null;
+    let mut v_has_decisions = CoreValue::Null;
     let mut v_responder_stage_usage = CoreValue::Null;
     let mut v_responder_usage = CoreValue::Null;
     let mut v_usage = CoreValue::Null;
@@ -143081,6 +143821,15 @@ fn _merge_agent_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_count.clone(),
     )?;
     core_set(&v_usage, CoreValue::from("actor"), v_actor.clone())?;
+    v_decisions = core_get(
+        &v_state,
+        &CoreValue::from("decision_usage"),
+        v_empty_list.clone(),
+    );
+    v_has_decisions = core_truthy_value(&[v_decisions.clone()])?;
+    if core_truthy(&v_has_decisions) {
+        core_set(&v_usage, CoreValue::from("decisions"), v_decisions.clone())?;
+    }
     core_set(
         &v_usage,
         CoreValue::from("responder"),
@@ -149361,6 +150110,7 @@ fn _agent_select_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_aborted = CoreValue::Null;
     let mut v_base = CoreValue::Null;
     let mut v_blank = CoreValue::Null;
+    let mut v_bound = CoreValue::Null;
     let mut v_chosen = CoreValue::Null;
     let mut v_config = CoreValue::Null;
     let mut v_count = CoreValue::Null;
@@ -149372,8 +150122,11 @@ fn _agent_select_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_inputs = CoreValue::Null;
     let mut v_items = CoreValue::Null;
     let mut v_memories = CoreValue::Null;
+    let mut v_mode = CoreValue::Null;
     let mut v_namespaces = CoreValue::Null;
     let mut v_none = CoreValue::Null;
+    let mut v_preload = CoreValue::Null;
+    let mut v_rank_only = CoreValue::Null;
     let mut v_rank_text = CoreValue::Null;
     let mut v_recall = CoreValue::Null;
     let mut v_search = CoreValue::Null;
@@ -149396,7 +150149,11 @@ fn _agent_select_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_config.clone(),
     );
     v_service = core_get(&v_config, &CoreValue::from("ai"), CoreValue::Null);
-    v_enabled = core_is_not_none(&[v_service.clone()])?;
+    v_bound = core_truthy_value(&[v_service.clone()])?;
+    v_mode = core_get(&v_config, &CoreValue::from("mode"), CoreValue::Null);
+    v_rank_only = core_eq(&[v_mode.clone(), CoreValue::from("rank")])?;
+    v_preload = core_not(&[v_rank_only.clone()])?;
+    v_enabled = core_and(&[v_bound.clone(), v_preload.clone()])?;
     if core_truthy(&v_enabled) {
     } else {
         return Ok(v_state.clone());
@@ -149794,6 +150551,7 @@ fn _agent_run_actor_stages(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         CoreValue::from("relevance_hints_for_turn"),
         v_relevance_hints_for_turn.clone(),
     )?;
+    core_map_delete(&[v_state.clone(), CoreValue::from("decision_usage")])?;
     v_preset_memories = core_get(
         &v_values,
         &CoreValue::from("memories"),
@@ -150611,6 +151369,9 @@ fn _agent_run_actor_stages(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         ])?;
     }
     v_run_executor = core_not(&[v_distiller_is_respond.clone()])?;
+    if core_truthy(&v_run_executor) {
+        _agent_rank_decision_hints(&[v_state.clone(), v_values.clone(), v_options.clone()])?;
+    }
     v_runtime_executor_enabled = core_and(&[v_run_executor.clone(), v_runtime_enabled.clone()])?;
     if core_truthy(&v_runtime_executor_enabled) {
         v_exec_empty_map = CoreValue::new_map();
@@ -159136,6 +159897,7 @@ fn _flow_decision_checks(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_append(&v_keys, CoreValue::from("on_progress"))?;
     core_append(&v_keys, CoreValue::from("usageContext"))?;
     core_append(&v_keys, CoreValue::from("usage_context"))?;
+    core_append(&v_keys, CoreValue::from("timeoutMs"))?;
     core_append(&v_keys, CoreValue::from("traceContext"))?;
     core_append(&v_keys, CoreValue::from("rateLimiter"))?;
     core_append(&v_keys, CoreValue::from("tracer"))?;
@@ -160162,105 +160924,6 @@ fn _flow_rerank_insert(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn _flow_rerank_batch(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_flow_rerank_batch");
-    let mut v_client = core_arg(args, 0);
-    let mut v_query = core_arg(args, 1);
-    let mut v_batch = core_arg(args, 2);
-    let mut v_options = core_arg(args, 3);
-    let mut v_limit = core_arg(args, 4);
-    let mut v_ranked = core_arg(args, 5);
-    let mut v_answer = CoreValue::Null;
-    let mut v_answered = CoreValue::Null;
-    let mut v_answers = CoreValue::Null;
-    let mut v_criteria = CoreValue::Null;
-    let mut v_evidence = CoreValue::Null;
-    let mut v_index = CoreValue::Null;
-    let mut v_item = CoreValue::Null;
-    let mut v_key = CoreValue::Null;
-    let mut v_keys = CoreValue::Null;
-    let mut v_passes = CoreValue::Null;
-    let mut v_positive = CoreValue::Null;
-    let mut v_prefix = CoreValue::Null;
-    let mut v_previews = CoreValue::Null;
-    let mut v_probability = CoreValue::Null;
-    let mut v_question = CoreValue::Null;
-    let mut v_row = CoreValue::Null;
-    let mut v_serialized = CoreValue::Null;
-    let mut v_status = CoreValue::Null;
-    let mut v_text = CoreValue::Null;
-    let mut v_under_ten = CoreValue::Null;
-    let mut v_value = CoreValue::Null;
-    v_criteria = CoreValue::new_map();
-    v_previews = CoreValue::new_list();
-    v_keys = CoreValue::new_list();
-    v_index = CoreValue::Num(0f64);
-    for v_item in core_iter(&v_batch)? {
-        let mut v_item = v_item;
-        v_prefix = CoreValue::from("row");
-        v_under_ten = core_lt(&[v_index.clone(), CoreValue::Num(10f64)])?;
-        if core_truthy(&v_under_ten) {
-            v_prefix = CoreValue::from("row0");
-        }
-        v_key = core_string_format(&[CoreValue::from("{}{}"), v_prefix.clone(), v_index.clone()])?;
-        v_question = core_string_format(&[
-            CoreValue::from("Does candidate {} directly help answer or carry out the query?"),
-            v_index.clone(),
-        ])?;
-        core_set(&v_criteria, v_key.clone(), v_question.clone())?;
-        core_append(&v_keys, v_key.clone())?;
-        v_row = CoreValue::new_map();
-        v_text = core_get(&v_item, &CoreValue::from("text"), CoreValue::Null);
-        core_set(&v_row, CoreValue::from("index"), v_index.clone())?;
-        core_set(&v_row, CoreValue::from("text"), v_text.clone())?;
-        core_append(&v_previews, v_row.clone())?;
-        v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
-    }
-    v_evidence = CoreValue::new_map();
-    core_set(&v_evidence, CoreValue::from("query"), v_query.clone())?;
-    core_set(
-        &v_evidence,
-        CoreValue::from("candidates"),
-        v_previews.clone(),
-    )?;
-    v_serialized = core_json_stable_stringify(&[v_evidence.clone()])?;
-    v_answers = _flow_public_decision_checks(&[
-        v_client.clone(),
-        v_serialized.clone(),
-        v_criteria.clone(),
-        v_options.clone(),
-    ])?;
-    v_index = CoreValue::Num(0f64);
-    for v_item in core_iter(&v_batch)? {
-        let mut v_item = v_item;
-        v_key = core_list_get(&[v_keys.clone(), v_index.clone(), CoreValue::Null])?;
-        v_answer = core_get(&v_answers, &v_key.clone(), CoreValue::Null);
-        v_status = core_get(&v_answer, &CoreValue::from("status"), CoreValue::Null);
-        v_answered = core_eq(&[v_status.clone(), CoreValue::from("answered")])?;
-        v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
-        v_passes = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
-        v_positive = core_and(&[v_answered.clone(), v_passes.clone()])?;
-        if core_truthy(&v_positive) {
-            v_probability = core_get(&v_answer, &CoreValue::from("probability"), CoreValue::Null);
-            v_ranked = _flow_rerank_insert(&[
-                v_ranked.clone(),
-                v_item.clone(),
-                v_probability.clone(),
-                v_limit.clone(),
-            ])?;
-        }
-        v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
-    }
-    return Ok(v_ranked.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _flow_logical_execution_plan(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_logical_execution_plan");
     let mut v_flow = core_arg(args, 0);
@@ -160389,6 +161052,105 @@ fn _flow_logical_execution_plan(args: &[CoreValue]) -> Result<CoreValue, AxError
     v_projection = core_get(&v_flow, &CoreValue::from("returns"), CoreValue::Null);
     core_set(&v_logical, CoreValue::from("returns"), v_projection.clone())?;
     return Ok(v_logical.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _flow_rerank_batch(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_rerank_batch");
+    let mut v_client = core_arg(args, 0);
+    let mut v_query = core_arg(args, 1);
+    let mut v_batch = core_arg(args, 2);
+    let mut v_options = core_arg(args, 3);
+    let mut v_limit = core_arg(args, 4);
+    let mut v_ranked = core_arg(args, 5);
+    let mut v_answer = CoreValue::Null;
+    let mut v_answered = CoreValue::Null;
+    let mut v_answers = CoreValue::Null;
+    let mut v_criteria = CoreValue::Null;
+    let mut v_evidence = CoreValue::Null;
+    let mut v_index = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_passes = CoreValue::Null;
+    let mut v_positive = CoreValue::Null;
+    let mut v_prefix = CoreValue::Null;
+    let mut v_previews = CoreValue::Null;
+    let mut v_probability = CoreValue::Null;
+    let mut v_question = CoreValue::Null;
+    let mut v_row = CoreValue::Null;
+    let mut v_serialized = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_under_ten = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_criteria = CoreValue::new_map();
+    v_previews = CoreValue::new_list();
+    v_keys = CoreValue::new_list();
+    v_index = CoreValue::Num(0f64);
+    for v_item in core_iter(&v_batch)? {
+        let mut v_item = v_item;
+        v_prefix = CoreValue::from("row");
+        v_under_ten = core_lt(&[v_index.clone(), CoreValue::Num(10f64)])?;
+        if core_truthy(&v_under_ten) {
+            v_prefix = CoreValue::from("row0");
+        }
+        v_key = core_string_format(&[CoreValue::from("{}{}"), v_prefix.clone(), v_index.clone()])?;
+        v_question = core_string_format(&[
+            CoreValue::from("Does candidate {} directly help answer or carry out the query?"),
+            v_index.clone(),
+        ])?;
+        core_set(&v_criteria, v_key.clone(), v_question.clone())?;
+        core_append(&v_keys, v_key.clone())?;
+        v_row = CoreValue::new_map();
+        v_text = core_get(&v_item, &CoreValue::from("text"), CoreValue::Null);
+        core_set(&v_row, CoreValue::from("index"), v_index.clone())?;
+        core_set(&v_row, CoreValue::from("text"), v_text.clone())?;
+        core_append(&v_previews, v_row.clone())?;
+        v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
+    }
+    v_evidence = CoreValue::new_map();
+    core_set(&v_evidence, CoreValue::from("query"), v_query.clone())?;
+    core_set(
+        &v_evidence,
+        CoreValue::from("candidates"),
+        v_previews.clone(),
+    )?;
+    v_serialized = core_json_stable_stringify(&[v_evidence.clone()])?;
+    v_answers = _flow_public_decision_checks(&[
+        v_client.clone(),
+        v_serialized.clone(),
+        v_criteria.clone(),
+        v_options.clone(),
+    ])?;
+    v_index = CoreValue::Num(0f64);
+    for v_item in core_iter(&v_batch)? {
+        let mut v_item = v_item;
+        v_key = core_list_get(&[v_keys.clone(), v_index.clone(), CoreValue::Null])?;
+        v_answer = core_get(&v_answers, &v_key.clone(), CoreValue::Null);
+        v_status = core_get(&v_answer, &CoreValue::from("status"), CoreValue::Null);
+        v_answered = core_eq(&[v_status.clone(), CoreValue::from("answered")])?;
+        v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
+        v_passes = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
+        v_positive = core_and(&[v_answered.clone(), v_passes.clone()])?;
+        if core_truthy(&v_positive) {
+            v_probability = core_get(&v_answer, &CoreValue::from("probability"), CoreValue::Null);
+            v_ranked = _flow_rerank_insert(&[
+                v_ranked.clone(),
+                v_item.clone(),
+                v_probability.clone(),
+                v_limit.clone(),
+            ])?;
+        }
+        v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
+    }
+    return Ok(v_ranked.clone());
 }
 
 #[allow(
@@ -179028,7 +179790,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1382 of 1382 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1387 of 1387 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

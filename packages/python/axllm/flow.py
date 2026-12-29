@@ -30,6 +30,7 @@ from .ai import (
     _strip_runtime_hooks,
 )
 from .gen import (
+    _core_flow_now,
     _gen_cache_revision,
     _stream_program_deltas,
     AxGen,
@@ -841,10 +842,6 @@ def _core_flow_agent_state(program):
     return program.state if isinstance(program, AxAgent) else None
 
 
-def _core_flow_now():
-    return time.monotonic_ns() // 1_000_000
-
-
 def _core_flow_forward_rewrite(owner, client, values, options, specs):
     nodes = []
     for spec in specs:
@@ -1232,6 +1229,7 @@ def _flow_decision_checks(primary: Any, model: Any, evidence: Any, criteria: Any
     keys.append("on_progress")
     keys.append("usageContext")
     keys.append("usage_context")
+    keys.append("timeoutMs")
     keys.append("traceContext")
     keys.append("rateLimiter")
     keys.append("tracer")
@@ -1749,52 +1747,6 @@ def _flow_rerank_insert(ranked: list[Any], item: Any, probability: float, limit:
     return next
 
 
-def _flow_rerank_batch(client: Any, query: str, batch: list[Any], options: Any, limit: float, ranked: list[Any]) -> list[Any]:
-    _core_coverage_mark("_flow_rerank_batch")
-    criteria = {}
-    previews = []
-    keys = []
-    index = 0
-    for item in batch:
-        prefix = "row"
-        under_ten = _core_lt(index, 10)
-        if under_ten:
-            prefix = "row0"
-        else:
-            pass
-        key = _core_string_format("{}{}", prefix, index)
-        question = _core_string_format("Does candidate {} directly help answer or carry out the query?", index)
-        criteria[key] = question
-        keys.append(key)
-        row = {}
-        text = _core_get(item, "text", None)
-        row["index"] = index
-        row["text"] = text
-        previews.append(row)
-        index = _core_add(index, 1)
-    evidence = {}
-    evidence["query"] = query
-    evidence["candidates"] = previews
-    serialized = _core_json_stable_stringify(evidence)
-    answers = _flow_public_decision_checks(client, serialized, criteria, options)
-    index = 0
-    for item in batch:
-        key = _core_list_get(keys, index, None)
-        answer = _core_get(answers, key, None)
-        status = _core_get(answer, "status", None)
-        answered = _core_eq(status, "answered")
-        value = _core_get(answer, "value", None)
-        passes = _core_eq(value, True)
-        positive = _core_and(answered, passes)
-        if positive:
-            probability = _core_get(answer, "probability", None)
-            ranked = _flow_rerank_insert(ranked, item, probability, limit)
-        else:
-            pass
-        index = _core_add(index, 1)
-    return ranked
-
-
 def _flow_logical_execution_plan(flow: Any, revision: Any) -> Any:
     _core_coverage_mark("_flow_logical_execution_plan")
     is_text = _core_type_is(revision, "string")
@@ -1855,6 +1807,52 @@ def _flow_logical_execution_plan(flow: Any, revision: Any) -> Any:
     projection = _core_get(flow, "returns", None)
     logical["returns"] = projection
     return logical
+
+
+def _flow_rerank_batch(client: Any, query: str, batch: list[Any], options: Any, limit: float, ranked: list[Any]) -> list[Any]:
+    _core_coverage_mark("_flow_rerank_batch")
+    criteria = {}
+    previews = []
+    keys = []
+    index = 0
+    for item in batch:
+        prefix = "row"
+        under_ten = _core_lt(index, 10)
+        if under_ten:
+            prefix = "row0"
+        else:
+            pass
+        key = _core_string_format("{}{}", prefix, index)
+        question = _core_string_format("Does candidate {} directly help answer or carry out the query?", index)
+        criteria[key] = question
+        keys.append(key)
+        row = {}
+        text = _core_get(item, "text", None)
+        row["index"] = index
+        row["text"] = text
+        previews.append(row)
+        index = _core_add(index, 1)
+    evidence = {}
+    evidence["query"] = query
+    evidence["candidates"] = previews
+    serialized = _core_json_stable_stringify(evidence)
+    answers = _flow_public_decision_checks(client, serialized, criteria, options)
+    index = 0
+    for item in batch:
+        key = _core_list_get(keys, index, None)
+        answer = _core_get(answers, key, None)
+        status = _core_get(answer, "status", None)
+        answered = _core_eq(status, "answered")
+        value = _core_get(answer, "value", None)
+        passes = _core_eq(value, True)
+        positive = _core_and(answered, passes)
+        if positive:
+            probability = _core_get(answer, "probability", None)
+            ranked = _flow_rerank_insert(ranked, item, probability, limit)
+        else:
+            pass
+        index = _core_add(index, 1)
+    return ranked
 
 
 def _flow_execution_fresh_agent(factory: Any, input: Any, counter: Any) -> Any:

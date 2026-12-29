@@ -8118,6 +8118,13 @@ module @ax.agent version "0.1" {
         %section = core.call intrinsic.string.format("Modules:\n{}", %body)
         core.append %sections, %section
       }
+      %tools = core.get %hints["tools"] default %empty_list
+      %has_tools = core.call intrinsic.truthy(%tools)
+      core.if %has_tools {
+        %body = core.call intrinsic.string.join("\n", %tools)
+        %section = core.call intrinsic.string.format("Tools to inspect after discovery\n{}", %body)
+        core.append %sections, %section
+      }
       %skills = core.get %hints["skills"] default %empty_list
       %skill_count = core.call intrinsic.len(%skills)
       %has_skills = core.call intrinsic.gt(%skill_count, 0)
@@ -9681,6 +9688,9 @@ module @ax.agent version "0.1" {
       %usage = core.map
       core.set %usage["chat_log_entries"] = %count
       core.set %usage["actor"] = %actor
+      %decisions = core.get %state["decision_usage"] default %empty_list
+      %has_decisions = core.call intrinsic.truthy(%decisions)
+      core.if %has_decisions { core.set %usage["decisions"] = %decisions }
       core.set %usage["responder"] = %responder_usage
       %empty_map = core.map
       %children = core.get %state["children_usage"] default %empty_map
@@ -12747,7 +12757,11 @@ module @ax.agent version "0.1" {
       %config = core.get %base["decisionOptions"] default null
       %config = core.get %base["decision_options"] default %config
       %service = core.get %config["ai"] default null
-      %enabled = core.call intrinsic.is_not_none(%service)
+      %bound = core.call intrinsic.truthy(%service)
+      %mode = core.get %config["mode"]
+      %rank_only = core.call intrinsic.eq(%mode, "rank")
+      %preload = core.call intrinsic.not(%rank_only)
+      %enabled = core.call intrinsic.and(%bound, %preload)
       core.if %enabled {} else { core.return %state }
       %split = core.call @split_context_values(%state, %values)
       %inputs = core.get %split["values"]
@@ -12826,6 +12840,7 @@ module @ax.agent version "0.1" {
       core.set %state["used_memories"] = %used_memories
       core.set %state["used_skills"] = %used_skills
       core.set %state["relevance_hints_for_turn"] = %relevance_hints_for_turn
+      core.call intrinsic.map.delete(%state, "decision_usage")
       %preset_memories = core.get %values["memories"] default %empty_list
       %loaded_memories = core.call @agent_merge_memory_results(%loaded_memories, %preset_memories)
       core.set %state["loaded_memories"] = %loaded_memories
@@ -13097,6 +13112,7 @@ module @ax.agent version "0.1" {
         core.call @agent_record_trace_event(%state, "stage_skipped", %skip_event)
       }
       %run_executor = core.call intrinsic.not(%distiller_is_respond)
+      core.if %run_executor { core.call @agent_rank_decision_hints(%state, %values, %options) }
       %runtime_executor_enabled = core.call intrinsic.and(%run_executor, %runtime_enabled)
       core.if %runtime_executor_enabled {
         %exec_empty_map = core.map

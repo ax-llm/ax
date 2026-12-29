@@ -2516,8 +2516,11 @@ static void run_agent_forward(Value fixture) {
   Value agent_options = Core::get(fixture, "options", Value::object());
   std::unique_ptr<ConformanceScriptedAI> decision;
   if (!Core::get(fixture, "decision_responses").is_null()) {
-    decision = std::make_unique<ConformanceScriptedAI>(Core::get(fixture, "decision_responses"), Core::get(fixture, "features"));
-    Core::set(agent_options, "decisionOptions", Value(Object{{"ai", Core::client_ref(*decision)}}));
+    const auto mode = Core::get(fixture, "decision_mode", "preload");
+    auto features = Core::map_merge(Value::object(), Core::get(fixture, "features"));
+    if (display(mode) == "rank") Core::set(features, "structured_outputs", true);
+    decision = std::make_unique<ConformanceScriptedAI>(Core::get(fixture, "decision_responses"), features);
+    Core::set(agent_options, "decisionOptions", object({{"ai", Core::client_ref(*decision)}, {"mode", mode}}));
   }
   Value semantic_observer_transcript = Value::array();
   // The turn records the run hands onTurnRecord, in call order.
@@ -2853,7 +2856,11 @@ static void run_agent_forward(Value fixture) {
     }
     assert_equal(Value(actual), Core::get(spec, "messages"), stage + " first request");
   }
-  for(auto check:Core::iter(Core::get(fixture,"expected_request_checks",Value::array()))){auto request=client.requests.at(static_cast<size_t>(std::stoul(display(Core::get(check,"index")))));auto text=stringify(request);for(auto value:Core::iter(Core::get(check,"contains",Value::array())))if(text.find(display(value))==std::string::npos)throw AxError("fixture","Child request missing "+display(value));for(auto value:Core::iter(Core::get(check,"not_contains",Value::array())))if(text.find(display(value))!=std::string::npos)throw AxError("fixture","Child request exposed "+display(value));if(Core::truthy(Core::get(check,"functions_absent"))&&Core::truthy(Core::get(request,"functions")))throw AxError("fixture","Agent runtime tools leaked into native functions");}
+  const auto expected_decisions = Core::get(fixture, "expected_decision_requests");
+  if (!expected_decisions.is_null()) {
+    assert_equal(Value(static_cast<double>(decision->requests.size())), expected_decisions, "advisory requests");
+  }
+  for(auto check:Core::iter(Core::get(fixture,"expected_request_checks",Value::array()))){const auto& requests=Core::truthy(Core::get(check,"decision"))?decision->requests:client.requests;auto request=requests.at(static_cast<size_t>(std::stoul(display(Core::get(check,"index")))));auto text=stringify(request);for(auto value:Core::iter(Core::get(check,"contains",Value::array())))if(text.find(display(value))==std::string::npos)throw AxError("fixture","Child request missing "+display(value));for(auto value:Core::iter(Core::get(check,"not_contains",Value::array())))if(text.find(display(value))!=std::string::npos)throw AxError("fixture","Child request exposed "+display(value));if(Core::truthy(Core::get(check,"functions_absent"))&&Core::truthy(Core::get(request,"functions")))throw AxError("fixture","Agent runtime tools leaked into native functions");}
   Value expected_contains = Core::get(fixture, "expected_request_contains");
   if (!expected_contains.is_null()) {
     std::string request_text = stringify(Value(client.requests));

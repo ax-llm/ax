@@ -76,6 +76,7 @@ module @ax.flow_decision_checks version "0.1" {
       core.append %keys, "on_progress"
       core.append %keys, "usageContext"
       core.append %keys, "usage_context"
+      core.append %keys, "timeoutMs"
       core.append %keys, "traceContext"
       core.append %keys, "rateLimiter"
       core.append %keys, "tracer"

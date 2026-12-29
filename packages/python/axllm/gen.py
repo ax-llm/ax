@@ -1387,6 +1387,14 @@ def _core_exception_rewrap(error, message):
     return wrapped
 
 
+def _core_flow_now():
+    return time.monotonic_ns() // 1_000_000
+
+
+def _core_exception_is_denied(error):
+    return isinstance(error, AxExecutionDeniedError)
+
+
 def _core_exception_is_aborted(error):
     return isinstance(error, AxAIServiceAbortedError)
 

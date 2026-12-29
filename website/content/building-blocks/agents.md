@@ -61,4 +61,6 @@ A warehouse may return a long list of stock and a link to the next page. Ax keep
 
 An agent can keep track of earlier results with a context map, look up a saved preference in memory, or load a skill that explains your store’s return policy. [See how it handles longer tasks](/typescript/agents/long-horizon/).
 
+When your app gives an agent many tools or skills, an optional decision model can suggest which ones to look at first. Your app still decides what the agent can access. [Try the Python example](https://github.com/ax-llm/ax/blob/main/src/examples/python/long-agents/rank-agent-hints.py).
+
 Could a smaller model read the results while a stronger one plans the work? [See how Ax tested different models at each stage](/building-blocks/workflows/benchmark/) and what happened to cost and speed.

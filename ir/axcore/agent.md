@@ -27,6 +27,14 @@ skill docs appear on the next executor turn. Actual code execution, sandbox
 permissions, tool handlers, child-agent calls, recall/search callbacks, and
 skill loading remain target-native host boundaries.
 
+`decisionOptions.mode = "rank"` asks an optional decision model to rank short
+tool module, skill, and memory previews before the executor starts. Core reuses
+the flow reranker for that shortlist and a second pass over tools in the chosen
+modules. Private catalog IDs stay with the agent. If the model is unavailable
+or exceeds the shared budget, the executor uses the local hints. The ranking
+does not change tool permissions or load catalog entries. Decision model usage
+is available under `decisions` in agent usage.
+
 The alpha deliberately does not encode arbitrary JavaScript execution,
 production memory/skills search, recursive agents, AxOptimize/GEPA execution,
 judges, prompt mutation, or artifact selection. Each stage remains an AxGen

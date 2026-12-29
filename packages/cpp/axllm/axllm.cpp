@@ -2146,6 +2146,10 @@ Value Core::crypto_sha256_hex(Value text) {
   }
   return Value(std::move(hex));
 }
+Value Core::exception_is_denied(Value error) {
+  return Value(error.is_object() && str(get_key(error, "__type")) == "AxExecutionDeniedError");
+}
+
 Value Core::exception_is_aborted(Value error) {
   return Value(error.is_object() &&
                (str(get_key(error, "__type")) == "AxAIServiceAbortedError" ||
@@ -2362,6 +2366,10 @@ Value Core::flow_now() {
   auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
   return Value(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
 }
+Value Core::agent_rerank(Value client, Value query, Value candidates, Value options) {
+  return _flow_public_rerank(client, query, candidates, options);
+}
+
 Value Core::flow_forward_rewrite(Value owner, Value client, Value values, Value options, Value specs) {
   std::vector<std::unique_ptr<AxGen>> programs;
   Value nodes = Value::array();
@@ -41793,6 +41801,46 @@ Value Core::_stream_session_add_turns_impl(Value messages, Value session) {
   return messages;
 }
 
+Value Core::_agent_advisory_shortlist(Value catalog, Value local, Value id_key) {
+  axir_coverage_mark("_agent_advisory_shortlist");
+  Value indexed = Value::object();
+  for (auto item : Core::iter(catalog)) {
+    Value id = Core::get(item, id_key, Value());
+    Core::set(indexed, id, item);
+  }
+  Value out = Value::array();
+  Value seen = Value::object();
+  for (auto hint : Core::iter(local)) {
+    Value count = Core::len(out);
+    Value full = Core::gte(count, Value(4));
+    if (Core::truthy(full)) {
+      return out;
+    }
+    Value id = Core::get(hint, id_key, Value());
+    Value item = Core::get(indexed, id, Value());
+    Value current = Core::is_not_none(item);
+    if (Core::truthy(current)) {
+      Core::append(out, item);
+      Core::set(seen, id, Value(true));
+    }
+  }
+  for (auto item : Core::iter(catalog)) {
+    Value count = Core::len(out);
+    Value full = Core::gte(count, Value(4));
+    if (Core::truthy(full)) {
+      return out;
+    }
+    Value id = Core::get(item, id_key, Value());
+    Value used = Core::map_contains(seen, id);
+    if (Core::truthy(used)) {
+      continue;
+    }
+    Core::append(out, item);
+    Core::set(seen, id, Value(true));
+  }
+  return out;
+}
+
 Value Core::_agent_factory(Value signature, Value options) {
   axir_coverage_mark("_agent_factory");
   Value empty_list = Value::array();
@@ -42105,6 +42153,101 @@ Value Core::_optimized_artifact(Value optimizer_name, Value optimizer_version, V
   return out;
 }
 
+Value Core::_agent_advisory_candidate(Value kind, Value id, Value preview, Value hint) {
+  axir_coverage_mark("_agent_advisory_candidate");
+  Value entry = Value::object();
+  Value qualified = Core::string_format(Value("{}/{}"), kind, id);
+  Core::set(entry, Value("id"), qualified);
+  Core::set(entry, Value("text"), preview);
+  Core::set(entry, Value("kind"), kind);
+  Core::set(entry, Value("hint"), hint);
+  return entry;
+}
+
+Value Core::_agent_advisory_candidates(Value state, Value local) {
+  axir_coverage_mark("_agent_advisory_candidates");
+  Value candidates = Value::array();
+  Value empty = Value::array();
+  Value flags = Core::get(state, Value("policy_flags"), Value());
+  Value module_hints = Core::get(flags, Value("moduleHintEnabled"), Value(false));
+  if (Core::truthy(module_hints)) {
+    Value split = Core::get(state, Value("callable_split"), Value());
+    Value catalog = Core::get(split, Value("discoverable"), empty);
+    Value preferred = Core::get(local, Value("modules"), empty);
+    Value groups = Core::_agent_advisory_shortlist(catalog, preferred, Value("namespace"));
+    for (auto group : Core::iter(groups)) {
+      Value namespace_ = Core::get(group, Value("namespace"), Value());
+      Value title = Core::get(group, Value("title"), Value(""));
+      Value description = Core::get(group, Value("description"), Value(""));
+      Value selection = Core::get(group, Value("selection_criteria"), Value(""));
+      Value members = Core::get(group, Value("callables"), empty);
+      Value names = Value::array();
+      for (auto member : Core::iter(members)) {
+        Value name = Core::get(member, Value("name"), Value(""));
+        Core::append(names, name);
+      }
+      Value functions = Core::string_join(Value(" "), names);
+      Value text = Core::string_format(Value("Tool module {} {} {} {} {}"), namespace_, title, selection, description, functions);
+      Value preview = Core::string_slice(text, Value(0), Value(512));
+      Value hint = Value::object();
+      Core::set(hint, Value("namespace"), namespace_);
+      Core::set(hint, Value("callables"), members);
+      Value entry = Core::_agent_advisory_candidate(Value("modules"), namespace_, preview, hint);
+      Core::append(candidates, entry);
+    }
+  }
+  Value skill_hints = Core::get(flags, Value("skillsHintEnabled"), Value(false));
+  if (Core::truthy(skill_hints)) {
+    Value catalog = Core::get(state, Value("skills_catalog"), empty);
+    Value preferred = Core::get(local, Value("skills"), empty);
+    Value skills = Core::_agent_advisory_shortlist(catalog, preferred, Value("id"));
+    for (auto skill : Core::iter(skills)) {
+      Value id = Core::get(skill, Value("id"), Value());
+      Value name = Core::get(skill, Value("name"), id);
+      Value description = Core::get(skill, Value("description"), Value(""));
+      Value text = Core::string_format(Value("Skill {} {}"), name, description);
+      Value preview = Core::string_slice(text, Value(0), Value(384));
+      Value hint = Value::object();
+      Core::set(hint, Value("id"), id);
+      Core::set(hint, Value("name"), name);
+      Value entry = Core::_agent_advisory_candidate(Value("skills"), id, preview, hint);
+      Core::append(candidates, entry);
+    }
+  }
+  Value memory_hints = Core::get(flags, Value("memoriesHintEnabled"), Value(false));
+  if (Core::truthy(memory_hints)) {
+    Value all_memories = Core::get(state, Value("memories_catalog"), empty);
+    Value loaded = Core::get(state, Value("loaded_memories"), empty);
+    Value catalog = Value::array();
+    for (auto memory : Core::iter(all_memories)) {
+      Value id = Core::get(memory, Value("id"), Value());
+      Value seen = Core::_agent_relevance_has_id(loaded, Value("id"), id);
+      if (Core::truthy(seen)) {
+        // empty
+      }
+      if (!Core::truthy(seen)) {
+        Core::append(catalog, memory);
+      }
+    }
+    Value preferred = Core::get(local, Value("memories"), empty);
+    Value memories = Core::_agent_advisory_shortlist(catalog, preferred, Value("id"));
+    for (auto memory : Core::iter(memories)) {
+      Value id = Core::get(memory, Value("id"), Value());
+      Value content = Core::get(memory, Value("content"), Value(""));
+      Value line = Core::regex_replace(Value("\\s+"), Value(" "), content);
+      Value trimmed = Core::string_trim(line);
+      Value snippet = Core::string_slice(trimmed, Value(0), Value(160));
+      Value preview = Core::string_format(Value("Memory {}"), snippet);
+      Value hint = Value::object();
+      Core::set(hint, Value("id"), id);
+      Core::set(hint, Value("snippet"), snippet);
+      Value entry = Core::_agent_advisory_candidate(Value("memories"), id, preview, hint);
+      Core::append(candidates, entry);
+    }
+  }
+  return candidates;
+}
+
 Value Core::_environment_verify_pair(Value snapshots, Value scenario, Value input, Value reference) {
   axir_coverage_mark("_environment_verify_pair");
   Value pair = Value::array();
@@ -42252,6 +42395,184 @@ Value Core::_environment_compare_row(Value name, Value runs, Value baseline, Val
   Core::set(result, Value("ties"), ties);
   Core::set(result, Value("checkChanges"), changes);
   return result;
+}
+
+Value Core::_agent_advisory_apply(Value ranked, Value limit) {
+  axir_coverage_mark("_agent_advisory_apply");
+  Value hints = Value::object();
+  Value modules = Value::array();
+  Value skills = Value::array();
+  Value memories = Value::array();
+  Value tools = Value::array();
+  Value empty = Value::array();
+  Core::set(hints, Value("modules"), modules);
+  Core::set(hints, Value("skills"), skills);
+  Core::set(hints, Value("memories"), memories);
+  Core::set(hints, Value("tool_candidates"), tools);
+  for (auto row : Core::iter(ranked)) {
+    Value item = Core::get(row, Value("item"), Value());
+    Value domain = Core::get(item, Value("kind"), Value());
+    Value bucket = Core::get(hints, domain, Value());
+    Value count = Core::len(bucket);
+    Value room = Core::lt(count, limit);
+    if (Core::truthy(room)) {
+      // empty
+    }
+    if (!Core::truthy(room)) {
+      continue;
+    }
+    Value hint = Core::get(item, Value("hint"), Value());
+    Value score = Core::get(row, Value("probability"), Value());
+    Value copy = Value::object();
+    copy = Core::map_merge(copy, hint);
+    Core::set(copy, Value("score"), score);
+    Core::map_delete(copy, Value("callables"));
+    Core::append(bucket, copy);
+    Value namespace_ = Core::get(hint, Value("namespace"), Value());
+    Value callables = Core::get(hint, Value("callables"), empty);
+    for (auto member : Core::iter(callables)) {
+      count = Core::len(tools);
+      Value full = Core::gte(count, Value(12));
+      if (Core::truthy(full)) {
+        break;
+      }
+      Value name = Core::get(member, Value("name"), Value(""));
+      Value qualified = Core::get(member, Value("qualified_name"), Value());
+      Value description = Core::get(member, Value("description"), Value(""));
+      Value text = Core::string_format(Value("{} {} {}"), namespace_, name, description);
+      Value preview = Core::string_slice(text, Value(0), Value(512));
+      Value tool = Value::object();
+      Core::set(tool, Value("id"), qualified);
+      Core::set(tool, Value("text"), preview);
+      Core::append(tools, tool);
+    }
+  }
+  return hints;
+}
+
+Value Core::_agent_rank_decision_hints(Value state, Value values, Value options) {
+  axir_coverage_mark("_agent_rank_decision_hints");
+  Value base = Core::get(state, Value("options"), Value());
+  Value config = Core::get(base, Value("decisionOptions"), Value());
+  config = Core::get(base, Value("decision_options"), config);
+  Value mode = Core::get(config, Value("mode"), Value());
+  Value rank = Core::eq(mode, Value("rank"));
+  Value service = Core::get(config, Value("ai"), Value());
+  Value bound = Core::truthy_value(service);
+  Value eligible = Core::and_(rank, bound);
+  if (Core::truthy(eligible)) {
+    // empty
+  }
+  if (!Core::truthy(eligible)) {
+    return Value();
+  }
+  Value flags = Core::get(state, Value("policy_flags"), Value());
+  Value enabled = Core::get(flags, Value("relevanceHintsEnabled"), Value(false));
+  if (Core::truthy(enabled)) {
+    // empty
+  }
+  if (!Core::truthy(enabled)) {
+    return Value();
+  }
+  Value split = Core::_split_context_values(state, values);
+  Value inputs = Core::get(split, Value("values"), Value());
+  Value text = Core::_agent_rank_task_text(inputs, Value(""));
+  Value task = Core::string_trim(text);
+  Value query = Core::string_slice(task, Value(0), Value(2048));
+  Value nonempty = Core::ne(query, Value(""));
+  Value ranking = Core::get(state, Value("relevance_ranking_options"), Value());
+  Value limit = Core::get(ranking, Value("topK"), Value(3));
+  Value positive = Core::gt(limit, Value(0));
+  Value active = Core::and_(nonempty, positive);
+  if (Core::truthy(active)) {
+    // empty
+  }
+  if (!Core::truthy(active)) {
+    return Value();
+  }
+  Value local = Core::_agent_build_relevance_hints(state, inputs, Value(""));
+  Value candidates = Core::_agent_advisory_candidates(state, local);
+  Value available = Core::truthy_value(candidates);
+  if (Core::truthy(available)) {
+    // empty
+  }
+  if (!Core::truthy(available)) {
+    return Value();
+  }
+  Value slot = Core::_agent_take_subquery_slot(state, options);
+  if (Core::truthy(slot)) {
+    // empty
+  }
+  if (!Core::truthy(slot)) {
+    return Value();
+  }
+  Value timeout = Core::get(ranking, Value("decisionTimeoutMs"), Value(2000));
+  Value started = Core::flow_now();
+  Value deadline = Core::add(started, timeout);
+  Value call = Value::object();
+  call = Core::map_merge(call, options);
+  Value reports = Value::array();
+  Value path0 = Core::get(options, Value("executionPath"), Value("root"));
+  Value path = Core::string_format(Value("{}/executor/relevance"), path0);
+  Core::set(call, Value("executionPath"), path);
+  Core::set(call, Value("timeoutMs"), timeout);
+  Core::set(call, Value("_ax_execution_reports"), reports);
+  Core::map_delete(call, Value("model"));
+  Core::map_delete(call, Value("topK"));
+  try {
+    Value ranked = Core::agent_rerank(service, query, candidates, call);
+    Value hints = Core::_agent_advisory_apply(ranked, limit);
+    Value tools = Core::get(hints, Value("tool_candidates"), Value());
+    Core::map_delete(hints, Value("tool_candidates"));
+    Value tool_count = Core::len(tools);
+    Value compare_tools = Core::gt(tool_count, Value(1));
+    Value now = Core::flow_now();
+    Value negative = Core::mul(now, Value(-1));
+    Value remaining = Core::add(deadline, negative);
+    Value within = Core::gt(remaining, Value(0));
+    Value two = Core::and_(compare_tools, within);
+    if (Core::truthy(two)) {
+      slot = Core::_agent_take_subquery_slot(state, options);
+      if (Core::truthy(slot)) {
+        Value tools_path = Core::string_format(Value("{}/tools"), path);
+        Core::set(call, Value("executionPath"), tools_path);
+        Core::set(call, Value("timeoutMs"), remaining);
+        Core::set(call, Value("topK"), limit);
+        Value matches = Core::agent_rerank(service, query, tools, call);
+        Value names = Value::array();
+        for (auto entry : Core::iter(matches)) {
+          Value tool = Core::get(entry, Value("item"), Value());
+          Value id = Core::get(tool, Value("id"), Value());
+          Core::append(names, id);
+        }
+        Core::set(hints, Value("tools"), names);
+      }
+    }
+    Value ended = Core::flow_now();
+    Value timely = Core::lte(ended, deadline);
+    if (Core::truthy(timely)) {
+      Core::set(state, Value("relevance_hints_for_turn"), hints);
+    }
+  } catch (const std::exception& e) {
+    Value error = Core::exception_value(e);
+    Value aborted = Core::exception_is_aborted(error);
+    if (Core::truthy(aborted)) {
+      Core::raise_error(error);
+    }
+    Value denial = Core::exception_is_denied(error);
+    if (Core::truthy(denial)) {
+      Core::raise_error(error);
+    }
+  }
+  Value usage = Value::array();
+  for (auto report : Core::iter(reports)) {
+    Value entries = Core::get(report, Value("usage"), Value());
+    for (auto entry : Core::iter(entries)) {
+      Core::append(usage, entry);
+    }
+  }
+  Core::set(state, Value("decision_usage"), usage);
+  return Value();
 }
 
 Value Core::_environment_wilson_interval(Value rate, Value count) {
@@ -49993,6 +50314,13 @@ Value Core::_agent_render_relevance_hints(Value hints) {
     Value section = Core::string_format(Value("Modules:\n{}"), body);
     Core::append(sections, section);
   }
+  Value tools = Core::get(hints, Value("tools"), empty_list);
+  Value has_tools = Core::truthy_value(tools);
+  if (Core::truthy(has_tools)) {
+    Value body = Core::string_join(Value("\n"), tools);
+    Value section = Core::string_format(Value("Tools to inspect after discovery\n{}"), body);
+    Core::append(sections, section);
+  }
   Value skills = Core::get(hints, Value("skills"), empty_list);
   Value skill_count = Core::len(skills);
   Value has_skills = Core::gt(skill_count, Value(0));
@@ -51393,6 +51721,11 @@ Value Core::_merge_agent_usage(Value state, Value distiller, Value executor, Val
   Value usage = Value::object();
   Core::set(usage, Value("chat_log_entries"), count);
   Core::set(usage, Value("actor"), actor);
+  Value decisions = Core::get(state, Value("decision_usage"), empty_list);
+  Value has_decisions = Core::truthy_value(decisions);
+  if (Core::truthy(has_decisions)) {
+    Core::set(usage, Value("decisions"), decisions);
+  }
   Core::set(usage, Value("responder"), responder_usage);
   Value empty_map = Value::object();
   Value children = Core::get(state, Value("children_usage"), empty_map);
@@ -54202,7 +54535,11 @@ Value Core::_agent_select_context(Value state, Value values, Value options) {
   Value config = Core::get(base, Value("decisionOptions"), Value());
   config = Core::get(base, Value("decision_options"), config);
   Value service = Core::get(config, Value("ai"), Value());
-  Value enabled = Core::is_not_none(service);
+  Value bound = Core::truthy_value(service);
+  Value mode = Core::get(config, Value("mode"), Value());
+  Value rank_only = Core::eq(mode, Value("rank"));
+  Value preload = Core::not_(rank_only);
+  Value enabled = Core::and_(bound, preload);
   if (Core::truthy(enabled)) {
     // empty
   }
@@ -54282,6 +54619,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
   Core::set(state, Value("used_memories"), used_memories);
   Core::set(state, Value("used_skills"), used_skills);
   Core::set(state, Value("relevance_hints_for_turn"), relevance_hints_for_turn);
+  Core::map_delete(state, Value("decision_usage"));
   Value preset_memories = Core::get(values, Value("memories"), empty_list);
   loaded_memories = Core::_agent_merge_memory_results(loaded_memories, preset_memories);
   Core::set(state, Value("loaded_memories"), loaded_memories);
@@ -54551,6 +54889,9 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
     Core::_agent_record_trace_event(state, Value("stage_skipped"), skip_event);
   }
   Value run_executor = Core::not_(distiller_is_respond);
+  if (Core::truthy(run_executor)) {
+    Core::_agent_rank_decision_hints(state, values, options);
+  }
   Value runtime_executor_enabled = Core::and_(run_executor, runtime_enabled);
   if (Core::truthy(runtime_executor_enabled)) {
     Value exec_empty_map = Value::object();
@@ -58542,6 +58883,7 @@ Value Core::_flow_decision_checks(Value primary, Value model, Value evidence, Va
   Core::append(keys, Value("on_progress"));
   Core::append(keys, Value("usageContext"));
   Core::append(keys, Value("usage_context"));
+  Core::append(keys, Value("timeoutMs"));
   Core::append(keys, Value("traceContext"));
   Core::append(keys, Value("rateLimiter"));
   Core::append(keys, Value("tracer"));
@@ -59040,52 +59382,6 @@ Value Core::_flow_rerank_insert(Value ranked, Value item, Value probability, Val
   return next;
 }
 
-Value Core::_flow_rerank_batch(Value client, Value query, Value batch, Value options, Value limit, Value ranked) {
-  axir_coverage_mark("_flow_rerank_batch");
-  Value criteria = Value::object();
-  Value previews = Value::array();
-  Value keys = Value::array();
-  Value index = Value(0);
-  for (auto item : Core::iter(batch)) {
-    Value prefix = Value("row");
-    Value under_ten = Core::lt(index, Value(10));
-    if (Core::truthy(under_ten)) {
-      prefix = Value("row0");
-    }
-    Value key = Core::string_format(Value("{}{}"), prefix, index);
-    Value question = Core::string_format(Value("Does candidate {} directly help answer or carry out the query?"), index);
-    Core::set(criteria, key, question);
-    Core::append(keys, key);
-    Value row = Value::object();
-    Value text = Core::get(item, Value("text"), Value());
-    Core::set(row, Value("index"), index);
-    Core::set(row, Value("text"), text);
-    Core::append(previews, row);
-    index = Core::add(index, Value(1));
-  }
-  Value evidence = Value::object();
-  Core::set(evidence, Value("query"), query);
-  Core::set(evidence, Value("candidates"), previews);
-  Value serialized = Core::json_stable_stringify(evidence);
-  Value answers = Core::_flow_public_decision_checks(client, serialized, criteria, options);
-  index = Value(0);
-  for (auto item : Core::iter(batch)) {
-    Value key = Core::list_get(keys, index, Value());
-    Value answer = Core::get(answers, key, Value());
-    Value status = Core::get(answer, Value("status"), Value());
-    Value answered = Core::eq(status, Value("answered"));
-    Value value = Core::get(answer, Value("value"), Value());
-    Value passes = Core::eq(value, Value(true));
-    Value positive = Core::and_(answered, passes);
-    if (Core::truthy(positive)) {
-      Value probability = Core::get(answer, Value("probability"), Value());
-      ranked = Core::_flow_rerank_insert(ranked, item, probability, limit);
-    }
-    index = Core::add(index, Value(1));
-  }
-  return ranked;
-}
-
 Value Core::_flow_logical_execution_plan(Value flow, Value revision) {
   axir_coverage_mark("_flow_logical_execution_plan");
   Value is_text = Core::type_is(revision, Value("string"));
@@ -59144,6 +59440,52 @@ Value Core::_flow_logical_execution_plan(Value flow, Value revision) {
   Value projection = Core::get(flow, Value("returns"), Value());
   Core::set(logical, Value("returns"), projection);
   return logical;
+}
+
+Value Core::_flow_rerank_batch(Value client, Value query, Value batch, Value options, Value limit, Value ranked) {
+  axir_coverage_mark("_flow_rerank_batch");
+  Value criteria = Value::object();
+  Value previews = Value::array();
+  Value keys = Value::array();
+  Value index = Value(0);
+  for (auto item : Core::iter(batch)) {
+    Value prefix = Value("row");
+    Value under_ten = Core::lt(index, Value(10));
+    if (Core::truthy(under_ten)) {
+      prefix = Value("row0");
+    }
+    Value key = Core::string_format(Value("{}{}"), prefix, index);
+    Value question = Core::string_format(Value("Does candidate {} directly help answer or carry out the query?"), index);
+    Core::set(criteria, key, question);
+    Core::append(keys, key);
+    Value row = Value::object();
+    Value text = Core::get(item, Value("text"), Value());
+    Core::set(row, Value("index"), index);
+    Core::set(row, Value("text"), text);
+    Core::append(previews, row);
+    index = Core::add(index, Value(1));
+  }
+  Value evidence = Value::object();
+  Core::set(evidence, Value("query"), query);
+  Core::set(evidence, Value("candidates"), previews);
+  Value serialized = Core::json_stable_stringify(evidence);
+  Value answers = Core::_flow_public_decision_checks(client, serialized, criteria, options);
+  index = Value(0);
+  for (auto item : Core::iter(batch)) {
+    Value key = Core::list_get(keys, index, Value());
+    Value answer = Core::get(answers, key, Value());
+    Value status = Core::get(answer, Value("status"), Value());
+    Value answered = Core::eq(status, Value("answered"));
+    Value value = Core::get(answer, Value("value"), Value());
+    Value passes = Core::eq(value, Value(true));
+    Value positive = Core::and_(answered, passes);
+    if (Core::truthy(positive)) {
+      Value probability = Core::get(answer, Value("probability"), Value());
+      ranked = Core::_flow_rerank_insert(ranked, item, probability, limit);
+    }
+    index = Core::add(index, Value(1));
+  }
+  return ranked;
 }
 
 Value Core::_flow_execution_fresh_agent(Value factory, Value input, Value counter) {

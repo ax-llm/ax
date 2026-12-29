@@ -784,6 +784,10 @@ final class Core {
     }
     return new RuntimeException(message);
   }
+  static Object exceptionIsDenied(Object error) {
+    return error instanceof AxExecutionDeniedError;
+  }
+
   static Object exceptionIsAborted(Object error) {
     Object current=error;
     while(current instanceof Throwable throwable){if(throwable instanceof AxAIServiceAbortedError || throwable instanceof java.util.concurrent.CancellationException)return true;current=throwable.getCause();}
@@ -1005,6 +1009,10 @@ final class Core {
 
   static Object flowNow() {
     return System.nanoTime() / 1_000_000L;
+  }
+
+  static Object agentRerank(Object client, Object query, Object candidates, Object options) {
+    return _flow_public_rerank(client, query, candidates, options);
   }
 
   static Object flowForwardRewrite(Object owner, Object client, Object values, Object options, Object specs) {
@@ -40058,6 +40066,46 @@ final class Core {
     return messages;
   }
 
+  static Object _agent_advisory_shortlist(Object catalog, Object local, Object id_key) {
+    axirCoverageMark("_agent_advisory_shortlist");
+    Object indexed = new java.util.LinkedHashMap<String, Object>();
+    for (Object item : Core.iter(catalog)) {
+      Object id = Core.get(item, id_key, null);
+      Core.set(indexed, id, item);
+    }
+    Object out = new java.util.ArrayList<Object>();
+    Object seen = new java.util.LinkedHashMap<String, Object>();
+    for (Object hint : Core.iter(local)) {
+      Object count = Core.len(out);
+      Object full = Core.gte(count, 4);
+      if (Core.truthy(full)) {
+        return out;
+      }
+      Object id = Core.get(hint, id_key, null);
+      Object item = Core.get(indexed, id, null);
+      Object current = Core.isNotNone(item);
+      if (Core.truthy(current)) {
+        Core.append(out, item);
+        Core.set(seen, id, Boolean.TRUE);
+      }
+    }
+    for (Object item : Core.iter(catalog)) {
+      Object count = Core.len(out);
+      Object full = Core.gte(count, 4);
+      if (Core.truthy(full)) {
+        return out;
+      }
+      Object id = Core.get(item, id_key, null);
+      Object used = Core.mapContains(seen, id);
+      if (Core.truthy(used)) {
+        continue;
+      }
+      Core.append(out, item);
+      Core.set(seen, id, Boolean.TRUE);
+    }
+    return out;
+  }
+
   static Object _agent_factory(Object signature, Object options) {
     axirCoverageMark("_agent_factory");
     Object empty_list = new java.util.ArrayList<Object>();
@@ -40370,6 +40418,101 @@ final class Core {
     return out;
   }
 
+  static Object _agent_advisory_candidate(Object kind, Object id, Object preview, Object hint) {
+    axirCoverageMark("_agent_advisory_candidate");
+    Object entry = new java.util.LinkedHashMap<String, Object>();
+    Object qualified = Core.stringFormat("{}/{}", kind, id);
+    Core.set(entry, "id", qualified);
+    Core.set(entry, "text", preview);
+    Core.set(entry, "kind", kind);
+    Core.set(entry, "hint", hint);
+    return entry;
+  }
+
+  static Object _agent_advisory_candidates(Object state, Object local) {
+    axirCoverageMark("_agent_advisory_candidates");
+    Object candidates = new java.util.ArrayList<Object>();
+    Object empty = new java.util.ArrayList<Object>();
+    Object flags = Core.get(state, "policy_flags", null);
+    Object module_hints = Core.get(flags, "moduleHintEnabled", Boolean.FALSE);
+    if (Core.truthy(module_hints)) {
+      Object split = Core.get(state, "callable_split", null);
+      Object catalog = Core.get(split, "discoverable", empty);
+      Object preferred = Core.get(local, "modules", empty);
+      Object groups = Core._agent_advisory_shortlist(catalog, preferred, "namespace");
+      for (Object group : Core.iter(groups)) {
+        Object namespace = Core.get(group, "namespace", null);
+        Object title = Core.get(group, "title", "");
+        Object description = Core.get(group, "description", "");
+        Object selection = Core.get(group, "selection_criteria", "");
+        Object members = Core.get(group, "callables", empty);
+        Object names = new java.util.ArrayList<Object>();
+        for (Object member : Core.iter(members)) {
+          Object name = Core.get(member, "name", "");
+          Core.append(names, name);
+        }
+        Object functions = Core.stringJoin(" ", names);
+        Object text = Core.stringFormat("Tool module {} {} {} {} {}", namespace, title, selection, description, functions);
+        Object preview = Core.stringSlice(text, 0, 512);
+        Object hint = new java.util.LinkedHashMap<String, Object>();
+        Core.set(hint, "namespace", namespace);
+        Core.set(hint, "callables", members);
+        Object entry = Core._agent_advisory_candidate("modules", namespace, preview, hint);
+        Core.append(candidates, entry);
+      }
+    }
+    Object skill_hints = Core.get(flags, "skillsHintEnabled", Boolean.FALSE);
+    if (Core.truthy(skill_hints)) {
+      Object catalog = Core.get(state, "skills_catalog", empty);
+      Object preferred = Core.get(local, "skills", empty);
+      Object skills = Core._agent_advisory_shortlist(catalog, preferred, "id");
+      for (Object skill : Core.iter(skills)) {
+        Object id = Core.get(skill, "id", null);
+        Object name = Core.get(skill, "name", id);
+        Object description = Core.get(skill, "description", "");
+        Object text = Core.stringFormat("Skill {} {}", name, description);
+        Object preview = Core.stringSlice(text, 0, 384);
+        Object hint = new java.util.LinkedHashMap<String, Object>();
+        Core.set(hint, "id", id);
+        Core.set(hint, "name", name);
+        Object entry = Core._agent_advisory_candidate("skills", id, preview, hint);
+        Core.append(candidates, entry);
+      }
+    }
+    Object memory_hints = Core.get(flags, "memoriesHintEnabled", Boolean.FALSE);
+    if (Core.truthy(memory_hints)) {
+      Object all_memories = Core.get(state, "memories_catalog", empty);
+      Object loaded = Core.get(state, "loaded_memories", empty);
+      Object catalog = new java.util.ArrayList<Object>();
+      for (Object memory : Core.iter(all_memories)) {
+        Object id = Core.get(memory, "id", null);
+        Object seen = Core._agent_relevance_has_id(loaded, "id", id);
+        if (Core.truthy(seen)) {
+          // empty
+        }
+        if (!Core.truthy(seen)) {
+          Core.append(catalog, memory);
+        }
+      }
+      Object preferred = Core.get(local, "memories", empty);
+      Object memories = Core._agent_advisory_shortlist(catalog, preferred, "id");
+      for (Object memory : Core.iter(memories)) {
+        Object id = Core.get(memory, "id", null);
+        Object content = Core.get(memory, "content", "");
+        Object line = Core.regexReplace("\\s+", " ", content);
+        Object trimmed = Core.stringTrim(line);
+        Object snippet = Core.stringSlice(trimmed, 0, 160);
+        Object preview = Core.stringFormat("Memory {}", snippet);
+        Object hint = new java.util.LinkedHashMap<String, Object>();
+        Core.set(hint, "id", id);
+        Core.set(hint, "snippet", snippet);
+        Object entry = Core._agent_advisory_candidate("memories", id, preview, hint);
+        Core.append(candidates, entry);
+      }
+    }
+    return candidates;
+  }
+
   static Object _environment_verify_pair(Object snapshots, Object scenario, Object input, Object reference) {
     axirCoverageMark("_environment_verify_pair");
     Object pair = new java.util.ArrayList<Object>();
@@ -40517,6 +40660,183 @@ final class Core {
     Core.set(result, "ties", ties);
     Core.set(result, "checkChanges", changes);
     return result;
+  }
+
+  static Object _agent_advisory_apply(Object ranked, Object limit) {
+    axirCoverageMark("_agent_advisory_apply");
+    Object hints = new java.util.LinkedHashMap<String, Object>();
+    Object modules = new java.util.ArrayList<Object>();
+    Object skills = new java.util.ArrayList<Object>();
+    Object memories = new java.util.ArrayList<Object>();
+    Object tools = new java.util.ArrayList<Object>();
+    Object empty = new java.util.ArrayList<Object>();
+    Core.set(hints, "modules", modules);
+    Core.set(hints, "skills", skills);
+    Core.set(hints, "memories", memories);
+    Core.set(hints, "tool_candidates", tools);
+    for (Object row : Core.iter(ranked)) {
+      Object item = Core.get(row, "item", null);
+      Object domain = Core.get(item, "kind", null);
+      Object bucket = Core.get(hints, domain, null);
+      Object count = Core.len(bucket);
+      Object room = Core.lt(count, limit);
+      if (Core.truthy(room)) {
+        // empty
+      }
+      if (!Core.truthy(room)) {
+        continue;
+      }
+      Object hint = Core.get(item, "hint", null);
+      Object score = Core.get(row, "probability", null);
+      Object copy = new java.util.LinkedHashMap<String, Object>();
+      copy = Core.mapMerge(copy, hint);
+      Core.set(copy, "score", score);
+      Core.mapDelete(copy, "callables");
+      Core.append(bucket, copy);
+      Object namespace = Core.get(hint, "namespace", null);
+      Object callables = Core.get(hint, "callables", empty);
+      for (Object member : Core.iter(callables)) {
+        count = Core.len(tools);
+        Object full = Core.gte(count, 12);
+        if (Core.truthy(full)) {
+          break;
+        }
+        Object name = Core.get(member, "name", "");
+        Object qualified = Core.get(member, "qualified_name", null);
+        Object description = Core.get(member, "description", "");
+        Object text = Core.stringFormat("{} {} {}", namespace, name, description);
+        Object preview = Core.stringSlice(text, 0, 512);
+        Object tool = new java.util.LinkedHashMap<String, Object>();
+        Core.set(tool, "id", qualified);
+        Core.set(tool, "text", preview);
+        Core.append(tools, tool);
+      }
+    }
+    return hints;
+  }
+
+  static Object _agent_rank_decision_hints(Object state, Object values, Object options) {
+    axirCoverageMark("_agent_rank_decision_hints");
+    Object base = Core.get(state, "options", null);
+    Object config = Core.get(base, "decisionOptions", null);
+    config = Core.get(base, "decision_options", config);
+    Object mode = Core.get(config, "mode", null);
+    Object rank = Core.eq(mode, "rank");
+    Object service = Core.get(config, "ai", null);
+    Object bound = Core.truthyValue(service);
+    Object eligible = Core.and(rank, bound);
+    if (Core.truthy(eligible)) {
+      // empty
+    }
+    if (!Core.truthy(eligible)) {
+      return null;
+    }
+    Object flags = Core.get(state, "policy_flags", null);
+    Object enabled = Core.get(flags, "relevanceHintsEnabled", Boolean.FALSE);
+    if (Core.truthy(enabled)) {
+      // empty
+    }
+    if (!Core.truthy(enabled)) {
+      return null;
+    }
+    Object split = Core._split_context_values(state, values);
+    Object inputs = Core.get(split, "values", null);
+    Object text = Core._agent_rank_task_text(inputs, "");
+    Object task = Core.stringTrim(text);
+    Object query = Core.stringSlice(task, 0, 2048);
+    Object nonempty = Core.ne(query, "");
+    Object ranking = Core.get(state, "relevance_ranking_options", null);
+    Object limit = Core.get(ranking, "topK", 3);
+    Object positive = Core.gt(limit, 0);
+    Object active = Core.and(nonempty, positive);
+    if (Core.truthy(active)) {
+      // empty
+    }
+    if (!Core.truthy(active)) {
+      return null;
+    }
+    Object local = Core._agent_build_relevance_hints(state, inputs, "");
+    Object candidates = Core._agent_advisory_candidates(state, local);
+    Object available = Core.truthyValue(candidates);
+    if (Core.truthy(available)) {
+      // empty
+    }
+    if (!Core.truthy(available)) {
+      return null;
+    }
+    Object slot = Core._agent_take_subquery_slot(state, options);
+    if (Core.truthy(slot)) {
+      // empty
+    }
+    if (!Core.truthy(slot)) {
+      return null;
+    }
+    Object timeout = Core.get(ranking, "decisionTimeoutMs", 2000);
+    Object started = Core.flowNow();
+    Object deadline = Core.add(started, timeout);
+    Object call = new java.util.LinkedHashMap<String, Object>();
+    call = Core.mapMerge(call, options);
+    Object reports = new java.util.ArrayList<Object>();
+    Object path0 = Core.get(options, "executionPath", "root");
+    Object path = Core.stringFormat("{}/executor/relevance", path0);
+    Core.set(call, "executionPath", path);
+    Core.set(call, "timeoutMs", timeout);
+    Core.set(call, "_ax_execution_reports", reports);
+    Core.mapDelete(call, "model");
+    Core.mapDelete(call, "topK");
+    try {
+      Object ranked = Core.agentRerank(service, query, candidates, call);
+      Object hints = Core._agent_advisory_apply(ranked, limit);
+      Object tools = Core.get(hints, "tool_candidates", null);
+      Core.mapDelete(hints, "tool_candidates");
+      Object tool_count = Core.len(tools);
+      Object compare_tools = Core.gt(tool_count, 1);
+      Object now = Core.flowNow();
+      Object negative = Core.mul(now, -1);
+      Object remaining = Core.add(deadline, negative);
+      Object within = Core.gt(remaining, 0);
+      Object two = Core.and(compare_tools, within);
+      if (Core.truthy(two)) {
+        slot = Core._agent_take_subquery_slot(state, options);
+        if (Core.truthy(slot)) {
+          Object tools_path = Core.stringFormat("{}/tools", path);
+          Core.set(call, "executionPath", tools_path);
+          Core.set(call, "timeoutMs", remaining);
+          Core.set(call, "topK", limit);
+          Object matches = Core.agentRerank(service, query, tools, call);
+          Object names = new java.util.ArrayList<Object>();
+          for (Object entry : Core.iter(matches)) {
+            Object tool = Core.get(entry, "item", null);
+            Object id = Core.get(tool, "id", null);
+            Core.append(names, id);
+          }
+          Core.set(hints, "tools", names);
+        }
+      }
+      Object ended = Core.flowNow();
+      Object timely = Core.lte(ended, deadline);
+      if (Core.truthy(timely)) {
+        Core.set(state, "relevance_hints_for_turn", hints);
+      }
+    } catch (RuntimeException error) {
+      Object aborted = Core.exceptionIsAborted(error);
+      if (Core.truthy(aborted)) {
+        throw Core.asRuntime(error);
+      }
+      Object denial = Core.exceptionIsDenied(error);
+      if (Core.truthy(denial)) {
+        throw Core.asRuntime(error);
+      }
+    }
+    Object usage = new java.util.ArrayList<Object>();
+    for (Object report : Core.iter(reports)) {
+      Object entries = Core.get(report, "usage", null);
+      for (Object entry : Core.iter(entries)) {
+        Core.append(usage, entry);
+      }
+    }
+    Core.set(state, "decision_usage", usage);
+    return null;
   }
 
   static Object _environment_wilson_interval(Object rate, Object count) {
@@ -48274,6 +48594,13 @@ final class Core {
       Object section = Core.stringFormat("Modules:\n{}", body);
       Core.append(sections, section);
     }
+    Object tools = Core.get(hints, "tools", empty_list);
+    Object has_tools = Core.truthyValue(tools);
+    if (Core.truthy(has_tools)) {
+      Object body = Core.stringJoin("\n", tools);
+      Object section = Core.stringFormat("Tools to inspect after discovery\n{}", body);
+      Core.append(sections, section);
+    }
     Object skills = Core.get(hints, "skills", empty_list);
     Object skill_count = Core.len(skills);
     Object has_skills = Core.gt(skill_count, 0);
@@ -49673,6 +50000,11 @@ final class Core {
     Object usage = new java.util.LinkedHashMap<String, Object>();
     Core.set(usage, "chat_log_entries", count);
     Core.set(usage, "actor", actor);
+    Object decisions = Core.get(state, "decision_usage", empty_list);
+    Object has_decisions = Core.truthyValue(decisions);
+    if (Core.truthy(has_decisions)) {
+      Core.set(usage, "decisions", decisions);
+    }
     Core.set(usage, "responder", responder_usage);
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Object children = Core.get(state, "children_usage", empty_map);
@@ -52477,7 +52809,11 @@ final class Core {
     Object config = Core.get(base, "decisionOptions", null);
     config = Core.get(base, "decision_options", config);
     Object service = Core.get(config, "ai", null);
-    Object enabled = Core.isNotNone(service);
+    Object bound = Core.truthyValue(service);
+    Object mode = Core.get(config, "mode", null);
+    Object rank_only = Core.eq(mode, "rank");
+    Object preload = Core.not(rank_only);
+    Object enabled = Core.and(bound, preload);
     if (Core.truthy(enabled)) {
       // empty
     }
@@ -52556,6 +52892,7 @@ final class Core {
     Core.set(state, "used_memories", used_memories);
     Core.set(state, "used_skills", used_skills);
     Core.set(state, "relevance_hints_for_turn", relevance_hints_for_turn);
+    Core.mapDelete(state, "decision_usage");
     Object preset_memories = Core.get(values, "memories", empty_list);
     loaded_memories = Core._agent_merge_memory_results(loaded_memories, preset_memories);
     Core.set(state, "loaded_memories", loaded_memories);
@@ -52821,6 +53158,9 @@ final class Core {
       Core._agent_record_trace_event(state, "stage_skipped", skip_event);
     }
     Object run_executor = Core.not(distiller_is_respond);
+    if (Core.truthy(run_executor)) {
+      Core._agent_rank_decision_hints(state, values, options);
+    }
     Object runtime_executor_enabled = Core.and(run_executor, runtime_enabled);
     if (Core.truthy(runtime_executor_enabled)) {
       Object exec_empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -56801,6 +57141,7 @@ final class Core {
     Core.append(keys, "on_progress");
     Core.append(keys, "usageContext");
     Core.append(keys, "usage_context");
+    Core.append(keys, "timeoutMs");
     Core.append(keys, "traceContext");
     Core.append(keys, "rateLimiter");
     Core.append(keys, "tracer");
@@ -57298,52 +57639,6 @@ final class Core {
     return next;
   }
 
-  static Object _flow_rerank_batch(Object client, Object query, Object batch, Object options, Object limit, Object ranked) {
-    axirCoverageMark("_flow_rerank_batch");
-    Object criteria = new java.util.LinkedHashMap<String, Object>();
-    Object previews = new java.util.ArrayList<Object>();
-    Object keys = new java.util.ArrayList<Object>();
-    Object index = 0;
-    for (Object item : Core.iter(batch)) {
-      Object prefix = "row";
-      Object under_ten = Core.lt(index, 10);
-      if (Core.truthy(under_ten)) {
-        prefix = "row0";
-      }
-      Object key = Core.stringFormat("{}{}", prefix, index);
-      Object question = Core.stringFormat("Does candidate {} directly help answer or carry out the query?", index);
-      Core.set(criteria, key, question);
-      Core.append(keys, key);
-      Object row = new java.util.LinkedHashMap<String, Object>();
-      Object text = Core.get(item, "text", null);
-      Core.set(row, "index", index);
-      Core.set(row, "text", text);
-      Core.append(previews, row);
-      index = Core.add(index, 1);
-    }
-    Object evidence = new java.util.LinkedHashMap<String, Object>();
-    Core.set(evidence, "query", query);
-    Core.set(evidence, "candidates", previews);
-    Object serialized = Core.jsonStableStringify(evidence);
-    Object answers = Core._flow_public_decision_checks(client, serialized, criteria, options);
-    index = 0;
-    for (Object item : Core.iter(batch)) {
-      Object key = Core.listGet(keys, index, null);
-      Object answer = Core.get(answers, key, null);
-      Object status = Core.get(answer, "status", null);
-      Object answered = Core.eq(status, "answered");
-      Object value = Core.get(answer, "value", null);
-      Object passes = Core.eq(value, Boolean.TRUE);
-      Object positive = Core.and(answered, passes);
-      if (Core.truthy(positive)) {
-        Object probability = Core.get(answer, "probability", null);
-        ranked = Core._flow_rerank_insert(ranked, item, probability, limit);
-      }
-      index = Core.add(index, 1);
-    }
-    return ranked;
-  }
-
   static Object _flow_logical_execution_plan(Object flow, Object revision) {
     axirCoverageMark("_flow_logical_execution_plan");
     Object is_text = Core.typeIs(revision, "string");
@@ -57402,6 +57697,52 @@ final class Core {
     Object projection = Core.get(flow, "returns", null);
     Core.set(logical, "returns", projection);
     return logical;
+  }
+
+  static Object _flow_rerank_batch(Object client, Object query, Object batch, Object options, Object limit, Object ranked) {
+    axirCoverageMark("_flow_rerank_batch");
+    Object criteria = new java.util.LinkedHashMap<String, Object>();
+    Object previews = new java.util.ArrayList<Object>();
+    Object keys = new java.util.ArrayList<Object>();
+    Object index = 0;
+    for (Object item : Core.iter(batch)) {
+      Object prefix = "row";
+      Object under_ten = Core.lt(index, 10);
+      if (Core.truthy(under_ten)) {
+        prefix = "row0";
+      }
+      Object key = Core.stringFormat("{}{}", prefix, index);
+      Object question = Core.stringFormat("Does candidate {} directly help answer or carry out the query?", index);
+      Core.set(criteria, key, question);
+      Core.append(keys, key);
+      Object row = new java.util.LinkedHashMap<String, Object>();
+      Object text = Core.get(item, "text", null);
+      Core.set(row, "index", index);
+      Core.set(row, "text", text);
+      Core.append(previews, row);
+      index = Core.add(index, 1);
+    }
+    Object evidence = new java.util.LinkedHashMap<String, Object>();
+    Core.set(evidence, "query", query);
+    Core.set(evidence, "candidates", previews);
+    Object serialized = Core.jsonStableStringify(evidence);
+    Object answers = Core._flow_public_decision_checks(client, serialized, criteria, options);
+    index = 0;
+    for (Object item : Core.iter(batch)) {
+      Object key = Core.listGet(keys, index, null);
+      Object answer = Core.get(answers, key, null);
+      Object status = Core.get(answer, "status", null);
+      Object answered = Core.eq(status, "answered");
+      Object value = Core.get(answer, "value", null);
+      Object passes = Core.eq(value, Boolean.TRUE);
+      Object positive = Core.and(answered, passes);
+      if (Core.truthy(positive)) {
+        Object probability = Core.get(answer, "probability", null);
+        ranked = Core._flow_rerank_insert(ranked, item, probability, limit);
+      }
+      index = Core.add(index, 1);
+    }
+    return ranked;
   }
 
   static Object _flow_execution_fresh_agent(Object factory, Object input, Object counter) {

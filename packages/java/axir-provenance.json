@@ -1,11 +1,11 @@
 {
   "target": "java",
   "enforced": true,
-  "emitted_functions": 1382,
+  "emitted_functions": 1387,
   "files": {
     "dev/axllm/ax/Core.java": {
-      "emitted_lines": 64490,
-      "total_lines": 66973
+      "emitted_lines": 64823,
+      "total_lines": 67314
     }
   }
 }
