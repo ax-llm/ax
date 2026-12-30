@@ -1,5 +1,7 @@
 # Quick Start
 
+<img class="quick-start-mascot" src="/brand/axcee-mascot.webp" width="112" height="160" alt="The Ax mascot">
+
 Build a small {{language}} program that reads a review and returns one label. Your app can use that label to flag unhappy customers for follow-up.
 
 You’ll need a {{language}} development environment and an OpenAI API key. Model calls may incur charges. To try Ax’s input and output format without a key, [experiment with a sample ticket](/#quick-install).

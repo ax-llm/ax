@@ -263,7 +263,7 @@ a:hover {
 
 .brand {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.28rem;
   width: fit-content;
   color: var(--heading);
@@ -275,6 +275,62 @@ a:hover {
 
 .brand-name {
   font-size: 1.46rem;
+}
+
+/* Follow the die-cut silhouette, including the antennae. */
+.brand img,
+.quick-start-mascot,
+.axcee,
+.home-headline img {
+  filter: drop-shadow(0 1px 0 #fffaef)
+    drop-shadow(0 1px 0 #b9aa94)
+    drop-shadow(1px 3px 2px rgb(22 14 7 / 24%));
+}
+
+.brand img {
+  width: 2.5rem;
+  height: auto;
+  transform: translate(-4%, 19%) rotate(10deg);
+}
+
+.axcee {
+  display: block;
+  height: auto;
+  transform: rotate(var(--tilt));
+}
+.axcee-delivery { --tilt: -9deg; }
+.axcee-detective { --tilt: 7deg; }
+.axcee-listening { --tilt: 12deg; }
+.axcee-reading { --tilt: -6deg; }
+
+.quick-start-mascot,
+article > .axcee {
+  float: right;
+  width: clamp(4rem, 18%, 7rem);
+  height: auto;
+  margin: 0 0 0.75rem 1.25rem;
+}
+
+.quick-start-mascot {
+  transform: translateY(-22%) rotate(12deg);
+}
+
+article > .axcee {
+  margin-block: -0.5rem 0.25rem;
+}
+
+/* Only the introduction wraps around the sticker. Keep code and tables full width. */
+article > .axcee + p + * {
+  clear: right;
+}
+
+@media (min-width: 1181px) {
+  .has-toc .quick-start-mascot {
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+    transform: translate(2.5rem, -22%) rotate(12deg);
+  }
 }
 
 .site-search {
@@ -1800,7 +1856,7 @@ pre.mermaid {
   max-width: none;
 }
 
-.content-standalone {
+.content.content-standalone {
   width: min(100% - 3rem, 72rem);
   margin: 0 auto;
   padding: 3rem 0 5rem;
@@ -4135,8 +4191,18 @@ pre.mermaid {
 }
 
 @media (max-width: 560px) {
+  .brand img {
+    width: 2rem;
+  }
+
   .search-field {
+    padding-inline: 0.45rem 0.25rem;
+    gap: 0.25rem;
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .search-scope-toggle {
+    padding-inline: 0.25rem;
   }
 
   .search-shortcut {

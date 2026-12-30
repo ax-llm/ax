@@ -1,5 +1,7 @@
 # Fix bugs in your AI agent
 
+{{< axcee "detective" >}}
+
 You ask “Where’s my parcel?” and your bot says “Your order is packed.” You
 wanted a tracking update.
 

@@ -1,5 +1,7 @@
 # Ax — DSPy for TypeScript / Python / Java / C++ / Go / Rust and more
 
+<a href="https://axllm.dev/"><img align="right" src="media/axcee-wordmark.png" width="144" alt="The Ax mascot, peeking over the Ax logo"></a>
+
 One programming model for building with LLMs across TypeScript, Python, Java,
 C++, Go, and Rust.
 

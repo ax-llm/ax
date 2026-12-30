@@ -1,5 +1,7 @@
 # Ax: Build Reliable AI Apps in TypeScript
 
+<a href="https://axllm.dev/typescript/quick-start/"><img align="right" src="https://axllm.dev/brand/axcee-mascot.webp" width="98" alt="The Ax mascot"></a>
+
 **Stop wrestling with prompts. Start shipping AI features.**
 
 Ax brings DSPy's revolutionary approach to TypeScript – just describe what you
