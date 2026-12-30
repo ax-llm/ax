@@ -19,7 +19,8 @@ class TextDecodeTransformer
     chunk: ArrayBuffer | Uint8Array,
     controller: TransformStreamDefaultController<string>
   ) {
-    if (!(chunk instanceof ArrayBuffer || ArrayBuffer.isView(chunk))) {
+    // TextDecoder accepts buffers across realms, but treats undefined as no input.
+    if (chunk === undefined) {
       throw new TypeError('Input data must be a BufferSource');
     }
     const text = this.decoder.decode(chunk, { stream: true });

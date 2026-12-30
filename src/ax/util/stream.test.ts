@@ -1,11 +1,17 @@
+import { runInNewContext } from 'node:vm';
+
 import { describe, expect, it } from 'vitest';
 
 import { TextDecoderStreamPolyfill } from './stream.js';
 
-async function decode(chunks: number[][]): Promise<string[]> {
-  const input = new ReadableStream<Uint8Array>({
+async function decode(chunks: (number[] | ArrayBuffer)[]): Promise<string[]> {
+  const input = new ReadableStream<Uint8Array | ArrayBuffer>({
     start(controller) {
-      for (const chunk of chunks) controller.enqueue(Uint8Array.from(chunk));
+      for (const chunk of chunks) {
+        controller.enqueue(
+          Array.isArray(chunk) ? Uint8Array.from(chunk) : chunk
+        );
+      }
       controller.close();
     },
   });
@@ -19,6 +25,19 @@ async function decode(chunks: number[][]): Promise<string[]> {
 }
 
 describe('TextDecoderStreamPolyfill', () => {
+  it('accepts a buffer from another realm mid-codepoint', async () => {
+    const middle = runInNewContext(
+      'new Uint8Array([0x82]).buffer'
+    ) as ArrayBuffer;
+    expect(middle).not.toBeInstanceOf(ArrayBuffer);
+    await expect(decode([[0xe2], middle, [0xac]])).resolves.toEqual(['€']);
+  });
+
+  it('rejects undefined instead of treating it as an empty chunk', async () => {
+    // @ts-expect-error Invalid input from a JavaScript caller.
+    await expect(decode([undefined])).rejects.toThrow(TypeError);
+  });
+
   it('decodes a UTF-8 code point split across byte chunks', async () => {
     await expect(decode([[0xe2], [0x82], [0xac]])).resolves.toEqual(['€']);
   });
