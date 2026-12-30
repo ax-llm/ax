@@ -205,6 +205,24 @@ describe('parsePartialJson', () => {
       });
     });
 
+    it('retains completed fields while a Unicode escape is arriving', () => {
+      const prefix = '{"id":1,"text":"Hi ';
+      for (const end of ['\\u', '\\u4', '\\u4F', '\\u4F6']) {
+        const { parsed, partialMarker } = parsePartialJson(prefix + end);
+        expect(parsed).toEqual({ id: 1, text: 'Hi ' });
+        expect(partialMarker?.inString).toBe(true);
+      }
+      expect(parsePartialJson(`${prefix}\\u4F60`).parsed).toEqual({
+        id: 1,
+        text: 'Hi 你',
+      });
+    });
+
+    it('preserves a literal backslash followed by a Unicode-like suffix', () => {
+      expect(parsePartialJson('["\\\\u12').parsed).toEqual(['\\u12']);
+      expect(parsePartialJson('["\\uXZ').parsed).toBeNull();
+    });
+
     it('yields, at every cut, a string that is a prefix of the final value', () => {
       for (let n = 1; n <= json.length; n++) {
         const parsed = parsePartialJson(json.slice(0, n)).parsed as {

@@ -279,6 +279,16 @@ function repairJson(json: string): string {
 
     if (isEscaped) {
       isEscaped = false;
+      // Keep the decoded prefix until all four Unicode escape digits arrive.
+      if (
+        inString &&
+        char === 'u' &&
+        result.length - i < 5 &&
+        /^[0-9a-f]*$/i.test(result.slice(i + 1))
+      ) {
+        result = result.slice(0, i - 1);
+        break;
+      }
       continue;
     }
 
