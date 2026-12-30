@@ -27,6 +27,7 @@ astrojs
 audiodata
 axagent
 axai
+axcee
 axcore
 AXFLOW
 axgen
@@ -266,6 +267,7 @@ voxtral
 Weaviate
 weaviate
 webllm
+wordmark
 Welford
 xfailed
 xhigh

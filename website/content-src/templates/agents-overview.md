@@ -1,5 +1,7 @@
 # Agents
 
+{{< axcee "delivery" >}}
+
 Ax agents are typed programs that act: they use tools, child agents, a live runtime session, context policies, memory, skills, and discovery — then return a final response your code can trust, in the shape your signature declared.
 
 ```{{fence}}

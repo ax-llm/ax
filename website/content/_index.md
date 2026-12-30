@@ -13,6 +13,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section home-research-section" aria-labelledby="research">
 <div class="home-section-heading home-section-heading-wide">
+  <a class="axcee-link" href="/research/" aria-label="Explore the research map">{{< axcee "reading" >}}</a>
   <p class="home-section-label">Research</p>
   <h2 id="research">The papers behind Ax</h2>
   <p>Ax draws on <a href="/building-blocks/generation/">DSPy</a> for typed model calls, <a href="/building-blocks/agents/">Recursive Language Models</a> for agents that work through large inputs, and <a href="/building-blocks/optimization/">GEPA</a> for improving prompts with feedback.</p>
@@ -186,6 +187,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section home-audio-section" aria-labelledby="audio">
 <div class="home-section-heading">
+  <a class="axcee-link" href="/typescript/examples/audio/" data-home-lang-href="examples/audio/" aria-label="Browse audio examples">{{< axcee "listening" >}}</a>
   <p class="home-section-label">Audio</p>
   <h2 id="audio">Build text, voice, and realtime AI apps.</h2>
   <p>Turn recordings into transcripts, generate spoken responses, or build a voice conversation. Choose a model and audio API that support the experience you need.</p>
@@ -326,6 +328,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section home-agent-section home-chapter-start" data-home-foundation="rlm" aria-labelledby="agents-that-work">
 <div class="home-section-heading home-agent-heading">
+  <a class="axcee-link" href="/typescript/agents/" data-home-lang-href="agents/" aria-label="Explore Ax agents">{{< axcee "delivery" >}}</a>
   <p class="home-section-label">Agents · AxAgent</p>
   <h2 id="agents-that-work">Can the headphones arrive before Friday?</h2>
   <p>“My headphones broke. I fly on Friday. Can you get me a new pair in time?” Give an AI agent a goal and a few tools. Change the stock below and see how it changes its plan.</p>
@@ -426,6 +429,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section home-chapter-start" id="ax-improve" aria-labelledby="improve-title">
 <div class="home-section-heading">
+  <a class="axcee-link" href="/typescript/agents/improve/" aria-label="Try the agent debugging walkthrough">{{< axcee "detective" >}}</a>
   <p class="home-section-label">TypeScript · ax-improve</p>
   <h2 id="improve-title">Fix bugs in your AI agent</h2>
   <p>You ask “Where’s my parcel?” and your bot says “Your order is packed.” You wanted a tracking update.</p>

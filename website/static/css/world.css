@@ -29,10 +29,6 @@
   align-items: center;
   gap: 0.48rem;
 }
-.world-logo {
-  width: 2rem;
-  color: var(--accent);
-}
 .is-home .brand-name {
   font-size: 2rem;
   letter-spacing: -0.08em;
@@ -41,7 +37,7 @@
 }
 @media (min-width: 901px) {
   .is-home .header-main {
-    grid-template-columns: auto minmax(max-content, 1fr) minmax(10rem, 20rem) auto;
+    grid-template-columns: auto minmax(max-content, 1fr) minmax(10rem, 20rem) max-content;
     gap: clamp(0.8rem, 2.6vw, 2.6rem);
     min-height: 4.65rem;
   }
@@ -72,6 +68,7 @@
   }
 }
 .is-home .home-hero {
+  --ticket-padding: clamp(1rem, 2.4vw, 2.2rem);
   position: relative;
   isolation: isolate;
   display: grid;
@@ -116,12 +113,43 @@
   box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
   margin-left: 4px;
 }
+.home-headline {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  max-width: 40rem;
+  margin-bottom: 1.25rem;
+}
+.home-headline a {
+  /* Cross the gutter but keep the hit area inside the demo's padding. */
+  z-index: 1;
+  flex: 0 0 36%;
+  margin-right: calc(-0.75rem - var(--ticket-padding));
+  transform: translateY(-9%);
+}
+.home-headline img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  transform: rotate(-12deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-headline img {
+    transition: transform 180ms ease-out;
+  }
+  .home-headline a:is(:hover, :focus-visible) img {
+    transform: translateY(-3%) rotate(-8deg);
+  }
+}
 .home-hero h1 {
-  font-size: clamp(2.15rem, 4.7vw, 4.3rem);
+  font-size: clamp(1.7rem, 10.5cqi, 4rem);
   line-height: 1.035;
   font-weight: 735;
   letter-spacing: -0.062em;
-  margin-bottom: 1.4rem;
+  margin-bottom: 0;
 }
 .home-hero h1 span:last-child {
   color: var(--accent);
@@ -211,6 +239,36 @@
   width: 1.7rem;
   height: 1.7rem;
   opacity: 1;
+}
+/* Stickers sit across the section rule, clear of the preceding content. */
+.home-section-heading:has(> .axcee-link) {
+  display: flow-root;
+  max-width: 66rem;
+}
+.axcee-link {
+  float: right;
+  width: clamp(5rem, 17vw, 11rem);
+  margin: -1.5rem 0 0 1rem;
+}
+.axcee-link img {
+  width: 100%;
+}
+.home-agent-heading .axcee-link {
+  margin-top: -4rem;
+}
+.axcee-link:has(.axcee-detective) {
+  margin-top: 0.25rem;
+}
+.axcee-link:has(.axcee-reading) {
+  margin-right: 6%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .axcee-link img {
+    transition: transform 180ms ease-out;
+  }
+  .axcee-link:is(:hover, :focus-visible) img {
+    transform: translateY(-4%) rotate(calc(var(--tilt) * 0.5));
+  }
 }
 .world-start {
   display: grid;
@@ -487,11 +545,18 @@
     gap: 2.3rem;
     padding-inline: 0;
   }
+  .ticket-story {
+    max-width: 40rem;
+  }
   .home-hero-copy {
     padding-right: 0;
   }
+  .home-headline a {
+    flex-basis: 33%;
+    margin-right: 0;
+  }
   .home-hero h1 {
-    font-size: clamp(2.3rem, 10.4vw, 4rem);
+    font-size: clamp(1.6rem, 9.3cqi, 4rem);
   }
   .home-hero .home-lede {
     max-width: 36rem;
@@ -523,7 +588,7 @@
     font-size: 0.7rem;
     margin-bottom: 0.95rem;
   }
-  .home-hero h1 {
+  .home-headline {
     margin-bottom: 1rem;
   }
   .home-hero .home-lede {
@@ -610,9 +675,8 @@
   justify-content: center;
 }
 .ticket-story {
-  width: min(100%, 40rem);
-  margin-inline: auto;
-  padding: clamp(1rem, 2.4vw, 2.2rem);
+  width: 100%;
+  padding: var(--ticket-padding);
   background: color-mix(in srgb, var(--accent) 5%, var(--bg));
   border-radius: 1.8rem;
 }
@@ -1148,6 +1212,14 @@ section.product-index {
   }
   .is-home .section-nav-home {
     gap: 0.95rem;
+  }
+  .is-home .search-field {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem;
+    padding-inline: 0.5rem 0.25rem;
+  }
+  .is-home .search-scope-toggle {
+    padding-inline: 0.25rem;
   }
   .is-home .search-shortcut {
     display: none;

@@ -71,6 +71,8 @@ Embeddings live on the same provider client surface. Use them for retrieval inde
 
 ## Audio, Realtime, And Responses
 
+{{< axcee "listening" >}}
+
 Ax maps batch transcription, batch speech, conversational audio, OpenAI Responses audio, and realtime event folding where supported. Direct `ax(...)` programs can pass media to compatible models; agents usually transcribe audio before planner/executor/responder stages.
 
 {{aiAudioExample}}

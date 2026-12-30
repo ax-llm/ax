@@ -7,6 +7,8 @@ toc: true
 
 # Research Map
 
+{{< axcee "reading" >}}
+
 Ax is a practical library, but its shape is not accidental. The core ideas line up with a serious LLM systems lineage: declarative model programs, signatures, constraints, reflective optimization, runtime-backed long-context work, persistent context maps, learning from failures, attributed answers, and regression-validated self-improvement.
 
 This page is not an endorsement wall. It is a map from public research ideas to the Ax concepts users see in the docs.

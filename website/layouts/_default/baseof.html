@@ -3,6 +3,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <link rel="icon" type="image/png" href="{{ "brand/axcee-icon.png" | relURL }}">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ if .IsHome }}{{ .Site.Title }}{{ else }}{{ .Title }} | {{ .Site.Title }}{{ end }}</title>
     {{ $pageDescription := .Description | default .Site.Params.description }}
@@ -143,7 +144,7 @@
     <header class="site-header" data-pagefind-ignore>
       <div class="header-main">
         <a class="brand" href="{{ "/" | relURL }}" aria-label="Ax home">
-          {{ if $marketing }}<svg class="world-logo" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M18 1 34 10 18 19 2 10Z"/><path fill="currentColor" opacity=".72" d="m2 14 16 9 16-9v6l-16 9-16-9Z"/><path fill="currentColor" opacity=".4" d="m2 23 16 9 16-9v4l-16 9-16-9Z"/></svg>{{ end }}
+          <img src="{{ "brand/axcee-mascot.webp" | relURL }}" width="35" height="50" alt="" title="The Ax mascot">
           <span class="brand-name">ax</span>
         </a>
         {{ if $marketing }}
@@ -158,7 +159,7 @@
         <div class="site-search" data-site-search data-search-language="{{ $currentLang }}" data-search-language-label="{{ $currentLanguage.label }}">
           <label class="sr-only" for="site-search-input">Search documentation</label>
           <div class="search-field">
-            <input id="site-search-input" class="search-input" type="search" placeholder="Search documentation" autocomplete="off" aria-autocomplete="list" aria-controls="site-search-results" aria-expanded="false" aria-activedescendant="" data-search-input>
+            <input id="site-search-input" class="search-input" type="search" placeholder="Search" autocomplete="off" aria-autocomplete="list" aria-controls="site-search-results" aria-expanded="false" aria-activedescendant="" data-search-input>
             <button class="search-scope-toggle" type="button" aria-label="Search all documentation" aria-pressed="false" title="Search all documentation" data-search-scope-toggle>
               <span data-search-scope-label>{{ $currentLanguage.label }}</span>
             </button>

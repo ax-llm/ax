@@ -1,5 +1,7 @@
 # Audio APIs
 
+<img align="right" src="../media/axcee-listening.png" width="112" alt="The Ax mascot dancing in headphones">
+
 Ax treats audio as three related paths:
 
 - Direct batch APIs: `ai.transcribe({ audio })` and `ai.speak({ text })`.
