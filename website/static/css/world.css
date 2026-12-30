@@ -245,22 +245,28 @@
   display: flow-root;
   max-width: 66rem;
 }
-.axcee-link {
+.home-section-heading > .axcee-link {
   float: right;
   width: clamp(5rem, 17vw, 11rem);
   margin: -1.5rem 0 0 1rem;
 }
-.axcee-link img {
+.home-section-heading > .axcee-link img {
   width: 100%;
 }
 .home-agent-heading .axcee-link {
   margin-top: -4rem;
 }
-.axcee-link:has(.axcee-detective) {
+.home-section-heading > .axcee-link:has(.axcee-detective) {
   margin-top: 0.25rem;
 }
-.axcee-link:has(.axcee-reading) {
-  margin-right: 6%;
+.home-research-section > .axcee-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 620;
+}
+.home-research-section > .axcee-link img {
+  width: clamp(3.25rem, 7vw, 4.5rem);
 }
 @media (prefers-reduced-motion: no-preference) {
   .axcee-link img {
