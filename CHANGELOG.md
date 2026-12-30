@@ -1,5 +1,12 @@
 # Changelog
 
+## [25.6.17](https://github.com/ax-llm/ax/compare/25.6.16...25.6.17) (2026-12-30)
+
+### Features
+
+* add the ax-improve workflow and beginner guide ([#1069](https://github.com/ax-llm/ax/issues/1069)) ([16dca99](https://github.com/ax-llm/ax/commit/16dca99cf6aea40ac054aefbe7ba725fb29fbb12))
+* **axir:** port Gemini Live 1 and Live Duplex 1 to generated SDKs ([#1067](https://github.com/ax-llm/ax/issues/1067)) ([24d3c29](https://github.com/ax-llm/ax/commit/24d3c29c23452d5e906dc2268298a91f3bf7ea5a))
+
 ## [25.6.16](https://github.com/ax-llm/ax/compare/25.6.15...25.6.16) (2026-12-26)
 
 ### Features
