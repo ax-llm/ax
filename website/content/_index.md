@@ -13,7 +13,6 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section home-research-section" aria-labelledby="research">
 <div class="home-section-heading home-section-heading-wide">
-  <a class="axcee-link" href="/research/" aria-label="Explore the research map">{{< axcee "reading" >}}</a>
   <p class="home-section-label">Research</p>
   <h2 id="research">The papers behind Ax</h2>
   <p>Ax draws on <a href="/building-blocks/generation/">DSPy</a> for typed model calls, <a href="/building-blocks/agents/">Recursive Language Models</a> for agents that work through large inputs, and <a href="/building-blocks/optimization/">GEPA</a> for improving prompts with feedback.</p>
@@ -86,9 +85,7 @@ description: "Build AI features and agents in your app with typed model calls, w
     </div>
   </article>
 </div>
-<div class="home-actions home-section-actions">
-  <a href="/research/">Read the research map</a>
-</div>
+<a class="axcee-link" href="/research/">{{< axcee "reading" >}} Read the research map</a>
 </section>
 
 {{< building-blocks >}}
