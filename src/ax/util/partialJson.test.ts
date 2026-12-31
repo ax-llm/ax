@@ -223,6 +223,14 @@ describe('parsePartialJson', () => {
       expect(parsePartialJson('["\\uXZ').parsed).toBeNull();
     });
 
+    it.each([' ', '\t', '\n', '\r\n'])(
+      'rejects trailing whitespace %j within a Unicode escape',
+      (whitespace) => {
+        const prefix = '{"id":1,"text":"Hi \\u4';
+        expect(parsePartialJson(prefix + whitespace).parsed).toBeNull();
+      }
+    );
+
     it('yields, at every cut, a string that is a prefix of the final value', () => {
       for (let n = 1; n <= json.length; n++) {
         const parsed = parsePartialJson(json.slice(0, n)).parsed as {
