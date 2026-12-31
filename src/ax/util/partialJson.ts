@@ -279,6 +279,18 @@ function repairJson(json: string): string {
 
     if (isEscaped) {
       isEscaped = false;
+      // Defer an unfinished Unicode escape only at the end of the input.
+      // Trimming can hide whitespace that makes the escape invalid.
+      if (
+        inString &&
+        char === 'u' &&
+        result.length - i < 5 &&
+        /^[0-9a-f]*$/i.test(result.slice(i + 1)) &&
+        json.endsWith(result.slice(i - 1))
+      ) {
+        result = result.slice(0, i - 1);
+        break;
+      }
       continue;
     }
 
