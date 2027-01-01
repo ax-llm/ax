@@ -59,10 +59,14 @@ export function* yieldDelta<OUT extends AxGenOut>(
 
   if (isCode) {
     // Likewise an opening fence whose line has not ended yet ("```py").
-    if (!final && isFirstChunk && /^(?:`{1,2}|```[a-zA-Z0-9]*)$/.test(d3)) {
+    if (
+      !final &&
+      isFirstChunk &&
+      /^(?:`{1,2}|```[a-zA-Z0-9+#._-]*)$/.test(d3)
+    ) {
       return;
     }
-    d3 = d3.replace(/^[ ]*```[a-zA-Z0-9]*\n\s*/, '');
+    d3 = d3.replace(/^[ ]*```[a-zA-Z0-9+#._-]*\n\s*/, '');
   }
 
   if (d3.length > 0) {

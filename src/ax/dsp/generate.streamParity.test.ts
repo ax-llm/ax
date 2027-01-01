@@ -121,6 +121,23 @@ describe('AxGen stream and non-stream parity', () => {
     }
   );
 
+  it('keeps a C++ fence out of deltas and streaming field processors', async () => {
+    const chunks = [content('Answer: ```c++'), content('\nint x = 1;\n```')];
+    const gen = ax('question:string -> answer:code(c++)');
+    const processed: unknown[] = [];
+    gen.addStreamingFieldProcessor('answer', (value) => {
+      processed.push(value);
+      return undefined;
+    });
+
+    const deltas = await collect(
+      gen.streamingForward(scriptedAI([chunks]), { question: 'q' })
+    );
+
+    expect(deltas.map((d) => d.delta)).toEqual([{ answer: 'int x = 1;' }]);
+    expect(processed.at(-1)).toBe('int x = 1;');
+  });
+
   it('runs asserts and field processors only on the answering step', async () => {
     for (const stream of [false, true]) {
       const gen = ax('question:string -> answer:string', {
@@ -218,6 +235,30 @@ describe('AxGen stream and non-stream parity', () => {
       'question:string -> answer:code, reason:string',
       [content('Answer: ```python\nprint(1)\n```\n'), content('Reason: short')],
       { answer: 'print(1)', reason: 'short' },
+    ],
+    [
+      'a C++ fence',
+      'question:string -> answer:code(c++)',
+      [content('Answer: ```c++\nint x = 1;\n```')],
+      { answer: 'int x = 1;' },
+    ],
+    [
+      'a split C# fence',
+      'question:string -> answer:code(c#)',
+      [content('Answer: ```c#'), content('\nint x = 1;\n```')],
+      { answer: 'int x = 1;' },
+    ],
+    [
+      'a language that ends in a digit',
+      'question:string -> answer:code(python3)',
+      [content('Answer: ```python3\nprint(1)\n```')],
+      { answer: 'print(1)' },
+    ],
+    [
+      'a language with a dash',
+      'question:string -> answer:code(objective-c)',
+      [content('Answer: ```objective-c\nint x = 1;\n```')],
+      { answer: 'int x = 1;' },
     ],
   ])(
     'streams %s to the non-streaming value',
