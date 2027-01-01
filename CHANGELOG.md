@@ -1,5 +1,9 @@
 # Changelog
 
+## [25.6.19](https://github.com/ax-llm/ax/compare/25.6.18...25.6.19) (2027-01-01)
+
+## [25.6.19](https://github.com/ax-llm/ax/compare/25.6.18...25.6.19) (2027-01-01)
+
 ## [25.6.18](https://github.com/ax-llm/ax/compare/25.6.17...25.6.18) (2026-12-31)
 
 ### Bug Fixes
