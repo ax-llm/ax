@@ -154,6 +154,12 @@ function repairJson(json: string): string {
   // not a prefix of the final value is emitted again in full.
   const cutInsideString = analyzeJsonContext(result).inString;
 
+  // A sign alone has no numeric value yet. Leave its delimiter for the
+  // existing incomplete-property and array handling below.
+  if (!cutInsideString && /(?:[:,]|\[)\s*-$/.test(result)) {
+    result = result.slice(0, -1).trimEnd();
+  }
+
   // Remove trailing comma at the end of the string
   if (!cutInsideString && result.endsWith(',')) {
     result = result.slice(0, -1);
@@ -182,10 +188,6 @@ function repairJson(json: string): string {
   ) {
     result = result.slice(0, -1);
   }
-  // If it ends with just a sign or empty exponent part that leaves no number, we might need to be careful
-  // e.g. "{"a": -" -> "{"a": " (invalid value)
-  // But let's handle the "invalid value" case generally.
-
   // Remove trailing comma before closing brackets (standard JSON fix)
   result = stripTrailingCommas(result);
 
