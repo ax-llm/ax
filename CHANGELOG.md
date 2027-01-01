@@ -2,7 +2,10 @@
 
 ## [25.6.19](https://github.com/ax-llm/ax/compare/25.6.18...25.6.19) (2027-01-01)
 
-## [25.6.19](https://github.com/ax-llm/ax/compare/25.6.18...25.6.19) (2027-01-01)
+### Performance Improvements
+
+* **go:** reuse compiled Goja startup scripts and install protected bindings once per session ([#1094](https://github.com/ax-llm/ax/pull/1094))
+* **python:** compile the QuickJS WebAssembly module once during concurrent startup and batch initial bindings ([#1094](https://github.com/ax-llm/ax/pull/1094))
 
 ## [25.6.18](https://github.com/ax-llm/ax/compare/25.6.17...25.6.18) (2026-12-31)
 
