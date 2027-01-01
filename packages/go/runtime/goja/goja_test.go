@@ -499,3 +499,30 @@ func TestFinalStillKeepsDistillerEvidence(t *testing.T) {
 		t.Fatalf("distilledContext after final = %v", next)
 	}
 }
+
+func TestSessionBootstrapKeepsStateAndHostBindingsIsolated(t *testing.T) {
+	for i := 0; i < 8; i++ {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			runtime := NewRuntime(WithCallable("lookup.value", func(ax.Value) (ax.Value, error) {
+				return i, nil
+			}))
+			session, err := runtime.CreateSession(nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			result := session.Execute(`
+globalThis.marker = (globalThis.marker || 0) + 1;
+console.log(marker);
+console.log(lookup.value({}));`, nil)
+			logs := logsOf(t, payloadMap(t, result))
+			if len(logs) != 2 || logs[0] != "1" || logs[1] != fmt.Sprint(i) {
+				t.Fatalf("session logs = %v, want fresh state and callable result %d", logs, i)
+			}
+			if session.(*Session).codeAnalysis("const counter = 1;") == nil {
+				t.Fatal("missing session analysis")
+			}
+		})
+	}
+}

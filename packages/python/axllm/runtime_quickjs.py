@@ -21,6 +21,7 @@ import time
 import weakref
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from .agent import AxCodeRuntime, AxCodeSession
@@ -68,8 +69,17 @@ _USAGE_INSTRUCTIONS = "\n".join(
 )
 
 
-@lru_cache(maxsize=1)
+_QUICKJS_MODULE_LOCK = Lock()
+
+
 def _quickjs_module():
+    # Serialize the first cache fill so concurrent sessions compile the module once.
+    with _QUICKJS_MODULE_LOCK:
+        return _load_quickjs_module()
+
+
+@lru_cache(maxsize=1)
+def _load_quickjs_module():
     import wasmtime
 
     engine = wasmtime.Engine()
