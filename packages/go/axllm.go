@@ -158975,7 +158975,7 @@ func EnvironmentComparisonSummary(rows []Value, split string, trials int, verify
 	return asMap(summary), err
 }
 
-func Version() string { return "25.6.17" }
+func Version() string { return "25.6.18" }
 
 // VerifyEnvironmentPair records or checks a private task snapshot for train.Environment.
 func VerifyEnvironmentPair(snapshots, scenario map[string]Value, input, reference Value) error {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [25.6.18](https://github.com/ax-llm/ax/compare/25.6.17...25.6.18) (2026-12-31)
+
+### Bug Fixes
+
+* **stream:** decode ArrayBuffers from other realms ([#1088](https://github.com/ax-llm/ax/issues/1088)) ([de0a19d](https://github.com/ax-llm/ax/commit/de0a19d9880d6b7d7e10066dfaa3c03992ea7722))
+* **util:** retain partial JSON values across Unicode escape boundaries ([#1089](https://github.com/ax-llm/ax/issues/1089)) ([05281d0](https://github.com/ax-llm/ax/commit/05281d078f6d284ad48577b3c34122b2fbfc1104))
+
 ## [25.6.17](https://github.com/ax-llm/ax/compare/25.6.16...25.6.17) (2026-12-30)
 
 ### Features
