@@ -299,7 +299,6 @@ func (s *Session) Execute(code string, options map[string]ax.Value) ax.Value {
 func (s *Session) executeLocked(code string, options map[string]ax.Value) ax.Value {
 	s.completion = nil
 	s.turnLogs = nil
-	s.installBuiltins()
 	// final is a protected global here, so TS's distiller final (the
 	// evidence kept as distilledContext) is the primitive's own
 	// (keepFinalEvidence), not the support script's wrapper.
@@ -398,7 +397,6 @@ func (s *Session) executeLocked(code string, options map[string]ax.Value) ax.Val
 		}
 	}
 	s.restoreReservedGlobals()
-	s.installBuiltins()
 	if s.completion == nil {
 		return map[string]ax.Value{"kind": "result", "result": nil}
 	}
@@ -478,7 +476,6 @@ func (s *Session) PatchGlobals(snapshot ax.Value, options map[string]ax.Value) a
 		_ = s.vm.Set(key, safe)
 	}
 	s.restoreReservedGlobals()
-	s.installBuiltins()
 	bindings := s.snapshotBindings(true)
 	return map[string]ax.Value{
 		"version":  1,
@@ -496,8 +493,8 @@ func (s *Session) Close() ax.Value {
 	return map[string]ax.Value{"closed": true}
 }
 
+// Builtins and host callables are protected for the lifetime of the session.
 func (s *Session) installBuiltins() {
-	s.installFreezeHelper()
 	console := s.vm.NewObject()
 	logTo := func(target *[]string) func(values ...gojavm.Value) {
 		return func(values ...gojavm.Value) {

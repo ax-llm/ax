@@ -512,13 +512,15 @@ func TestSessionBootstrapKeepsStateAndHostBindingsIsolated(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer session.Close()
-			result := session.Execute(`
+			for turn := 1; turn <= 2; turn++ {
+				result := session.Execute(`
 globalThis.marker = (globalThis.marker || 0) + 1;
 console.log(marker);
 console.log(lookup.value({}));`, nil)
-			logs := logsOf(t, payloadMap(t, result))
-			if len(logs) != 2 || logs[0] != "1" || logs[1] != fmt.Sprint(i) {
-				t.Fatalf("session logs = %v, want fresh state and callable result %d", logs, i)
+				logs := logsOf(t, payloadMap(t, result))
+				if len(logs) != 2 || logs[0] != fmt.Sprint(turn) || logs[1] != fmt.Sprint(i) {
+					t.Fatalf("session logs = %v, want marker %d and callable result %d", logs, turn, i)
+				}
 			}
 			if session.(*Session).codeAnalysis("const counter = 1;") == nil {
 				t.Fatal("missing session analysis")
