@@ -7,6 +7,19 @@ describe('AxRateLimiterTokenUsage', () => {
     vi.useRealTimers();
   });
 
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -1])(
+    'rejects %s without scheduling retries or consuming tokens',
+    async (tokens) => {
+      vi.useFakeTimers();
+      const limiter = new AxRateLimiterTokenUsage(100, 10);
+      const request = limiter.acquire(tokens);
+      expect(vi.getTimerCount()).toBe(0);
+      await expect(request).rejects.toThrow(RangeError);
+      await expect(limiter.acquire(0)).resolves.toBeUndefined();
+      await expect(limiter.acquire(100)).resolves.toBeUndefined();
+    }
+  );
+
   it('resolves immediately when enough tokens are available', async () => {
     const limiter = new AxRateLimiterTokenUsage(100, 10);
     await expect(limiter.acquire(50)).resolves.toBeUndefined();
