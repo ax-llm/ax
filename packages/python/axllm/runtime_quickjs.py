@@ -20,7 +20,9 @@ import json
 import time
 import weakref
 from functools import lru_cache
+from itertools import chain
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from .agent import AxCodeRuntime, AxCodeSession
@@ -68,8 +70,17 @@ _USAGE_INSTRUCTIONS = "\n".join(
 )
 
 
-@lru_cache(maxsize=1)
+_QUICKJS_MODULE_LOCK = Lock()
+
+
 def _quickjs_module():
+    # Serialize the first cache fill so concurrent sessions compile the module once.
+    with _QUICKJS_MODULE_LOCK:
+        return _load_quickjs_module()
+
+
+@lru_cache(maxsize=1)
+def _load_quickjs_module():
     import wasmtime
 
     engine = wasmtime.Engine()
@@ -138,6 +149,20 @@ class _QuickJsContext:
             raise RuntimeError(output or "QuickJS evaluation failed")
         return json.loads(output) if output else None
 
+    def eval_binding_statements(self, statements):
+        # Keep each batch small so QuickJS does not have to parse all inputs at once.
+        batch = []
+        batch_size = 0
+        for statement in statements:
+            if batch and batch_size + len(statement) > 64 * 1024:
+                self.eval("".join(batch) + "void 0;")
+                batch.clear()
+                batch_size = 0
+            batch.append(statement)
+            batch_size += len(statement)
+        if batch:
+            self.eval("".join(batch) + "void 0;")
+
     def execute_pending_job(self):
         status = self._call("ax_job")
         if status < 0:
@@ -156,10 +181,15 @@ class AxQuickJsCodeSession(AxCodeSession):
         self._turn_options = {}
         self.ctx = _QuickJsContext(self._host_call, self._interrupted)
         self.ctx.eval(_PRELUDE)
-        for name in self.host_callables:
-            self.ctx.eval("globalThis[%s]=axHc(%s);" % (json.dumps(name), json.dumps(name)))
-        for key, value in (globals_ or {}).items():
-            self.ctx.eval("globalThis[%s]=JSON.parse(%s);" % (json.dumps(key), json.dumps(json.dumps(value))))
+        callables = (
+            "globalThis[%s]=axHc(%s);" % (json.dumps(name), json.dumps(name))
+            for name in self.host_callables
+        )
+        bindings = (
+            "globalThis[%s]=JSON.parse(%s);" % (json.dumps(key), json.dumps(json.dumps(value)))
+            for key, value in (globals_ or {}).items()
+        )
+        self.ctx.eval_binding_statements(chain(callables, bindings))
         self.ctx.eval(_HOST_NAMESPACES)
         self.ctx.eval("__ax_bind_host_namespaces()")
         self.ctx.eval(_RUNTIME_SUPPORT)

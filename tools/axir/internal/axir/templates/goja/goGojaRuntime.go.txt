@@ -151,6 +151,14 @@ func (r *Runtime) RuntimePolicy() map[string]ax.Value {
 	return cloneMap(r.runtimePolicy)
 }
 
+// Each session runs the shared, immutable program in its own VM after
+// installing its host callables. The runtime support installs analysis and
+// snapshot helpers and the shared observation boundaries.
+var sessionBootstrapProgram = sync.OnceValues(func() (*gojavm.Program, error) {
+	const source = {{AX_HOST_NAMESPACES_QUOTED}} + "\n__ax_bind_host_namespaces();\n" + {{AX_RUNTIME_SUPPORT_QUOTED}}
+	return gojavm.Compile("", source, false)
+})
+
 func (r *Runtime) CreateSession(globals map[string]ax.Value, options map[string]ax.Value) (ax.CodeSession, error) {
 	r.mu.RLock()
 	hostCallables := map[string]HostCallable{}
@@ -211,12 +219,16 @@ func (r *Runtime) CreateSession(globals map[string]ax.Value, options map[string]
 		session.reserved[name] = true
 	}
 	session.installBuiltins()
-    if _, err := session.vm.RunString({{AX_HOST_NAMESPACES_QUOTED}}); err != nil { return nil, err }
-    if _, err := session.vm.RunString("__ax_bind_host_namespaces()"); err != nil { return nil, err }
-    for name := range hostCallables { if strings.Contains(name, ".") { session.reserved[strings.SplitN(name,".",2)[0]]=true } }
-	// TypeScript's action-log code analysis and snapshot entries, shared by
-	// the ports' JavaScript runtimes (scripts/axir-runtime-support.mjs).
-	if _, err := session.vm.RunString({{AX_RUNTIME_SUPPORT_QUOTED}}); err != nil {
+	for name := range hostCallables {
+		if root, _, qualified := strings.Cut(name, "."); qualified {
+			session.reserved[root] = true
+		}
+	}
+	program, err := sessionBootstrapProgram()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := session.vm.RunProgram(program); err != nil {
 		return nil, err
 	}
 	if names, err := session.vm.RunString("JSON.stringify(Object.getOwnPropertyNames(globalThis))"); err == nil {
@@ -287,7 +299,6 @@ func (s *Session) Execute(code string, options map[string]ax.Value) ax.Value {
 func (s *Session) executeLocked(code string, options map[string]ax.Value) ax.Value {
 	s.completion = nil
 	s.turnLogs = nil
-	s.installBuiltins()
 	// final is a protected global here, so TS's distiller final (the
 	// evidence kept as distilledContext) is the primitive's own
 	// (keepFinalEvidence), not the support script's wrapper.
@@ -386,7 +397,6 @@ func (s *Session) executeLocked(code string, options map[string]ax.Value) ax.Val
 		}
 	}
 	s.restoreReservedGlobals()
-	s.installBuiltins()
 	if s.completion == nil {
 		return map[string]ax.Value{"kind": "result", "result": nil}
 	}
@@ -466,7 +476,6 @@ func (s *Session) PatchGlobals(snapshot ax.Value, options map[string]ax.Value) a
 		_ = s.vm.Set(key, safe)
 	}
 	s.restoreReservedGlobals()
-	s.installBuiltins()
 	bindings := s.snapshotBindings(true)
 	return map[string]ax.Value{
 		"version":  1,
@@ -484,8 +493,8 @@ func (s *Session) Close() ax.Value {
 	return map[string]ax.Value{"closed": true}
 }
 
+// Builtins and host callables are protected for the lifetime of the session.
 func (s *Session) installBuiltins() {
-	s.installFreezeHelper()
 	console := s.vm.NewObject()
 	logTo := func(target *[]string) func(values ...gojavm.Value) {
 		return func(values ...gojavm.Value) {
@@ -792,11 +801,8 @@ func (s *Session) snapshotBindings(applyLimit bool) map[string]ax.Value {
 	return out
 }
 
-func (s *Session) installFreezeHelper() {
-	if _, ok := gojavm.AssertFunction(s.vm.Get("__ax_deepFreeze")); ok {
-		return
-	}
-	_, _ = s.vm.RunString(`
+var freezeHelperProgram = sync.OnceValue(func() *gojavm.Program {
+	return gojavm.MustCompile("", `
 function __ax_deepFreeze(value) {
 	if (value && typeof value === "object" && !Object.isFrozen(value)) {
 		Object.freeze(value);
@@ -806,7 +812,14 @@ function __ax_deepFreeze(value) {
 	}
 	return value;
 }
-`)
+`, false)
+})
+
+func (s *Session) installFreezeHelper() {
+	if _, ok := gojavm.AssertFunction(s.vm.Get("__ax_deepFreeze")); ok {
+		return
+	}
+	_, _ = s.vm.RunProgram(freezeHelperProgram())
 	if helper := s.vm.Get("__ax_deepFreeze"); !gojavm.IsUndefined(helper) {
 		s.defineProtected("__ax_deepFreeze", helper)
 	}
