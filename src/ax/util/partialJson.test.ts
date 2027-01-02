@@ -61,6 +61,22 @@ describe('parsePartialJson', () => {
     expect(parsePartialJson('{"a": "hello\\').parsed).toEqual({ a: 'hello' });
   });
 
+  it('keeps earlier fields while waiting for a negative number', () => {
+    const prefix = '{"id":1,"value": -';
+    const { parsed, partialMarker } = parsePartialJson(prefix);
+    expect(parsed).toEqual({ id: 1 });
+    expect(partialMarker?.inObject).toBe(true);
+    expect(parsePartialJson('{"value":-').parsed).toEqual({});
+    expect(parsePartialJson(`${prefix}2`).parsed).toEqual({ id: 1, value: -2 });
+  });
+
+  it('keeps completed array items before a minus sign', () => {
+    expect(parsePartialJson('{"values":[1, -').parsed).toEqual({ values: [1] });
+    expect(parsePartialJson('[-').parsed).toEqual([]);
+    expect(parsePartialJson('[1e-').parsed).toEqual([1]);
+    expect(parsePartialJson('["note, -').parsed).toEqual(['note, -']);
+  });
+
   it('should handle truncated numbers', () => {
     expect(parsePartialJson('{"a": 12').parsed).toEqual({ a: 12 });
     expect(parsePartialJson('{"a": 12.3').parsed).toEqual({ a: 12.3 });
