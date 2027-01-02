@@ -33,6 +33,7 @@ export class SSEParser<T = unknown> extends TransformStream<string, T> {
   private lastEventId = '';
   private retry?: number;
   private atStart = true;
+  private skipLeadingLF = false;
   private terminated = false;
 
   constructor(options: SSEParserOptions<T> = {}) {
@@ -56,7 +57,10 @@ export class SSEParser<T = unknown> extends TransformStream<string, T> {
     chunk: string,
     controller: TransformStreamDefaultController<T>
   ): void {
-    this.buffer += chunk;
+    if (chunk.length === 0) return;
+    this.buffer +=
+      this.skipLeadingLF && chunk.startsWith('\n') ? chunk.slice(1) : chunk;
+    this.skipLeadingLF = chunk.endsWith('\r');
     if (this.atStart && this.buffer.length > 0) {
       this.atStart = false;
       if (this.buffer.startsWith('\uFEFF')) {
@@ -67,9 +71,6 @@ export class SSEParser<T = unknown> extends TransformStream<string, T> {
   }
 
   private handleFlush(controller: TransformStreamDefaultController<T>): void {
-    if (this.terminated) return;
-
-    this.processBuffer(controller, true);
     if (this.terminated) return;
 
     if (!this.emitIncompleteEventOnEof) {
@@ -91,27 +92,9 @@ export class SSEParser<T = unknown> extends TransformStream<string, T> {
     }
   }
 
-  private processBuffer(
-    controller: TransformStreamDefaultController<T>,
-    isFinal = false
-  ): void {
-    // A \r\n line terminator can straddle a chunk boundary. Normalizing the
-    // buffer while it still ends in \r would turn that half into a \n and
-    // consume it as a line terminator, and the \n arriving in the next chunk
-    // would then read as a blank line -- dispatching the event early and
-    // splitting multi-line data fields in two. Hold a trailing \r back until
-    // the next chunk shows what follows it. At the end of the stream nothing
-    // follows, so the \r is a terminator in its own right.
-    let pendingBuffer = this.buffer;
-    let pendingCarriageReturn = '';
-    if (!isFinal && pendingBuffer.endsWith('\r')) {
-      pendingBuffer = pendingBuffer.slice(0, -1);
-      pendingCarriageReturn = '\r';
-    }
-
-    const normalizedBuffer = pendingBuffer.replace(/\r\n|\r/g, '\n');
-    const lines = normalizedBuffer.split('\n');
-    this.buffer = (lines.pop() || '') + pendingCarriageReturn;
+  private processBuffer(controller: TransformStreamDefaultController<T>): void {
+    const lines = this.buffer.split(/\r\n|\r|\n/);
+    this.buffer = lines.pop() || '';
 
     for (const line of lines) {
       if (line === '') {

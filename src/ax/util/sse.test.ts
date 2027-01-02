@@ -52,8 +52,21 @@ describe('SSEParser', () => {
   // framings carry the same bytes and must produce the same events.
   it('joins multi-line data fields when \\r\\n is split across chunks', async () => {
     await expect(
-      parse(['data: {"index":\r', '\ndata: 0}\r\n\r\n'])
+      parse(['data: {"index":\r', '', '\ndata: 0}\r\n\r\n'])
     ).resolves.toEqual({ events: [{ index: 0 }], dropped: [] });
+  });
+
+  it('dispatches a CR-delimited event without waiting for another chunk or EOF', async () => {
+    const events: unknown[] = [];
+    const parser = new SSEParser({ onEvent: (data) => events.push(data) });
+    const drain = parser.readable.pipeTo(new WritableStream());
+    const writer = parser.writable.getWriter();
+
+    await writer.write('data: {"index":0}\r\r');
+    expect(events).toEqual([{ index: 0 }]);
+
+    await writer.close();
+    await drain;
   });
 
   it('emits a provider-compatible final event without a line terminator', async () => {
