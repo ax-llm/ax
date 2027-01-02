@@ -61,6 +61,9 @@ export class AxRateLimiterTokenUsage {
   }
 
   public async acquire(tokens: number): Promise<void> {
+    if (!Number.isFinite(tokens) || tokens < 0) {
+      throw new RangeError('Token count must be finite and non-negative');
+    }
     await this.waitUntilTokensAvailable(tokens);
   }
 }
