@@ -84,7 +84,7 @@ export async function processStreamingFieldProcessors(
 
     if (xstate.currField?.type?.name === 'code') {
       // remove markdown block
-      value = value.replace(/^[ ]*```[a-zA-Z0-9]*\n\s*/, '');
+      value = value.replace(/^[ ]*```[a-zA-Z0-9+#._-]*\n\s*/, '');
       value = value.replace(/\s*```\s*$/, '');
     }
     const processFn = processor.process as AxStreamingFieldProcessorProcess;

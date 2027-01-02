@@ -489,3 +489,12 @@ Model Answer:`;
     });
   });
 });
+
+test('reads code that starts on the opening fence line', () => {
+  const sig = new AxSignature('query:string -> answer:code');
+  const values: Record<string, unknown> = {};
+
+  extractValues(sig, values, 'Answer: ```json{"a": 1}```');
+
+  expect(values).toEqual({ answer: '{"a": 1}' });
+});

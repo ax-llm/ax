@@ -217,7 +217,11 @@ export function validateAndParseFieldValue(
 }
 
 export const extractBlock = (input: string): string => {
-  const markdownBlockPattern = /```([A-Za-z]*)\s*([\s\S]*?)\s*```/g;
+  // A language alone on the opening line may hold more than letters ("c++",
+  // "c#", "python3"). Text that follows it on the same line is content, so
+  // there only letters are read as the language.
+  const markdownBlockPattern =
+    /```([A-Za-z][A-Za-z0-9+#._-]*[ \t]*(?=\r?\n)|[A-Za-z]*)\s*([\s\S]*?)\s*```/g;
   const match = markdownBlockPattern.exec(input);
   if (!match) {
     return input;
