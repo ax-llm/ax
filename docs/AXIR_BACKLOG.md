@@ -23,7 +23,13 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-No entries.
+- `axir-2027-01-02-strip-code-fences-whose-language-is-not-only-letters` [axgen] Strip code fences whose language is not only letters
+  - Status: open
+  - Source PR: #1096
+  - Source commit: `c8f3788615d36284b6077bed3c7161d9bb8e4bbf`
+  - TS paths: `src/ax/dsp/extract/delta.ts`, `src/ax/dsp/extract/fieldValue.ts`, `src/ax/dsp/fieldProcessor.ts`, `src/ax/dsp/extract.test.ts`, `src/ax/dsp/generate.streamParity.test.ts`
+  - Impact: TypeScript code fields drop a fence language such as c++, c#, objective-c or python3 from the value, streamed deltas and streaming field processors. The generated packages still read only letters as the language in extractBlock, and letters and digits when streaming.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 
